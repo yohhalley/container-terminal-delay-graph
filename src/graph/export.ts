@@ -1,0 +1,399 @@
+// Turns the simulation into Cypher for relate: one `init` with the plan and the fleet, then `delta`s
+// with what happened since the last sync. Only what the terminal could know at that moment is written:
+// a vessel's delay appears when it arrives, a breakdown's end when the repair is done.
+//
+// Graph model (times are simulation seconds from Monday 00:00 of week 1):
+//   (:Service)-[:TRANSSHIPS_TO {boxesPerCall}]->(:Service)
+//   (:VesselVisit)-[:OF_SERVICE]->(:Service), (:VesselVisit)-[:AT_BERTH]->(:Berth)
+//   (:Equipment:QC)-[:AT_BERTH]->(:Berth), (:Equipment:Truck)-[:WORKS_FOR]->(:QC), (:Equipment:RTG)-[:ASSIGNED_TO]->(:YardBlock)
+//   (:Container)-[:ARRIVED_ON]->(:VesselVisit), (:Container)-[:DEPARTS_ON]->(:VesselVisit), (:Container)-[:ROLLED_FROM]->(:VesselVisit)
+//   (:Container)-[:IN_BLOCK]->(:YardBlock)
+//   (:WorkOrder)-[:MOVES]->(:Container), -[:FOR_VISIT]->(:VesselVisit), -[:PLANNED_ON]->(:QC)
+//   (:WorkOrder)-[:LEG {seq, step, start, end, durationS, block}]->(:Equipment)   one per finished task
+//   (:WorkOrder)-[:AT_BLOCK]->(:YardBlock)
+//   (:Equipment)-[:WAITED_FOR {start, end, durationS, reason, shift, block}]->(:Equipment|:VesselVisit|:Cause)
+//   (:Equipment)-[:WAITING_FOR {since, reason}]->(...)   now, replaced at every sync
+//   (:Equipment)-[:WORKING_ON]->(:WorkOrder)             now, replaced at every sync
+//   (:Equipment)-[:HAD]->(:Stoppage:Breakdown|:Refuel|:Handover {id, start, end, durationS, ongoing})
+//   (:Alarm)-[:RAISED_ON]->(:Equipment|:WorkOrder), (:Alarm)-[:CHAIN {pos, state, reason, since}]->(...), (:Alarm)-[:ROOT]->(...)
+//   (:Clock {id: 'sim', t, shift, day, time})
+
+import type { Terminal } from '../sim/terminal.ts';
+import type { Equipment, QC, RTG, Truck, Visit, WorkOrder } from '../sim/model.ts';
+
+export interface Statement {
+  label: string;
+  cypher: string;
+  params: Record<string, unknown>;
+}
+
+/** Waits shorter than this are not written (they are normal hand-offs). */
+export const MIN_WAIT_S = 30;
+const CHUNK = 2000;
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export function simClock(t: number): string {
+  const d = Math.floor(t / 86400);
+  const hh = Math.floor((t % 86400) / 3600);
+  const mm = Math.floor((t % 3600) / 60);
+  return `Week ${Math.floor(d / 7) + 1} ${DAYS[d % 7]} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+const LABEL: Record<string, string> = { QC: 'QC', TRUCK: 'Truck', RTG: 'RTG' };
+const r1 = (x: number) => Math.round(x * 10) / 10;
+
+export class GraphExporter {
+  private waitCur = 0;
+  private taskCur = 0;
+  private orderCur = 0;
+  private doneCur = 0;
+  private rollCur = 0;
+  private eventCur = 0;
+  private alarmCur = 0;
+  private openEvents = new Set<string>();
+  private eqIds: Set<string>;
+  synced = -1;
+
+  readonly sim: Terminal;
+
+  constructor(sim: Terminal) {
+    this.sim = sim;
+    this.eqIds = new Set(sim.allEquipment().map((e) => e.id));
+  }
+
+  private targetKind(id: string | null): 'eq' | 'visit' | 'cause' {
+    if (id && this.eqIds.has(id)) return 'eq';
+    if (id && this.sim.callById.has(id)) return 'visit';
+    return 'cause';
+  }
+
+  /** Schema, plan, fleet, yard and all boxes as known at the start. */
+  init(): Statement[] {
+    const sim = this.sim;
+    const out: Statement[] = [];
+    for (const l of ['Service', 'VesselVisit', 'Berth', 'YardBlock', 'Equipment', 'Container', 'WorkOrder', 'Alarm', 'Stoppage', 'Cause', 'Clock']) {
+      out.push({ label: `index ${l}.id`, cypher: `CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`, params: {} });
+    }
+    out.push({
+      label: 'services',
+      cypher: 'UNWIND $rows AS r CREATE (:Service {id: r.id, name: r.name, windowStart: r.windowStart, windowOpens: r.opens, windowH: r.windowH})',
+      params: { rows: sim.services.map((s) => ({ id: s.id, name: s.name, windowStart: s.windowStart, opens: simClock(s.windowStart).slice(7), windowH: s.windowH })) },
+    });
+    const tr: { a: string; b: string; n: number }[] = [];
+    sim.matrix.forEach((row, i) => row.forEach((n, j) => n && tr.push({ a: sim.services[i].id, b: sim.services[j].id, n })));
+    out.push({
+      label: 'transshipment matrix',
+      cypher: 'UNWIND $rows AS r MATCH (a:Service {id: r.a}), (b:Service {id: r.b}) CREATE (a)-[:TRANSSHIPS_TO {boxesPerCall: r.n}]->(b)',
+      params: { rows: tr },
+    });
+    out.push({
+      label: 'berths',
+      cypher: 'UNWIND $rows AS r CREATE (:Berth {id: r.id, index: r.i})',
+      params: { rows: sim.layout.berths.map((_, i) => ({ id: `B${i + 1}`, i })) },
+    });
+    const calls = sim.services.flatMap((s) => s.calls.filter((c) => c.week >= 0));
+    out.push({
+      label: 'vessel visits (berth plan)',
+      cypher:
+        'UNWIND $rows AS r MATCH (s:Service {id: r.svc}) CREATE (v:VesselVisit {id: r.id, vessel: r.vessel, week: r.week, scheduledArrival: r.sa, scheduledDeparture: r.sd, plannedArrival: r.pa, cutoff: r.cutoff, state: "planned", plannedDischarge: r.dis, plannedLoad: r.load})-[:OF_SERVICE]->(s)',
+      params: {
+        rows: calls.map((v) => ({
+          id: v.id,
+          vessel: v.vessel,
+          week: v.week + 1,
+          svc: v.service.id,
+          sa: v.scheduledArrival,
+          sd: v.scheduledDeparture,
+          pa: simClock(v.scheduledArrival),
+          cutoff: v.scheduledDeparture + sim.cfg.cutoffGraceH * 3600,
+          dis: v.inbound.length,
+          load: v.outbound.length,
+        })),
+      },
+    });
+    out.push({
+      label: 'yard blocks',
+      cypher: 'UNWIND $rows AS r CREATE (:YardBlock {id: r.id, row: r.row, bays: r.bays, capacity: r.cap})',
+      params: { rows: sim.blocks.map((b) => ({ id: b.id, row: b.geom.row, bays: b.geom.bays, cap: b.capacityPerBay * b.geom.bays })) },
+    });
+    for (const kind of ['QC', 'TRUCK', 'RTG'] as const) {
+      const eqs = sim.allEquipment().filter((e) => e.kind === kind);
+      out.push({
+        label: `equipment ${LABEL[kind]}`,
+        cypher: `UNWIND $rows AS r CREATE (:Equipment:${LABEL[kind]} {id: r.id, kind: r.kind})`,
+        params: { rows: eqs.map((e) => ({ id: e.id, kind: LABEL[kind] })) },
+      });
+    }
+    out.push({
+      label: 'QCs at berths',
+      cypher: 'UNWIND $rows AS r MATCH (q:QC {id: r.id}), (b:Berth {id: r.b}) CREATE (q)-[:AT_BERTH]->(b)',
+      params: { rows: sim.qcs.map((q) => ({ id: q.id, b: `B${q.berth + 1}` })) },
+    });
+    out.push({
+      label: 'trucks work for QCs',
+      cypher: 'UNWIND $rows AS r MATCH (t:Truck {id: r.id}), (q:QC {id: r.qc}) CREATE (t)-[:WORKS_FOR]->(q)',
+      params: { rows: sim.trucks.map((t) => ({ id: t.id, qc: t.qc.id })) },
+    });
+    out.push({
+      label: 'RTGs assigned to blocks',
+      cypher: 'UNWIND $rows AS r MATCH (g:RTG {id: r.id}), (b:YardBlock {id: r.b}) CREATE (g)-[:ASSIGNED_TO]->(b)',
+      params: { rows: sim.rtgs.flatMap((g) => g.blocks.map((b) => ({ id: g.id, b: b.id }))) },
+    });
+    // Boxes: every box the plan knows about, with where it is now.
+    const boxes = sim.containers.map((c) => ({
+      id: c.id,
+      from: sim.callById.get(c.from)?.week! >= 0 ? c.from : null,
+      origin: c.from,
+      to: c.to,
+      loc: c.loc,
+      block: c.block?.id ?? null,
+    }));
+    for (let i = 0; i < boxes.length; i += CHUNK) {
+      const rows = boxes.slice(i, i + CHUNK);
+      out.push({ label: `containers ${i + 1}-${i + rows.length}`, cypher: 'UNWIND $rows AS r CREATE (:Container {id: r.id, origin: r.origin, destination: r.to, loc: r.loc})', params: { rows } });
+    }
+    for (let i = 0; i < boxes.length; i += CHUNK) {
+      const rows = boxes.slice(i, i + CHUNK);
+      out.push({
+        label: `container links ${i + 1}-${i + rows.length}`,
+        cypher: `UNWIND $rows AS r MATCH (c:Container {id: r.id})
+OPTIONAL MATCH (a:VesselVisit {id: r.from}) OPTIONAL MATCH (d:VesselVisit {id: r.to}) OPTIONAL MATCH (b:YardBlock {id: r.block})
+FOREACH (_ IN CASE WHEN a IS NULL THEN [] ELSE [1] END | CREATE (c)-[:ARRIVED_ON]->(a))
+FOREACH (_ IN CASE WHEN d IS NULL THEN [] ELSE [1] END | CREATE (c)-[:DEPARTS_ON]->(d))
+FOREACH (_ IN CASE WHEN b IS NULL THEN [] ELSE [1] END | CREATE (c)-[:IN_BLOCK]->(b))`,
+        params: { rows },
+      });
+    }
+    out.push({ label: 'clock', cypher: "CREATE (:Clock {id: 'sim', t: 0, shift: 0, time: $time, seed: $seed, blocksPerRtg: $bpr})", params: { time: simClock(0), seed: sim.cfg.seed, bpr: sim.cfg.blocksPerRtg } });
+    return out;
+  }
+
+  /** Everything that happened since the last call, up to the simulation's current time. */
+  delta(): Statement[] {
+    const sim = this.sim;
+    const now = sim.now;
+    const shiftS = sim.cfg.shiftH * 3600;
+    const out: Statement[] = [];
+    const push = (label: string, cypher: string, rows: unknown[]) => {
+      for (let i = 0; i < rows.length; i += CHUNK) out.push({ label: rows.length > CHUNK ? `${label} (${i / CHUNK + 1})` : label, cypher, params: { rows: rows.slice(i, i + CHUNK) } });
+    };
+
+    // New work orders (created in bulk when a vessel starts work).
+    const newOrders = sim.orders.slice(this.orderCur);
+    this.orderCur = sim.orders.length;
+    push(
+      'new work orders',
+      `UNWIND $rows AS r MATCH (c:Container {id: r.box}), (v:VesselVisit {id: r.visit}), (q:QC {id: r.qc})
+CREATE (o:WorkOrder {id: r.id, kind: r.kind, created: r.created, alarmed: false, rolled: false})
+CREATE (o)-[:MOVES]->(c) CREATE (o)-[:FOR_VISIT]->(v) CREATE (o)-[:PLANNED_ON]->(q)`,
+      newOrders.map((o) => ({ id: o.id, kind: o.kind, created: o.created, box: o.container.id, visit: o.visit.id, qc: o.qc.id })),
+    );
+
+    // Finished legs of each order.
+    const tasks = sim.closedTasks.slice(this.taskCur);
+    this.taskCur = sim.closedTasks.length;
+    push(
+      'finished legs',
+      `UNWIND $rows AS r MATCH (o:WorkOrder {id: r.order}), (e:Equipment {id: r.eq})
+CREATE (o)-[:LEG {seq: r.seq, step: r.step, start: r.start, end: r.end, durationS: r.dur, block: r.block}]->(e)
+SET o.started = coalesce(o.started, r.start)`,
+      tasks.map((t) => ({ order: t.order.id, eq: t.eq.id, seq: t.order.tasks.indexOf(t) + 1, step: t.step, start: t.start, end: t.end, dur: t.end! - t.start, block: t.block ?? null })),
+    );
+    const blockLegs = tasks.filter((t) => t.block);
+    push(
+      'orders at yard blocks',
+      'UNWIND $rows AS r MATCH (o:WorkOrder {id: r.order}), (b:YardBlock {id: r.block}) MERGE (o)-[:AT_BLOCK]->(b)',
+      blockLegs.map((t) => ({ order: t.order.id, block: t.block })),
+    );
+
+    // Boxes that moved: those in finished legs and those someone holds now.
+    const touched = new Map<string, WorkOrder>();
+    for (const t of tasks) touched.set(t.order.id, t.order);
+    for (const e of sim.allEquipment()) {
+      const o = this.currentOrder(e);
+      if (o) touched.set(o.id, o);
+    }
+    push(
+      'orders and boxes now',
+      `UNWIND $rows AS r MATCH (o:WorkOrder {id: r.id})-[:MOVES]->(c:Container)
+SET o.started = r.started, c.loc = r.loc, c.bay = r.bay
+WITH c, r OPTIONAL MATCH (c)-[old:IN_BLOCK]->() DELETE old
+WITH c, r OPTIONAL MATCH (b:YardBlock {id: r.block})
+FOREACH (_ IN CASE WHEN b IS NULL THEN [] ELSE [1] END | CREATE (c)-[:IN_BLOCK]->(b))`,
+      [...touched.values()].map((o) => ({ id: o.id, started: o.started, loc: o.container.loc, bay: o.container.bay, block: o.container.loc === 'yard' ? (o.container.block?.id ?? null) : null })),
+    );
+
+    const done = sim.completedOrders.slice(this.doneCur);
+    this.doneCur = sim.completedOrders.length;
+    push(
+      'completed orders',
+      'UNWIND $rows AS r MATCH (o:WorkOrder {id: r.id}) SET o.completed = r.completed, o.started = r.started, o.durationS = r.completed - r.started, o.overdue = r.completed - r.started > $limit',
+      done.map((o) => ({ id: o.id, started: o.started, completed: o.completed })),
+    );
+    for (const s of out.slice(-Math.ceil(done.length / CHUNK) || out.length)) if (s.label.startsWith('completed orders')) s.params.limit = sim.cfg.orderAlarmMin * 60;
+
+    // Boxes left behind at a vessel's cut-off.
+    const rolls = sim.rolledOrders.slice(this.rollCur);
+    this.rollCur = sim.rolledOrders.length;
+    push(
+      'rolled boxes',
+      `UNWIND $rows AS r MATCH (o:WorkOrder {id: r.order})-[:MOVES]->(c:Container), (old:VesselVisit {id: r.from})
+SET o.rolled = true, o.rolledAt = r.at, c.destination = r.to
+CREATE (c)-[:ROLLED_FROM {at: r.at}]->(old)
+WITH c, r OPTIONAL MATCH (c)-[d:DEPARTS_ON]->() DELETE d
+WITH c, r OPTIONAL MATCH (nv:VesselVisit {id: r.to})
+FOREACH (_ IN CASE WHEN nv IS NULL THEN [] ELSE [1] END | CREATE (c)-[:DEPARTS_ON]->(nv))`,
+      rolls.map((r) => ({ order: r.order.id, from: r.from, to: r.to, at: r.at })),
+    );
+
+    // Waits that ended, longer than a normal hand-off.
+    const waits = sim.closedWaits.slice(this.waitCur).filter((w) => w.end! - w.start >= MIN_WAIT_S);
+    this.waitCur = sim.closedWaits.length;
+    const wrow = (w: (typeof waits)[number]) => ({
+      eq: w.eq.id,
+      target: w.blocker ?? w.reason,
+      start: w.start,
+      end: w.end,
+      dur: w.end! - w.start,
+      reason: w.reason,
+      shift: Math.floor(w.start / shiftS),
+      block: w.place ?? null,
+    });
+    const waitCypher = (match: string) =>
+      `UNWIND $rows AS r MATCH (e:Equipment {id: r.eq}) ${match}
+CREATE (e)-[:WAITED_FOR {start: r.start, end: r.end, durationS: r.dur, reason: r.reason, shift: r.shift, block: r.block}]->(x)`;
+    push('waits on equipment', waitCypher('MATCH (x:Equipment {id: r.target})'), waits.filter((w) => this.targetKind(w.blocker) === 'eq').map(wrow));
+    push('waits on vessels', waitCypher('MATCH (x:VesselVisit {id: r.target})'), waits.filter((w) => this.targetKind(w.blocker) === 'visit').map(wrow));
+    push('waits on other causes', waitCypher('MERGE (x:Cause {id: r.target})'), waits.filter((w) => this.targetKind(w.blocker) === 'cause').map(wrow));
+
+    // Breakdowns, refuels and handovers: written when they start, closed when they end.
+    const evs = sim.equipmentEvents.slice(this.eventCur);
+    this.eventCur = sim.equipmentEvents.length;
+    const kindLabel = { breakdown: 'Breakdown', refuel: 'Refuel', handover: 'Handover' } as const;
+    for (const k of ['breakdown', 'refuel', 'handover'] as const) {
+      push(
+        `${k}s started`,
+        `UNWIND $rows AS r MATCH (e:Equipment {id: r.eq}) CREATE (e)-[:HAD]->(:Stoppage:${kindLabel[k]} {id: r.id, kind: r.kind, start: r.start, shift: r.shift, ongoing: true})`,
+        evs.filter((e) => e.kind === k).map((e) => ({ id: e.id, eq: e.eq.id, kind: k, start: e.start, shift: Math.floor(e.start / shiftS) })),
+      );
+    }
+    for (const e of evs) this.openEvents.add(e.id);
+    const ended = sim.equipmentEvents.filter((e) => this.openEvents.has(e.id) && e.end <= now);
+    for (const e of ended) this.openEvents.delete(e.id);
+    push(
+      'stoppages ended',
+      'UNWIND $rows AS r MATCH (s:Stoppage {id: r.id}) SET s.end = r.end, s.durationS = r.end - s.start, s.ongoing = false',
+      ended.map((e) => ({ id: e.id, end: e.end })),
+    );
+
+    // Alarms and the chain of "waiting for" found when each was raised.
+    const alarms = sim.alarms.slice(this.alarmCur);
+    this.alarmCur = sim.alarms.length;
+    push(
+      'alarms',
+      `UNWIND $rows AS r CREATE (a:Alarm {id: r.id, kind: r.kind, at: r.at, time: r.time, shift: r.shift, target: r.target, summary: r.summary, block: r.block, rootId: r.root, chainLength: r.len})`,
+      alarms.map((a) => ({ id: a.id, kind: a.kind, at: a.at, time: simClock(a.at), shift: a.shift, target: a.target, summary: a.summary, block: a.block, root: a.chain[a.chain.length - 1]?.id ?? null, len: a.chain.length })),
+    );
+    push(
+      'alarms on equipment',
+      'UNWIND $rows AS r MATCH (a:Alarm {id: r.id}), (e:Equipment {id: r.target}) CREATE (a)-[:RAISED_ON]->(e)',
+      alarms.filter((a) => a.kind === 'equipment_idle').map((a) => ({ id: a.id, target: a.target })),
+    );
+    push(
+      'alarms on orders',
+      `UNWIND $rows AS r MATCH (a:Alarm {id: r.id}), (o:WorkOrder {id: r.target}) SET o.alarmed = true CREATE (a)-[:RAISED_ON]->(o)`,
+      alarms.filter((a) => a.kind === 'order_overdue').map((a) => ({ id: a.id, target: a.target })),
+    );
+    const steps = alarms.flatMap((a) =>
+      a.chain.map((c, i) => ({ id: a.id, step: c.id, pos: i + 1, state: c.state, reason: c.reason, since: c.since, root: i === a.chain.length - 1, k: this.targetKind(c.id) })),
+    );
+    const chainCypher = (match: string) =>
+      `UNWIND $rows AS r MATCH (a:Alarm {id: r.id}) ${match}
+CREATE (a)-[:CHAIN {pos: r.pos, state: r.state, reason: r.reason, since: r.since}]->(x)
+FOREACH (_ IN CASE WHEN r.root THEN [1] ELSE [] END | CREATE (a)-[:ROOT {state: r.state, reason: r.reason}]->(x))`;
+    push('alarm chains (equipment)', chainCypher('MATCH (x:Equipment {id: r.step})'), steps.filter((s) => s.k === 'eq'));
+    push('alarm chains (vessels)', chainCypher('MATCH (x:VesselVisit {id: r.step})'), steps.filter((s) => s.k === 'visit'));
+
+    // Snapshots: vessel visits, equipment and the clock.
+    push(
+      'vessel visits now',
+      `UNWIND $rows AS r MATCH (v:VesselVisit {id: r.id})
+SET v.state = r.state, v.arrivedAt = r.arrivedAt, v.berthedAt = r.berthedAt, v.departedAt = r.departedAt, v.delayH = r.delayH,
+    v.overdueH = r.overdueH, v.anchorageReason = r.anch, v.dischargeDone = r.dd, v.loadDone = r.ld, v.rolled = r.rolled,
+    v.plannedLoad = r.load, v.berth = r.berth
+WITH v, r WHERE r.berth IS NOT NULL MATCH (b:Berth {id: r.berth}) MERGE (v)-[:AT_BERTH]->(b)`,
+      sim.visits.map((v) => this.visitRow(v)),
+    );
+    const eqs = sim.allEquipment();
+    out.push({ label: 'clear live links', cypher: 'MATCH (:Equipment)-[l:WAITING_FOR|WORKING_ON]->() DELETE l', params: {} });
+    push(
+      'equipment now',
+      `UNWIND $rows AS r MATCH (e:Equipment {id: r.id})
+SET e.state = r.state, e.reason = r.reason, e.waitingFor = r.wf, e.since = r.since, e.fuel = r.fuel, e.movesPerHour = r.mph,
+    e.order = r.order, e.box = r.box, e.block = r.block, e.idleAlarm = r.alarm, e.lastCompletion = r.last`,
+      eqs.map((e) => this.eqRow(e)),
+    );
+    const waiting = eqs.filter((e) => e.state === 'waiting');
+    const live = (e: Equipment) => ({ id: e.id, target: e.waitingFor ?? e.reason, since: e.stateSince, reason: e.reason });
+    push('waiting now (equipment)', 'UNWIND $rows AS r MATCH (e:Equipment {id: r.id}), (x:Equipment {id: r.target}) CREATE (e)-[:WAITING_FOR {since: r.since, reason: r.reason}]->(x)', waiting.filter((e) => this.targetKind(e.waitingFor) === 'eq').map(live));
+    push('waiting now (vessels)', 'UNWIND $rows AS r MATCH (e:Equipment {id: r.id}), (x:VesselVisit {id: r.target}) CREATE (e)-[:WAITING_FOR {since: r.since, reason: r.reason}]->(x)', waiting.filter((e) => this.targetKind(e.waitingFor) === 'visit').map(live));
+    push('waiting now (other)', 'UNWIND $rows AS r MATCH (e:Equipment {id: r.id}) MERGE (x:Cause {id: r.target}) CREATE (e)-[:WAITING_FOR {since: r.since, reason: r.reason}]->(x)', waiting.filter((e) => this.targetKind(e.waitingFor) === 'cause').map(live));
+    push(
+      'working on now',
+      'UNWIND $rows AS r MATCH (e:Equipment {id: r.id}), (o:WorkOrder {id: r.order}) CREATE (e)-[:WORKING_ON]->(o)',
+      eqs.flatMap((e) => {
+        const o = this.currentOrder(e);
+        return o ? [{ id: e.id, order: o.id }] : [];
+      }),
+    );
+    out.push({ label: 'clock', cypher: "MATCH (k:Clock {id: 'sim'}) SET k.t = $t, k.shift = $shift, k.time = $time", params: { t: now, shift: sim.shift, time: simClock(now) } });
+    this.synced = now;
+    return out;
+  }
+
+  private currentOrder(e: Equipment): WorkOrder | null {
+    if (e.order) return e.order;
+    if (e.kind === 'QC') return (e as QC).holding;
+    if (e.kind === 'RTG') return (e as RTG).serving?.order ?? null;
+    return null;
+  }
+
+  private visitRow(v: Visit) {
+    const now = this.sim.now;
+    const arrived = v.arrivedAt !== null;
+    return {
+      id: v.id,
+      state: v.state,
+      arrivedAt: v.arrivedAt,
+      berthedAt: v.berthedAt,
+      departedAt: v.departedAt,
+      // Only what is known now: the final delay once it has arrived, otherwise how overdue it is so far.
+      delayH: arrived ? r1(v.delayS / 3600) : null,
+      overdueH: arrived ? null : r1(Math.max(0, now - v.scheduledArrival) / 3600),
+      anch: v.anchorageReason,
+      dd: v.dischargeDone,
+      ld: v.loadDone,
+      rolled: v.rolled,
+      load: v.outbound.length,
+      berth: v.berth >= 0 && v.state !== 'planned' && v.state !== 'anchorage' ? `B${v.berth + 1}` : null,
+    };
+  }
+
+  private eqRow(e: Equipment) {
+    const o = this.currentOrder(e);
+    return {
+      id: e.id,
+      state: e.state,
+      reason: e.reason,
+      wf: e.waitingFor,
+      since: e.stateSince,
+      fuel: e.kind === 'QC' ? null : r1(e.fuel * 100) / 100,
+      mph: this.sim.movesPerHour(e, 900),
+      order: o?.id ?? null,
+      box: e.carrying?.id ?? o?.container.id ?? null,
+      block: e.kind === 'RTG' ? (e as RTG).block.id : e.kind === 'TRUCK' ? ((e as Truck).openWait?.place ?? null) : null,
+      alarm: e.alarmActive,
+      last: e.lastCompletion,
+    };
+  }
+}
