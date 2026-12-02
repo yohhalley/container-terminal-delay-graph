@@ -1,0 +1,198 @@
+// The things in the terminal and the records the simulation keeps about them.
+// Names follow TIC 4.0 where it has one (CarrierVisit, CHE, JobOrder, Task, Cargo).
+
+import type { BlockGeom, Motion } from './layout.ts';
+
+export type EqKind = 'QC' | 'TRUCK' | 'RTG';
+
+/** Equipment states. working/idle come from TIC 4.0; breakdown, refuel and handover are our extension. */
+export type EqState = 'idle' | 'driving' | 'working' | 'waiting' | 'broken' | 'refuel' | 'handover';
+
+export interface Equipment {
+  id: string;
+  kind: EqKind;
+  state: EqState;
+  stateSince: number;
+  /** Human-readable reason while waiting (or what it is doing otherwise). */
+  reason: string;
+  /** Id of the equipment or thing it is waiting for, when known. */
+  waitingFor: string | null;
+  motion: Motion;
+  fuel: number;
+  nextBreakdownAt: number;
+  handoverDue: boolean;
+  busy: boolean;
+  /** Last time it finished a task, for the idle alarm. */
+  lastCompletion: number;
+  workSince: number;
+  alarmActive: boolean;
+  carrying: Container | null;
+  order: WorkOrder | null;
+  openWait: WaitRecord | null;
+  openState: StateRecord | null;
+}
+
+export interface QC extends Equipment {
+  kind: 'QC';
+  berth: number;
+  index: number;
+  homeX: number;
+  visit: Visit | null;
+  dischargeQueue: WorkOrder[];
+  loadPending: WorkOrder[];
+  /** Load orders of this QC not yet put on the vessel. */
+  loadOpen: number;
+  holding: WorkOrder | null;
+  /** Lifting a discharge box off the vessel (not yet holding it above the apron). */
+  hoisting: boolean;
+  mode: 'none' | 'needEmptyTruck' | 'needLoadedTruck';
+  truckQueue: Truck[];
+  trucks: Truck[];
+  done: boolean;
+}
+
+export interface Truck extends Equipment {
+  kind: 'TRUCK';
+  qc: QC;
+  slot: number;
+  parked: boolean;
+  wakeRequested: boolean;
+  headingToQc: boolean;
+  lastLeftQc: number;
+}
+
+export interface RtgRequest {
+  truck: Truck;
+  block: Block;
+  bay: number;
+  kind: 'stack' | 'pick';
+  order: WorkOrder;
+  at: number;
+}
+
+export interface RTG extends Equipment {
+  kind: 'RTG';
+  blocks: Block[];
+  block: Block;
+  queue: RtgRequest[];
+  serving: RtgRequest | null;
+}
+
+export interface Block {
+  geom: BlockGeom;
+  id: string;
+  capacityPerBay: number;
+  /** Boxes per bay, including reserved slots. */
+  bayCount: number[];
+  rtg: RTG | null;
+}
+
+export type ContainerLoc = 'vessel' | 'qc' | 'truck' | 'yard' | 'loaded';
+
+export interface Container {
+  id: string;
+  from: string; // visit id, or 'YARD' for boxes already in the yard at the start
+  to: string | null; // visit id, or null when the outbound vessel is beyond the plan
+  loc: ContainerLoc;
+  block: Block | null;
+  bay: number;
+  vesselBay: number;
+  reserved: boolean;
+}
+
+export type VisitState = 'planned' | 'anchorage' | 'approaching' | 'berthed' | 'departing' | 'gone';
+
+export interface Visit {
+  id: string;
+  vessel: string;
+  color: string;
+  eta: number;
+  length: number;
+  bays: number;
+  state: VisitState;
+  berth: number;
+  x0: number;
+  motion: Motion | null;
+  arrivedAt: number | null;
+  berthedAt: number | null;
+  departedAt: number | null;
+  inbound: Container[];
+  outbound: Container[];
+  dischargeDone: number;
+  loadDone: number;
+  orders: WorkOrder[];
+  /** Containers per destination visit id: one row of the transshipment matrix. */
+  matrixRow: Record<string, number>;
+}
+
+export type OrderKind = 'discharge' | 'load';
+
+export interface WorkOrder {
+  id: string;
+  kind: OrderKind;
+  container: Container;
+  visit: Visit;
+  qc: QC;
+  created: number;
+  started: number | null;
+  completed: number | null;
+  /** Equipment that currently has the box or is working on it. */
+  holder: Equipment | null;
+  alarmed: boolean;
+  tasks: TaskRecord[];
+}
+
+export type TaskStep = 'qc_discharge' | 'truck_to_yard' | 'rtg_stack' | 'rtg_pick' | 'truck_to_quay' | 'qc_load';
+
+export interface TaskRecord {
+  id: string;
+  order: WorkOrder;
+  step: TaskStep;
+  eq: Equipment;
+  start: number;
+  end: number | null;
+  block?: string;
+}
+
+export interface WaitRecord {
+  eq: Equipment;
+  reason: string;
+  blocker: string | null;
+  start: number;
+  end: number | null;
+}
+
+export interface StateRecord {
+  eq: Equipment;
+  state: EqState;
+  start: number;
+  end: number | null;
+}
+
+export interface EquipmentEvent {
+  id: string;
+  kind: 'breakdown' | 'refuel' | 'handover';
+  eq: Equipment;
+  start: number;
+  end: number;
+}
+
+export type AlarmKind = 'equipment_idle' | 'order_overdue';
+
+export interface Alarm {
+  id: string;
+  kind: AlarmKind;
+  at: number;
+  shift: number;
+  target: string;
+  /** What was found walking the "waiting for" links from the alarm's equipment, root last. */
+  chain: ChainStep[];
+  summary: string;
+}
+
+export interface ChainStep {
+  id: string;
+  state: EqState;
+  reason: string;
+  since: number;
+}

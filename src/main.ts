@@ -1,0 +1,311 @@
+// App shell: runs the simulation against the wall clock, draws the map and keeps the side panels current.
+
+import { Terminal } from './sim/terminal.ts';
+import { MapRenderer, STATE_COLORS } from './render/map.ts';
+import type { Alarm, EqKind, EqState, Equipment, QC, RTG, Truck } from './sim/model.ts';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+let sim = makeSim();
+let playing = true;
+let speed = Number($<HTMLSelectElement>('speed').value);
+let selected: string | null = null;
+let highlight = new Set<string>();
+let alarmFilter = 'all';
+let activeAlarm: string | null = null;
+
+const canvas = $<HTMLCanvasElement>('map');
+const renderer = new MapRenderer(canvas, () => sim);
+
+function makeSim(): Terminal {
+  const seed = Number($<HTMLInputElement>('seed').value) || 7;
+  const blocksPerRtg = Number($<HTMLSelectElement>('bpr').value) || 2;
+  return new Terminal({ seed, blocksPerRtg });
+}
+
+// ------------------------------------------------------------ time
+
+function fmtTime(t: number): string {
+  const day = Math.floor(t / 86400) + 1;
+  const h = Math.floor((t % 86400) / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  return `Day ${day} ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function fmtDur(s: number): string {
+  if (s < 90) return `${Math.round(s)} s`;
+  if (s < 5400) return `${Math.round(s / 60)} min`;
+  return `${(s / 3600).toFixed(1)} h`;
+}
+
+// ------------------------------------------------------------ loop
+
+let last = performance.now();
+let lastPanels = 0;
+function frame(now: number): void {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (playing) sim.advanceTo(sim.now + dt * speed);
+  renderer.draw({ showLinks: $<HTMLInputElement>('links').checked, selected, highlight });
+  if (now - lastPanels > 250) {
+    lastPanels = now;
+    updatePanels();
+  }
+  requestAnimationFrame(frame);
+}
+
+// ------------------------------------------------------------ panels
+
+function updatePanels(): void {
+  $('clock').textContent = fmtTime(sim.now);
+  $('shift').textContent = `Shift ${sim.shift + 1}`;
+  renderVessels();
+  renderEquipment();
+  renderAlarms();
+  renderSelected();
+}
+
+function renderVessels(): void {
+  const rows = sim.visits
+    .filter((v) => v.state !== 'gone' || (v.departedAt ?? 0) > sim.now - 6 * 3600)
+    .slice(0, 8)
+    .map((v) => {
+      const d = v.dischargeDone / Math.max(1, v.inbound.length);
+      const l = v.loadDone / Math.max(1, v.outbound.length);
+      const state =
+        v.state === 'planned'
+          ? `ETA ${fmtTime(v.eta)}`
+          : v.state === 'berthed'
+            ? `Berth ${v.berth + 1}`
+            : v.state === 'anchorage'
+              ? `anchorage ${fmtDur(sim.now - (v.arrivedAt ?? sim.now))}`
+              : v.state;
+      return `<div class="vessel">
+        <span class="dot" style="background:${v.color}"></span>
+        <span class="name">${v.vessel} <small style="color:#6b7280">${v.id}</small></span>
+        <span class="state">${state}</span>
+        <div class="bars">
+          <div><div class="bar-label"><span>Discharge</span><span>${v.dischargeDone}/${v.inbound.length}</span></div><div class="bar"><b style="width:${d * 100}%;background:#8d99ae"></b></div></div>
+          <div><div class="bar-label"><span>Load</span><span>${v.loadDone}/${v.outbound.length}</span></div><div class="bar"><b style="width:${l * 100}%;background:${v.color}"></b></div></div>
+        </div>
+      </div>`;
+    });
+  $('vessels').innerHTML = rows.join('');
+}
+
+const ORDER: EqState[] = ['working', 'driving', 'waiting', 'idle', 'refuel', 'handover', 'broken'];
+const KIND_LABEL: Record<EqKind, string> = { QC: 'QCs', TRUCK: 'Trucks', RTG: 'RTGs' };
+
+function renderEquipment(): void {
+  const counts = sim.counts();
+  $('equipment').innerHTML = (Object.keys(counts) as EqKind[])
+    .map((k) => {
+      const c = counts[k];
+      const total = ORDER.reduce((a, s) => a + c[s], 0);
+      const segs = ORDER.filter((s) => c[s] > 0)
+        .map((s) => `<i title="${c[s]} ${s}" style="width:${(c[s] / total) * 100}%;background:${STATE_COLORS[s]}"></i>`)
+        .join('');
+      const broken = c.broken ? `<span style="color:#e63946">${c.broken}✕</span>` : `${total}`;
+      return `<div class="eqrow"><span>${KIND_LABEL[k]}</span><div class="stack">${segs}</div><span style="text-align:right">${broken}</span></div>`;
+    })
+    .join('');
+}
+
+function chainHtml(a: Alarm): string {
+  return a.chain
+    .map((s) => {
+      const col = STATE_COLORS[s.state] ?? '#9aa5b1';
+      return `<span class="node" style="background:${col}" title="${s.state}">${s.id}</span> <span>${s.reason}</span>`;
+    })
+    .join(' <span class="arrow">→</span> ');
+}
+
+let lastAlarmRender = '';
+function renderAlarms(): void {
+  const list = sim.alarms.filter((a) => alarmFilter === 'all' || a.kind === alarmFilter);
+  $('alarm-count').textContent = String(sim.alarms.length);
+  const shown = list.slice(-60).reverse();
+  const key = `${list.length}|${activeAlarm}|${alarmFilter}`;
+  if (key === lastAlarmRender) return;
+  lastAlarmRender = key;
+  $('alarms').innerHTML = shown
+    .map(
+      (a) => `<li data-id="${a.id}" class="${a.id === activeAlarm ? 'on' : ''}">
+        <span class="when">${fmtTime(a.at)} · shift ${a.shift + 1}</span><span class="kind">${a.kind === 'equipment_idle' ? 'idle' : 'order'}</span>
+        <div>${a.summary.split('.')[0]}</div>
+        <div class="chain">${chainHtml(a)}</div>
+      </li>`,
+    )
+    .join('');
+}
+
+function eqById(id: string): Equipment | undefined {
+  return sim.allEquipment().find((e) => e.id === id);
+}
+
+function renderSelected(): void {
+  const panel = $('selected-panel');
+  const eq = selected ? eqById(selected) : undefined;
+  if (!eq) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  const rows: [string, string][] = [
+    ['Equipment', `${eq.id} (${eq.kind === 'QC' ? 'quay crane' : eq.kind === 'RTG' ? 'RTG' : 'terminal truck'})`],
+    ['State', `<span style="color:${STATE_COLORS[eq.state]};font-weight:600">${eq.state}</span> for ${fmtDur(sim.now - eq.stateSince)}`],
+    ['Doing', eq.reason],
+  ];
+  if (eq.waitingFor) rows.push(['Waiting for', `<a href="#" data-select="${eq.waitingFor}">${eq.waitingFor}</a>`]);
+  if (eq.kind !== 'QC') rows.push(['Fuel', `${Math.round(eq.fuel * 100)}%`]);
+  if (eq.carrying) rows.push(['Box', `${eq.carrying.id} → ${eq.carrying.to ?? 'later vessel'}`]);
+  if (eq.kind === 'TRUCK') rows.push(['Pool', `works for ${(eq as Truck).qc.id}`]);
+  if (eq.kind === 'QC') {
+    const qc = eq as QC;
+    rows.push(['Vessel', qc.visit ? `${qc.visit.vessel} (${qc.visit.id})` : 'none']);
+    rows.push(['Queue', `${qc.truckQueue.length} trucks · ${qc.dischargeQueue.length} to discharge · ${qc.loadOpen} to load`]);
+  }
+  if (eq.kind === 'RTG') {
+    const r = eq as RTG;
+    rows.push(['Blocks', r.blocks.map((b) => b.id).join(', ')]);
+    rows.push(['Queue', `${r.queue.length} trucks`]);
+  }
+  rows.push(['Last task done', fmtDur(sim.now - eq.lastCompletion) + ' ago']);
+  const chain = sim.explain(eq);
+  if (chain.length > 1) rows.push(['Delay chain', chain.map((c) => `${c.id} (${c.reason})`).join(' → ')]);
+  $('selected').innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+}
+
+function renderLegend(): void {
+  const items = (Object.keys(STATE_COLORS) as EqState[]).map((s) => `<span><i style="background:${STATE_COLORS[s]}"></i>${s}</span>`);
+  items.push('<span><i style="background:#e63946;height:2px"></i>waits for</span>');
+  $('legend').innerHTML = items.join('');
+}
+
+// ------------------------------------------------------------ interaction
+
+function select(id: string | null): void {
+  selected = id;
+  highlight = new Set();
+  if (id) {
+    const eq = eqById(id);
+    if (eq) for (const s of sim.explain(eq)) highlight.add(s.id);
+  }
+  updatePanels();
+}
+
+$('play').addEventListener('click', togglePlay);
+function togglePlay(): void {
+  playing = !playing;
+  $('play').textContent = playing ? 'Pause' : 'Play';
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && (e.target as HTMLElement).tagName !== 'INPUT') {
+    e.preventDefault();
+    togglePlay();
+  }
+});
+$<HTMLSelectElement>('speed').addEventListener('change', (e) => (speed = Number((e.target as HTMLSelectElement).value)));
+$('restart').addEventListener('click', () => {
+  sim = makeSim();
+  select(null);
+  activeAlarm = null;
+  lastAlarmRender = '';
+  renderer.fit();
+});
+$('fit').addEventListener('click', () => renderer.fit());
+document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) =>
+  b.addEventListener('click', () => {
+    alarmFilter = b.dataset.filter!;
+    document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+    renderAlarms();
+  }),
+);
+$('alarms').addEventListener('click', (e) => {
+  const li = (e.target as HTMLElement).closest('li');
+  if (!li) return;
+  const a = sim.alarms.find((x) => x.id === li.dataset.id);
+  if (!a) return;
+  activeAlarm = a.id;
+  selected = a.chain[0]?.id ?? null;
+  highlight = new Set(a.chain.map((s) => s.id));
+  if (playing) togglePlay();
+  updatePanels();
+});
+$('selected').addEventListener('click', (e) => {
+  const t = (e.target as HTMLElement).closest('[data-select]') as HTMLElement | null;
+  if (!t) return;
+  e.preventDefault();
+  select(t.dataset.select!);
+});
+
+// Pan, zoom, pick
+let drag: { x: number; y: number; moved: boolean } | null = null;
+canvas.addEventListener('mousedown', (e) => {
+  drag = { x: e.clientX, y: e.clientY, moved: false };
+  canvas.classList.add('dragging');
+});
+window.addEventListener('mouseup', (e) => {
+  canvas.classList.remove('dragging');
+  if (drag && !drag.moved) {
+    const r = canvas.getBoundingClientRect();
+    const hit = renderer.pick(e.clientX - r.left, e.clientY - r.top);
+    activeAlarm = null;
+    select(hit ? hit.id : null);
+  }
+  drag = null;
+});
+window.addEventListener('mousemove', (e) => {
+  const r = canvas.getBoundingClientRect();
+  if (drag) {
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    if (drag.moved) renderer.pan(dx, dy);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    return;
+  }
+  const tip = $('tooltip');
+  const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  const hit = inside ? renderer.pick(e.clientX - r.left, e.clientY - r.top) : null;
+  if (!hit) {
+    tip.hidden = true;
+    return;
+  }
+  tip.hidden = false;
+  tip.textContent = `${hit.id} · ${hit.state} · ${hit.reason}`;
+  tip.style.left = `${e.clientX - r.left + 12}px`;
+  tip.style.top = `${e.clientY - r.top + 12}px`;
+});
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    renderer.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
+  },
+  { passive: false },
+);
+window.addEventListener('resize', () => {
+  renderer.resize();
+  renderer.fit();
+});
+
+// Expose for debugging and screenshots.
+(window as unknown as { tdg: unknown }).tdg = {
+  get sim() {
+    return sim;
+  },
+  renderer,
+  select,
+  setPlaying(p: boolean) {
+    if (p !== playing) togglePlay();
+  },
+};
+
+renderLegend();
+renderer.resize();
+renderer.fit();
+updatePanels();
+requestAnimationFrame(frame);

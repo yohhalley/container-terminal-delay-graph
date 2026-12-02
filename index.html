@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Terminal Delay Graph</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">Terminal Delay Graph <span>transshipment hub simulator</span></div>
+      <div class="clock"><span id="clock">Day 1 00:00</span><span id="shift" class="pill">Shift 1</span></div>
+      <div class="controls">
+        <button id="play" title="Play or pause (space)">Pause</button>
+        <label>Speed
+          <select id="speed">
+            <option value="1">1×</option>
+            <option value="10">10×</option>
+            <option value="60" selected>60×</option>
+            <option value="300">300×</option>
+            <option value="1200">1200×</option>
+          </select>
+        </label>
+        <label>Seed <input id="seed" type="number" value="7" min="1" max="99999" /></label>
+        <label>Blocks per RTG
+          <select id="bpr">
+            <option value="1">1</option>
+            <option value="2" selected>2</option>
+            <option value="3">3</option>
+          </select>
+        </label>
+        <button id="restart">Restart</button>
+        <label class="check"><input id="links" type="checkbox" checked /> Waiting links</label>
+        <button id="fit" title="Fit the terminal to the window">Fit</button>
+      </div>
+    </header>
+    <main>
+      <section class="map-wrap">
+        <canvas id="map"></canvas>
+        <div class="legend" id="legend"></div>
+        <div class="tooltip" id="tooltip" hidden></div>
+      </section>
+      <aside>
+        <div class="panel" id="selected-panel" hidden>
+          <h2>Selected</h2>
+          <div id="selected"></div>
+        </div>
+        <div class="panel">
+          <h2>Berth plan</h2>
+          <div id="vessels"></div>
+        </div>
+        <div class="panel">
+          <h2>Equipment</h2>
+          <div id="equipment"></div>
+        </div>
+        <div class="panel grow">
+          <h2>Alarms <span id="alarm-count" class="pill"></span></h2>
+          <div class="tabs">
+            <button data-filter="all" class="on">All</button>
+            <button data-filter="equipment_idle">Equipment idle</button>
+            <button data-filter="order_overdue">Order over limit</button>
+          </div>
+          <ol id="alarms"></ol>
+        </div>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
