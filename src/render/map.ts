@@ -10,7 +10,7 @@ export const STATE_COLORS: Record<EqState, string> = {
   driving: '#3a86ff',
   waiting: '#f4a261',
   idle: '#9aa5b1',
-  broken: '#e63946',
+  broken: '#f44747',
   refuel: '#9b5de5',
   handover: '#c08497',
 };
@@ -29,16 +29,16 @@ export interface DrawOptions {
 }
 
 const COLORS = {
-  water: '#cfe3ef',
-  waterDeep: '#b9d6e8',
-  land: '#eef0ea',
-  apron: '#dfe2dc',
-  road: '#c9ccc6',
-  roadLine: '#f8f8f4',
-  block: '#f7f7f2',
-  blockEdge: '#a7ab9f',
-  text: '#2d3436',
-  quayEdge: '#5c6168',
+  water: '#d5d9dc',
+  waterDeep: '#c7ccd0',
+  land: '#f6f6f6',
+  apron: '#e2e2e2',
+  road: '#d4d4d4',
+  roadLine: '#f7f7f7',
+  block: '#ffffff',
+  blockEdge: '#a3a3a3',
+  text: '#1b1b1b',
+  quayEdge: '#575757',
 };
 
 export class MapRenderer {
@@ -315,7 +315,7 @@ export class MapRenderer {
       c.fillStyle = COLORS.text;
       c.fillText(qc.id, p.x + 11, 30);
     }
-    if (hot) this.ring(p.x, 24, 22, px, opts.selected === qc.id ? '#111' : '#e63946');
+    if (hot) this.ring(p.x, 24, 22, px, opts.selected === qc.id ? '#111' : '#f44747');
   }
 
   private drawRtg(rtg: RTG, t: number, px: number, opts: DrawOptions): void {
@@ -334,7 +334,7 @@ export class MapRenderer {
       c.fillStyle = COLORS.text;
       c.fillText(rtg.id, p.x + 4, top + 1);
     }
-    if (opts.selected === rtg.id || opts.highlight.has(rtg.id)) this.ring(p.x, top + w / 2, w / 2 + 4, px, opts.selected === rtg.id ? '#111' : '#e63946');
+    if (opts.selected === rtg.id || opts.highlight.has(rtg.id)) this.ring(p.x, top + w / 2, w / 2 + 4, px, opts.selected === rtg.id ? '#111' : '#f44747');
   }
 
   private drawTruck(tr: Truck, t: number, px: number, opts: DrawOptions): void {
@@ -357,7 +357,7 @@ export class MapRenderer {
       c.fillStyle = COLORS.text;
       c.fillText(tr.id, p.x - 6, p.y + 3);
     }
-    if (opts.selected === tr.id || opts.highlight.has(tr.id)) this.ring(p.x, p.y, 10, px, opts.selected === tr.id ? '#111' : '#e63946');
+    if (opts.selected === tr.id || opts.highlight.has(tr.id)) this.ring(p.x, p.y, 10, px, opts.selected === tr.id ? '#111' : '#f44747');
   }
 
   /** Moves per hour over the last 15 minutes, as a small tag above each machine. */

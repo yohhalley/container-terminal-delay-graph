@@ -45,7 +45,7 @@ export function scheduleSvg(sim: Terminal): string {
       }
       const late = v.delayS / 3600;
       if (late > 1 && v.arrivedAt !== null) {
-        parts.push(`<line x1="${px0}" y1="${y + rowH / 2}" x2="${x(v.eta)}" y2="${y + rowH / 2}" stroke="#e63946" stroke-width="1.5" />`);
+        parts.push(`<line x1="${px0}" y1="${y + rowH / 2}" x2="${x(v.eta)}" y2="${y + rowH / 2}" stroke="#f44747" stroke-width="1.5" />`);
         parts.push(`<text x="${x(v.eta) + 2}" y="${y + 9}" class="late">+${late.toFixed(0)}h</text>`);
       }
       parts.push(`<title>${v.id} ${v.vessel}</title>`);

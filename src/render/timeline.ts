@@ -9,7 +9,7 @@ import type { ActivityRecord, Alarm } from '../sim/model.ts';
 export type TimelineMode = 'berth' | 'yard';
 
 const PAD = { left: 64, right: 10, top: 30, bottom: 6 };
-const ALARM = '#e63946';
+const ALARM = '#f44747';
 
 function fmtClock(t: number): string {
   const d = Math.floor(t / 86400) + 1;
