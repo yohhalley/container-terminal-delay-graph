@@ -6,6 +6,9 @@ import { Timeline, type TimelineMode } from './render/timeline.ts';
 import { historyHtml } from './render/history.ts';
 import { matrixTable, scheduleSvg, serviceTable, type MatrixMode } from './render/schedule.ts';
 import type { Alarm, EqKind, EqState, Equipment, QC, RTG, Truck } from './sim/model.ts';
+import { GraphSync } from './graph/client.ts';
+import { simClock } from './graph/export.ts';
+import { initAgent, initConsole, initTrace, type GraphUiContext } from './graph/ui.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -28,6 +31,50 @@ const TL_NOTES: Record<TimelineMode, string> = {
   berth: 'Rectangles: vessel stays (dashed: planned window). Lines: QCs moving along the bays, coloured by state. Red circles: alarms. Scroll to zoom time, drag to scroll; zoomed in, each activity is labelled.',
   yard: 'Columns: yard blocks. Orange: trucks waiting for an RTG. Lines: RTGs moving along and between their blocks, coloured by state. Red circles: alarms. Scroll to zoom time, drag to scroll.',
 };
+
+// ------------------------------------------------------------ graph (relate in a worker) and its tabs
+
+const graph = new GraphSync();
+let pane = 'timeline';
+function showPane(p: string): void {
+  pane = p;
+  document.querySelectorAll<HTMLButtonElement>('#bottom-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.pane === p));
+  document.querySelectorAll<HTMLElement>('.timeline > .pane').forEach((el) => (el.hidden = el.id !== `pane-${p}`));
+  if (p === 'timeline') timeline.resize();
+  if (p === 'agent') agent.refresh();
+}
+document.querySelectorAll<HTMLButtonElement>('#bottom-tabs button').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane!)));
+const uiCtx: GraphUiContext = {
+  sim: () => sim,
+  graph,
+  selected: () => selected,
+  select: (id) => select(id),
+  pause: () => {
+    if (playing) togglePlay();
+  },
+  showPane,
+};
+const queryConsole = initConsole(uiCtx);
+const trace = initTrace(uiCtx, queryConsole.open);
+const agent = initAgent(uiCtx, queryConsole.open);
+
+function renderGraphStatus(): void {
+  const el = $('graph-status');
+  el.classList.toggle('err', !!graph.error);
+  if (graph.error) {
+    el.textContent = `Graph error: ${graph.error}`;
+    return;
+  }
+  if (!graph.ready) {
+    el.textContent = 'Loading the plan into relate…';
+    return;
+  }
+  const last = graph.log[graph.log.length - 1];
+  el.textContent = `relate graph at ${simClock(graph.syncedTo)} · ${graph.totals.nodes.toLocaleString()} nodes · ${graph.totals.rels.toLocaleString()} relationships${last ? ` · last sync ${last.statements} statements in ${last.ms.toFixed(0)} ms` : ''}`;
+}
+graph.onSync = renderGraphStatus;
+graph.reset(sim);
+setInterval(() => graph.sync(), 1500);
 
 function makeSim(): Terminal {
   const seed = Number($<HTMLInputElement>('seed').value) || 7;
@@ -61,7 +108,7 @@ function frame(now: number): void {
   renderer.draw({ showLinks: $<HTMLInputElement>('links').checked, selected, highlight, showProductivity: $<HTMLInputElement>('prod').checked });
   // Highlight the selection on the timeline when it is drawn there (QCs in the berth view, RTGs in the yard view).
   timeline.selected = selected && ((timeline.mode === 'berth' && selected.startsWith('QC')) || (timeline.mode === 'yard' && selected.startsWith('RTG'))) ? selected : null;
-  timeline.draw();
+  if (pane === 'timeline') timeline.draw();
   $('tl-live').classList.toggle('on', timeline.follow);
   $('tl-span').textContent = timeline.follow ? '' : `${timeline.spanHours < 1 ? Math.round(timeline.spanHours * 60) + ' min' : timeline.spanHours.toFixed(1) + ' h'} shown`;
   if (now - lastPanels > 250) {
@@ -161,7 +208,7 @@ function renderAlarms(): void {
   $('alarms').innerHTML = shown
     .map(
       (a) => `<li data-id="${a.id}" class="${a.id === activeAlarm ? 'on' : ''}">
-        <span class="when">${fmtTime(a.at)} · shift ${a.shift + 1}</span><span class="kind">${a.kind === 'equipment_idle' ? 'idle' : 'order'}</span>
+        <a href="#" class="trace-link" data-trace="${a.id}">Trace</a><span class="when">${fmtTime(a.at)} · shift ${a.shift + 1}</span><span class="kind">${a.kind === 'equipment_idle' ? 'idle' : 'order'}</span>
         <div>${a.summary.split('.')[0]}</div>
         <div class="chain">${chainHtml(a)}</div>
       </li>`,
@@ -204,7 +251,8 @@ function renderSelected(): void {
   const chain = sim.explain(eq);
   if (chain.length > 1) rows.push(['Delay chain', chain.map((c) => `${c.id} (${c.reason})`).join(' → ')]);
   rows.push(['Moves/h', `${Math.round(sim.movesPerHour(eq))}`]);
-  $('selected').innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  $('selected').innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    <div class="sel-actions"><button data-act="trace">Trace its delays</button><button data-act="ask">Ask the agent why</button><button data-act="query">Query it</button></div>`;
   // The history list keeps its scroll position between refreshes.
   const now = performance.now();
   if (historyFor !== eq.id || now - historyAt > 1000) {
@@ -250,6 +298,9 @@ window.addEventListener('keydown', (e) => {
 $<HTMLSelectElement>('speed').addEventListener('change', (e) => (speed = Number((e.target as HTMLSelectElement).value)));
 $('restart').addEventListener('click', () => {
   sim = makeSim();
+  graph.reset(sim);
+  trace.reset();
+  agent.reset();
   select(null);
   activeAlarm = null;
   lastAlarmRender = '';
@@ -278,6 +329,12 @@ document.querySelectorAll<HTMLButtonElement>('.panel .tabs button').forEach((b) 
   }),
 );
 $('alarms').addEventListener('click', (e) => {
+  const tr = (e.target as HTMLElement).closest('[data-trace]') as HTMLElement | null;
+  if (tr) {
+    e.preventDefault();
+    if (playing) togglePlay();
+    trace.traceAlarm(tr.dataset.trace!);
+  }
   const li = (e.target as HTMLElement).closest('li');
   if (!li) return;
   const a = sim.alarms.find((x) => x.id === li.dataset.id);
@@ -289,6 +346,16 @@ $('alarms').addEventListener('click', (e) => {
   updatePanels();
 });
 $('selected').addEventListener('click', (e) => {
+  const act = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+  if (act && selected) {
+    if (playing) togglePlay();
+    if (act.dataset.act === 'trace') trace.traceEquipment(selected);
+    else if (act.dataset.act === 'ask') {
+      showPane('agent');
+      agent.ask(`Why is ${selected} delayed? Trace it back to the root cause.`);
+    } else queryConsole.open(`MATCH (e:Equipment {id: $eq})-[w:WAITED_FOR]->(x)\nWHERE w.end > $now - 3600\nRETURN w.reason AS reason, x.id AS on, w.start AS start, round(w.durationS / 6.0) / 10 AS minutes\nORDER BY start`, { eq: selected });
+    return;
+  }
   const t = (e.target as HTMLElement).closest('[data-select]') as HTMLElement | null;
   if (!t) return;
   e.preventDefault();
@@ -403,6 +470,11 @@ window.addEventListener('mousemove', (e) => {
   },
   renderer,
   timeline,
+  graph,
+  trace,
+  agent,
+  queryConsole,
+  showPane,
   setTimelineMode,
   select,
   setSched,

@@ -1,0 +1,174 @@
+// Example queries for the Graph query tab. $now is always the current simulation time; $eq, $visit and $box
+// are filled from the selection (or a sensible default) when an example is picked.
+
+export interface Example {
+  group: 'Vessel' | 'Container' | 'Equipment' | 'Terminal';
+  title: string;
+  cypher: string;
+  params: ('eq' | 'visit' | 'box')[];
+}
+
+export const EXAMPLES: Example[] = [
+  {
+    group: 'Vessel',
+    title: 'Vessel visit: plan against actual',
+    params: ['visit'],
+    cypher: `MATCH (v:VesselVisit {id: $visit})-[:OF_SERVICE]->(s:Service)
+RETURN v.id AS visit, v.vessel AS vessel, s.name AS service, v.state AS state, v.plannedArrival AS planned,
+       v.delayH AS delayH, v.overdueH AS overdueSoFarH, round((v.berthedAt - v.arrivedAt) / 360.0) / 10 AS anchorageH,
+       v.dischargeDone + '/' + v.plannedDischarge AS discharged, v.loadDone + '/' + v.plannedLoad AS loaded, v.rolled AS rolled`,
+  },
+  {
+    group: 'Vessel',
+    title: 'Vessel visit: what held up its QCs and their trucks',
+    params: ['visit'],
+    cypher: `MATCH (v:VesselVisit {id: $visit})-[:AT_BERTH]->(:Berth)<-[:AT_BERTH]-(q:QC)
+OPTIONAL MATCH (t:Truck)-[:WORKS_FOR]->(q)
+WITH v, collect(DISTINCT q) + collect(DISTINCT t) AS crew
+UNWIND crew AS e
+MATCH (e)-[w:WAITED_FOR]->(x)
+WHERE w.start >= v.berthedAt AND (v.departedAt IS NULL OR w.end <= v.departedAt)
+RETURN e.kind AS who, w.reason AS reason, labels(x)[-1] AS waitedFor, count(*) AS waits, round(sum(w.durationS) / 60.0) AS minutes
+ORDER BY minutes DESC LIMIT 15`,
+  },
+  {
+    group: 'Vessel',
+    title: 'Vessel visit: QC moves per hour while alongside',
+    params: ['visit'],
+    cypher: `MATCH (v:VesselVisit {id: $visit})<-[:FOR_VISIT]-(o:WorkOrder)-[l:LEG]->(q:QC)
+WITH v, q, count(l) AS moves, min(l.start) AS first, max(l.end) AS last
+RETURN q.id AS qc, moves, round(moves * 3600.0 / (last - first)) AS movesPerHour, round((last - first) / 360.0) / 10 AS hours
+ORDER BY qc`,
+  },
+  {
+    group: 'Container',
+    title: 'Container: its journey, leg by leg',
+    params: ['box'],
+    cypher: `MATCH (c:Container {id: $box})<-[:MOVES]-(o:WorkOrder)-[l:LEG]->(e:Equipment)
+RETURN o.id AS order, o.kind AS kind, l.seq AS seq, l.step AS step, e.id AS equipment, l.block AS block,
+       l.start AS start, round(l.durationS / 6.0) / 10 AS minutes, o.overdue AS overdue
+ORDER BY o.created, l.seq`,
+  },
+  {
+    group: 'Container',
+    title: 'Container: where from, where to, rolled?',
+    params: ['box'],
+    cypher: `MATCH (c:Container {id: $box})
+OPTIONAL MATCH (c)-[:ARRIVED_ON]->(a:VesselVisit)
+OPTIONAL MATCH (c)-[:DEPARTS_ON]->(d:VesselVisit)
+OPTIONAL MATCH (c)-[r:ROLLED_FROM]->(missed:VesselVisit)
+OPTIONAL MATCH (c)-[:IN_BLOCK]->(b:YardBlock)
+RETURN c.id AS box, c.loc AS location, b.id AS block, a.id AS arrivedOn, d.id AS departsOn, missed.id AS rolledFrom, missed.delayH AS missedVesselDelayH`,
+  },
+  {
+    group: 'Equipment',
+    title: 'Equipment: waits and stoppages in the last hour',
+    params: ['eq'],
+    cypher: `MATCH (e:Equipment {id: $eq})-[w:WAITED_FOR]->(x)
+WHERE w.end > $now - 3600
+RETURN 'wait' AS what, w.reason AS reason, x.id AS on, w.start AS start, round(w.durationS / 6.0) / 10 AS minutes
+UNION ALL
+MATCH (e:Equipment {id: $eq})-[:HAD]->(s:Stoppage)
+WHERE coalesce(s.end, $now) > $now - 3600
+RETURN s.kind AS what, CASE WHEN s.ongoing THEN 'ongoing' ELSE 'done' END AS reason, s.id AS on, s.start AS start,
+       round((coalesce(s.end, $now) - s.start) / 6.0) / 10 AS minutes`,
+  },
+  {
+    group: 'Equipment',
+    title: 'Equipment: moves finished per hour today',
+    params: ['eq'],
+    cypher: `MATCH (o:WorkOrder)-[l:LEG]->(e:Equipment {id: $eq})
+WHERE l.end > $now - 86400
+WITH toInteger(l.end / 3600) AS hour, count(*) AS moves, round(avg(l.durationS)) AS avgSeconds
+RETURN hour % 24 AS hourOfDay, moves, avgSeconds
+ORDER BY hour`,
+  },
+  {
+    group: 'Equipment',
+    title: 'Equipment: who waited for it, and how long',
+    params: ['eq'],
+    cypher: `MATCH (other:Equipment)-[w:WAITED_FOR]->(e:Equipment {id: $eq})
+WHERE w.end > $now - 6 * 3600
+RETURN other.id AS waiting, w.reason AS reason, count(*) AS times, round(sum(w.durationS) / 60.0) AS minutes
+ORDER BY minutes DESC LIMIT 20`,
+  },
+  {
+    group: 'Equipment',
+    title: 'Equipment: alarms on it and their root causes',
+    params: ['eq'],
+    cypher: `MATCH (a:Alarm)-[:RAISED_ON|CHAIN]->(:Equipment {id: $eq})
+MATCH (a)-[r:ROOT]->(root)
+RETURN a.id AS alarm, a.time AS at, a.kind AS kind, root.id AS root, r.state AS rootState, r.reason AS rootReason
+ORDER BY a.at DESC LIMIT 25`,
+  },
+  {
+    group: 'Terminal',
+    title: 'Who is waiting on whom right now',
+    params: [],
+    cypher: `MATCH (e:Equipment)-[w:WAITING_FOR]->(x)
+RETURN e.id AS waiting, w.reason AS reason, x.id AS on, labels(x)[-1] AS onKind, x.state AS theirState, round(($now - w.since) / 60.0) AS minutes
+ORDER BY minutes DESC`,
+  },
+  {
+    group: 'Terminal',
+    title: 'Root causes of alarms, last 6 hours',
+    params: [],
+    cypher: `MATCH (a:Alarm)-[r:ROOT]->(root)
+WHERE a.at > $now - 6 * 3600
+RETURN labels(root)[-1] AS rootKind, r.state AS state, r.reason AS reason, count(*) AS alarms, collect(DISTINCT root.id)[0..6] AS examples
+ORDER BY alarms DESC LIMIT 15`,
+  },
+  {
+    group: 'Terminal',
+    title: 'Breakdowns ranked by the waiting they caused',
+    params: [],
+    cypher: `MATCH (e:Equipment)-[:HAD]->(s:Breakdown)
+OPTIONAL MATCH (other:Equipment)-[w:WAITED_FOR]->(e)
+WHERE w.start < coalesce(s.end, $now) AND w.end > s.start
+RETURN s.id AS breakdown, e.id AS equipment, s.start AS start, round((coalesce(s.end, $now) - s.start) / 60.0) AS repairMin,
+       count(DISTINCT other) AS machinesHeldUp, round(coalesce(sum(w.durationS), 0) / 60.0) AS minutesLostDownstream
+ORDER BY minutesLostDownstream DESC LIMIT 15`,
+  },
+  {
+    group: 'Terminal',
+    title: 'Late vessels: trucks waiting for boxes they bring',
+    params: [],
+    cypher: `MATCH (t:Truck)-[w:WAITED_FOR|WAITING_FOR]->(v:VesselVisit)
+RETURN v.id AS vessel, v.state AS state, v.delayH AS delayH, v.overdueH AS overdueSoFarH,
+       count(*) AS waits, round(sum(coalesce(w.durationS, $now - w.since)) / 60.0) AS truckMinutes
+ORDER BY truckMinutes DESC`,
+  },
+  {
+    group: 'Terminal',
+    title: 'Rolled boxes: which vessel they missed and why',
+    params: [],
+    cypher: `MATCH (c:Container)-[r:ROLLED_FROM]->(missed:VesselVisit)
+OPTIONAL MATCH (c)-[:ARRIVED_ON]->(feeder:VesselVisit)
+RETURN missed.id AS missed, feeder.id AS cameOn, feeder.delayH AS feederDelayH, count(*) AS boxes
+ORDER BY boxes DESC`,
+  },
+  {
+    group: 'Terminal',
+    title: 'Yard: truck minutes waiting for an RTG per block, last 6 h',
+    params: [],
+    cypher: `MATCH (t:Truck)-[w:WAITED_FOR]->(g:RTG)
+WHERE w.end > $now - 6 * 3600 AND w.block IS NOT NULL
+RETURN w.block AS block, g.id AS rtg, count(*) AS waits, round(sum(w.durationS) / 60.0) AS truckMinutes
+ORDER BY truckMinutes DESC LIMIT 15`,
+  },
+  {
+    group: 'Terminal',
+    title: 'Orders over the limit by step (where the time goes)',
+    params: [],
+    cypher: `MATCH (o:WorkOrder {overdue: true})-[l:LEG]->(e)
+WHERE o.completed > $now - 6 * 3600
+RETURN o.kind AS kind, l.step AS step, count(*) AS legs, round(avg(l.durationS)) AS avgSeconds, max(l.durationS) AS maxSeconds
+ORDER BY kind, avgSeconds DESC`,
+  },
+  {
+    group: 'Terminal',
+    title: 'Schema: labels and counts',
+    params: [],
+    cypher: `MATCH (n) RETURN labels(n) AS labels, count(*) AS nodes ORDER BY nodes DESC`,
+  },
+];

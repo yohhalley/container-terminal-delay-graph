@@ -82,6 +82,11 @@ export class Terminal {
   states: StateRecord[] = [];
   equipmentEvents: EquipmentEvent[] = [];
   alarms: Alarm[] = [];
+  /** Append-only lists in the order things happened, read by the graph export with cursors. */
+  closedWaits: WaitRecord[] = [];
+  closedTasks: TaskRecord[] = [];
+  completedOrders: WorkOrder[] = [];
+  rolledOrders: { order: WorkOrder; from: string; to: string | null; at: number }[] = [];
 
   // Histories for the timelines
   eqStates = new Map<string, StateRecord[]>();
@@ -390,6 +395,7 @@ export class Terminal {
     const now = this.now;
     if (eq.openWait && (state !== 'waiting' || eq.openWait.blocker !== waitingFor || eq.openWait.reason !== reason)) {
       eq.openWait.end = now;
+      this.closedWaits.push(eq.openWait);
       if (eq.openWait.place) this.addYardWait(eq.openWait.place, eq.openWait.start, now);
       eq.openWait = null;
     }
@@ -472,6 +478,7 @@ export class Terminal {
 
   private endTask(task: TaskRecord): void {
     task.end = this.now;
+    this.closedTasks.push(task);
     let done = this.eqDone.get(task.eq.id);
     if (!done) this.eqDone.set(task.eq.id, (done = []));
     done.push(this.now);
@@ -1032,6 +1039,7 @@ export class Terminal {
   private completeOrder(o: WorkOrder): void {
     o.completed = this.now;
     o.holder = null;
+    this.completedOrders.push(o);
     if (o.kind === 'discharge') o.visit.dischargeDone++;
     else o.visit.loadDone++;
   }
@@ -1062,6 +1070,7 @@ export class Terminal {
           o.rolled = true;
           v.rolled++;
           o.container.to = next ? next.id : null;
+          this.rolledOrders.push({ order: o, from: v.id, to: o.container.to, at: this.now });
           if (next) next.outbound.push(o.container);
         }
         q.loadPending = [];
