@@ -2,6 +2,7 @@
 
 import { Terminal } from './sim/terminal.ts';
 import { MapRenderer, STATE_COLORS } from './render/map.ts';
+import { matrixTable, scheduleSvg, serviceTable, type MatrixMode } from './render/schedule.ts';
 import type { Alarm, EqKind, EqState, Equipment, QC, RTG, Truck } from './sim/model.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -13,6 +14,8 @@ let selected: string | null = null;
 let highlight = new Set<string>();
 let alarmFilter = 'all';
 let activeAlarm: string | null = null;
+let matrixMode: MatrixMode = 'plan';
+let schedOpen = false;
 
 const canvas = $<HTMLCanvasElement>('map');
 const renderer = new MapRenderer(canvas, () => sim);
@@ -63,6 +66,13 @@ function updatePanels(): void {
   renderEquipment();
   renderAlarms();
   renderSelected();
+  if (schedOpen) renderSchedule();
+}
+
+function renderSchedule(): void {
+  $('gantt').innerHTML = scheduleSvg(sim);
+  $('services').innerHTML = serviceTable(sim);
+  $('matrix').innerHTML = matrixTable(sim, matrixMode);
 }
 
 function renderVessels(): void {
@@ -72,21 +82,27 @@ function renderVessels(): void {
     .map((v) => {
       const d = v.dischargeDone / Math.max(1, v.inbound.length);
       const l = v.loadDone / Math.max(1, v.outbound.length);
+      // Before arrival only the delay so far is known.
+      const lateH = (v.arrivedAt !== null ? v.delayS : Math.max(0, sim.now - v.scheduledArrival)) / 3600;
+      const delay = lateH > 1 ? `<span class="delay ${lateH > 12 ? 'bad' : 'warn'}">+${lateH.toFixed(1)} h${v.arrivedAt === null ? ' so far' : ''}</span>` : '';
       const state =
         v.state === 'planned'
-          ? `ETA ${fmtTime(v.eta)}`
+          ? sim.now > v.scheduledArrival
+            ? 'overdue'
+            : `due ${fmtTime(v.scheduledArrival)}`
           : v.state === 'berthed'
-            ? `Berth ${v.berth + 1}`
+            ? `Berth ${v.berth + 1}${sim.now > v.scheduledDeparture ? ' · over window' : ''}`
             : v.state === 'anchorage'
               ? `anchorage ${fmtDur(sim.now - (v.arrivedAt ?? sim.now))}`
               : v.state;
-      return `<div class="vessel">
+      const rolled = v.rolled ? ` · ${v.rolled} rolled` : '';
+      return `<div class="vessel" title="${v.anchorageReason ?? ''}">
         <span class="dot" style="background:${v.color}"></span>
-        <span class="name">${v.vessel} <small style="color:#6b7280">${v.id}</small></span>
-        <span class="state">${state}</span>
+        <span class="name">${v.vessel} <small style="color:#6b7280">${v.id}</small>${delay}</span>
+        <span class="state">${state}${rolled}</span>
         <div class="bars">
           <div><div class="bar-label"><span>Discharge</span><span>${v.dischargeDone}/${v.inbound.length}</span></div><div class="bar"><b style="width:${d * 100}%;background:#8d99ae"></b></div></div>
-          <div><div class="bar-label"><span>Load</span><span>${v.loadDone}/${v.outbound.length}</span></div><div class="bar"><b style="width:${l * 100}%;background:${v.color}"></b></div></div>
+          <div><div class="bar-label"><span>Load</span><span>${v.loadDone}/${v.outbound.length - v.rolled}</span></div><div class="bar"><b style="width:${l * 100}%;background:${v.color}"></b></div></div>
         </div>
       </div>`;
     });
@@ -156,7 +172,7 @@ function renderSelected(): void {
     ['State', `<span style="color:${STATE_COLORS[eq.state]};font-weight:600">${eq.state}</span> for ${fmtDur(sim.now - eq.stateSince)}`],
     ['Doing', eq.reason],
   ];
-  if (eq.waitingFor) rows.push(['Waiting for', `<a href="#" data-select="${eq.waitingFor}">${eq.waitingFor}</a>`]);
+  if (eq.waitingFor) rows.push(['Waiting for', eqById(eq.waitingFor) ? `<a href="#" data-select="${eq.waitingFor}">${eq.waitingFor}</a>` : eq.waitingFor]);
   if (eq.kind !== 'QC') rows.push(['Fuel', `${Math.round(eq.fuel * 100)}%`]);
   if (eq.carrying) rows.push(['Box', `${eq.carrying.id} → ${eq.carrying.to ?? 'later vessel'}`]);
   if (eq.kind === 'TRUCK') rows.push(['Pool', `works for ${(eq as Truck).qc.id}`]);
@@ -214,10 +230,24 @@ $('restart').addEventListener('click', () => {
   renderer.fit();
 });
 $('fit').addEventListener('click', () => renderer.fit());
-document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) =>
+function setSched(open: boolean): void {
+  schedOpen = open;
+  $('sched').hidden = !open;
+  if (open) renderSchedule();
+}
+$('sched-btn').addEventListener('click', () => setSched(!schedOpen));
+$('sched-close').addEventListener('click', () => setSched(false));
+document.querySelectorAll<HTMLButtonElement>('#matrix-tabs button').forEach((b) =>
+  b.addEventListener('click', () => {
+    matrixMode = b.dataset.mode as MatrixMode;
+    document.querySelectorAll('#matrix-tabs button').forEach((x) => x.classList.toggle('on', x === b));
+    renderSchedule();
+  }),
+);
+document.querySelectorAll<HTMLButtonElement>('.panel .tabs button').forEach((b) =>
   b.addEventListener('click', () => {
     alarmFilter = b.dataset.filter!;
-    document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.panel .tabs button').forEach((x) => x.classList.toggle('on', x === b));
     renderAlarms();
   }),
 );
@@ -299,6 +329,7 @@ window.addEventListener('resize', () => {
   },
   renderer,
   select,
+  setSched,
   setPlaying(p: boolean) {
     if (p !== playing) togglePlay();
   },

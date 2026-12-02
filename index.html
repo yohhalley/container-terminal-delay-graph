@@ -32,6 +32,7 @@
         <button id="restart">Restart</button>
         <label class="check"><input id="links" type="checkbox" checked /> Waiting links</label>
         <button id="fit" title="Fit the terminal to the window">Fit</button>
+        <button id="sched-btn" class="primary">Schedule &amp; matrix</button>
       </div>
     </header>
     <main>
@@ -39,6 +40,25 @@
         <canvas id="map"></canvas>
         <div class="legend" id="legend"></div>
         <div class="tooltip" id="tooltip" hidden></div>
+        <div class="overlay" id="sched" hidden>
+          <div class="overlay-head">
+            <h2>Weekly schedule</h2>
+            <button id="sched-close" aria-label="Close">Close</button>
+          </div>
+          <p class="note">Dashed outline: planned berth window. Light bar: waiting at anchorage. Solid bar: alongside. Red line: arrival delay. The black line is now.</p>
+          <div id="gantt"></div>
+          <div id="services"></div>
+          <div class="overlay-head">
+            <h2>Transshipment matrix</h2>
+            <div class="tabs" id="matrix-tabs">
+              <button data-mode="plan" class="on">Planned per call</button>
+              <button data-mode="discharged">Discharged so far</button>
+              <button data-mode="loaded">Loaded so far</button>
+            </div>
+          </div>
+          <p class="note">Rows are the service a box arrives on (discharged from), columns the service it leaves on (loaded onto). Row totals are a call's discharge, column totals its load.</p>
+          <div id="matrix"></div>
+        </div>
       </section>
       <aside>
         <div class="panel" id="selected-panel" hidden>
