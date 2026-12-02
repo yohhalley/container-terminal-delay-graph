@@ -182,7 +182,7 @@ function renderEquipment(): void {
       const segs = ORDER.filter((s) => c[s] > 0)
         .map((s) => `<i title="${c[s]} ${s}" style="width:${(c[s] / total) * 100}%;background:${STATE_COLORS[s]}"></i>`)
         .join('');
-      const broken = c.broken ? `<span style="color:#e63946">${c.broken}✕</span>` : `${total}`;
+      const broken = c.broken ? `<span style="color:#f44747">${c.broken}✕</span>` : `${total}`;
       return `<div class="eqrow"><span>${KIND_LABEL[k]}</span><div class="stack">${segs}</div><span style="text-align:right">${broken}</span></div>`;
     })
     .join('');
@@ -268,7 +268,7 @@ function renderSelected(): void {
 
 function renderLegend(): void {
   const items = (Object.keys(STATE_COLORS) as EqState[]).map((s) => `<span><i style="background:${STATE_COLORS[s]}"></i>${s}</span>`);
-  items.push('<span><i style="background:#e63946;height:2px"></i>waits for</span>');
+  items.push('<span><i style="background:#f44747;height:2px"></i>waits for</span>');
   $('legend').innerHTML = items.join('');
 }
 

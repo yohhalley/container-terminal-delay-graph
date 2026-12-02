@@ -283,14 +283,14 @@ const KIND_COLOR: Record<string, string> = {
   QC: '#29335c',
   Truck: '#3a86ff',
   RTG: '#2a9d8f',
-  breakdown: '#e63946',
+  breakdown: '#f44747',
   refuel: '#8e44ad',
   handover: '#b08968',
   VesselVisit: '#f3a712',
   Cause: '#6b7280',
   Busy: '#f4a261',
-  equipment_idle: '#e63946',
-  order_overdue: '#e63946',
+  equipment_idle: '#f44747',
+  order_overdue: '#f44747',
 };
 
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -323,7 +323,7 @@ export function traceSvg(trace: Trace, width: number): string {
   const maxMin = Math.max(1, ...trace.edges.map((e) => e.minutes));
   const parts: string[] = [];
   parts.push(`<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9aa5b1"/></marker>
-    <marker id="arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e63946"/></marker></defs>`);
+    <marker id="arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f44747"/></marker></defs>`);
   const rootIds = new Set(trace.roots.map((r) => r.id));
   for (const e of trace.edges) {
     const a = pos.get(e.from);
@@ -335,7 +335,7 @@ export function traceSvg(trace: Trace, width: number): string {
     const y2 = b.y + H / 2;
     const hot = rootIds.has(e.to);
     const sw = 1 + (e.minutes / maxMin) * 5;
-    const col = hot ? '#e63946' : e.kind === 'stopped' ? '#c08497' : '#9aa5b1';
+    const col = hot ? '#f44747' : e.kind === 'stopped' ? '#c08497' : '#9aa5b1';
     const dash = e.kind === 'waiting' ? ' stroke-dasharray="5 3"' : '';
     if (x2 > x1) {
       const mx = (x1 + x2) / 2;
@@ -354,8 +354,8 @@ export function traceSvg(trace: Trace, width: number): string {
     const root = n.root;
     const clickable = n.kind === 'equipment' ? ` data-eq="${esc(n.id)}" data-from="${n.from}" data-to="${n.to}"` : n.kind === 'visit' ? ` data-visit="${esc(n.id)}"` : '';
     parts.push(`<g class="tr-node${clickable ? ' click' : ''}${root ? ' root' : ''}" transform="translate(${p.x},${p.y})"${clickable}>
-      <rect width="${W}" height="${H}" rx="8" fill="#fff" stroke="${root ? '#e63946' : '#d5d9d0'}" stroke-width="${root ? 2.5 : 1}"/>
-      <rect width="6" height="${H}" rx="3" fill="${col}"/>
+      <rect width="${W}" height="${H}" rx="0" fill="#fff" stroke="${root ? '#f44747' : '#d5d9d0'}" stroke-width="${root ? 2.5 : 1}"/>
+      <rect width="5" height="${H}" fill="${col}"/>
       <text x="14" y="17" class="tr-title">${esc(n.title)} <tspan class="tr-sub">${esc(n.kind === 'equipment' || n.kind === 'stoppage' ? n.sub : n.kind === 'visit' ? 'vessel visit' : n.kind === 'cause' ? 'cause' : '')}</tspan></text>
       ${root ? `<text x="${W}" y="-5" text-anchor="end" class="tr-root">ROOT CAUSE</text>` : ''}
       <text x="14" y="33" class="tr-detail">${esc(n.detail.length > 36 ? n.detail.slice(0, 35) + '…' : n.detail)}</text>
