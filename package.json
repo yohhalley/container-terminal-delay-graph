@@ -1,0 +1,19 @@
+{
+  "name": "container-terminal-delay-graph",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Container terminal simulator with a live map, built to trace delay chains to their root cause on a relate graph",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings test/sim.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "typescript": "5.6.3",
+    "vite": "5.4.21"
+  }
+}
