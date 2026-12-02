@@ -17,6 +17,13 @@ npm run build
 
 Controls: play or pause (space), speed from 1× to 1200×, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
 
+Under the map, the **quay timeline** puts place across and time going down, with three quarters of the window in the past and one quarter ahead:
+- **Berth view**: berths across. Each vessel stay is a rectangle from berthing to departure, with its planned window dashed, so a late or overrunning call stands out. Each QC is a line moving across the bays of its vessel, coloured by state (red while broken, pink during a handover).
+- **Yard view**: yard blocks across. Orange shading is truck time spent waiting for an RTG at that block per 15 minutes. Each RTG is a line moving along its blocks and jumping between them.
+- Red circles in both views are alarms per 15 minutes, sized by count. Hover for details.
+
+![Quay timeline, berth view](docs/timeline-berth.png)
+
 **Schedule & matrix** opens the weekly berth schedule (planned windows against actual stays, with arrival delays) and the service-to-service transshipment matrix, planned per call or counted so far.
 
 ![Weekly schedule](docs/schedule.png)
@@ -58,6 +65,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/sim/terminal.ts` | the simulation |
 | `src/render/map.ts` | canvas map |
 | `src/main.ts` | app shell, panels and controls |
+| `src/render/timeline.ts` | quay timeline, berth and yard views |
 | `src/render/schedule.ts` | weekly schedule chart, service table and matrix |
 | `test/sim.test.ts` | headless run with checks |
 

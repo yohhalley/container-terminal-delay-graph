@@ -36,10 +36,35 @@
       </div>
     </header>
     <main>
-      <section class="map-wrap">
+      <section class="stage">
+      <div class="map-wrap">
         <canvas id="map"></canvas>
         <div class="legend" id="legend"></div>
         <div class="tooltip" id="tooltip" hidden></div>
+      </div>
+      <div class="timeline">
+        <div class="timeline-head">
+          <h2>Quay timeline</h2>
+          <div class="tabs" id="tl-tabs">
+            <button data-mode="berth" class="on">Berth view</button>
+            <button data-mode="yard">Yard view</button>
+          </div>
+          <label>Hours shown
+            <select id="tl-hours">
+              <option value="12">12</option>
+              <option value="24" selected>24</option>
+              <option value="48">48</option>
+              <option value="96">96</option>
+            </select>
+          </label>
+          <label class="check"><input id="tl-alarms" type="checkbox" checked /> Alarms</label>
+          <span class="tl-note" id="tl-note"></span>
+        </div>
+        <div class="tl-canvas-wrap">
+          <canvas id="timeline"></canvas>
+          <div class="tooltip" id="tl-tip" hidden></div>
+        </div>
+      </div>
         <div class="overlay" id="sched" hidden>
           <div class="overlay-head">
             <h2>Weekly schedule</h2>

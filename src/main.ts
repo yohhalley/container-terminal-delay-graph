@@ -2,6 +2,7 @@
 
 import { Terminal } from './sim/terminal.ts';
 import { MapRenderer, STATE_COLORS } from './render/map.ts';
+import { Timeline, type TimelineMode } from './render/timeline.ts';
 import { matrixTable, scheduleSvg, serviceTable, type MatrixMode } from './render/schedule.ts';
 import type { Alarm, EqKind, EqState, Equipment, QC, RTG, Truck } from './sim/model.ts';
 
@@ -19,6 +20,11 @@ let schedOpen = false;
 
 const canvas = $<HTMLCanvasElement>('map');
 const renderer = new MapRenderer(canvas, () => sim);
+const timeline = new Timeline($<HTMLCanvasElement>('timeline'), () => sim);
+const TL_NOTES: Record<TimelineMode, string> = {
+  berth: 'Rectangles: vessel stays (dashed: planned window). Lines: QCs moving along the bays, coloured by state. Red circles: alarms per 15 min.',
+  yard: 'Columns: yard blocks. Orange: trucks waiting for an RTG. Lines: RTGs moving along and between their blocks, coloured by state. Red circles: alarms per 15 min.',
+};
 
 function makeSim(): Terminal {
   const seed = Number($<HTMLInputElement>('seed').value) || 7;
@@ -50,6 +56,7 @@ function frame(now: number): void {
   last = now;
   if (playing) sim.advanceTo(sim.now + dt * speed);
   renderer.draw({ showLinks: $<HTMLInputElement>('links').checked, selected, highlight });
+  timeline.draw();
   if (now - lastPanels > 250) {
     lastPanels = now;
     updatePanels();
@@ -320,7 +327,33 @@ canvas.addEventListener(
 window.addEventListener('resize', () => {
   renderer.resize();
   renderer.fit();
+  timeline.resize();
 });
+
+function setTimelineMode(m: TimelineMode): void {
+  timeline.mode = m;
+  $('tl-note').textContent = TL_NOTES[m];
+  document.querySelectorAll<HTMLButtonElement>('#tl-tabs button').forEach((x) => x.classList.toggle('on', x.dataset.mode === m));
+}
+document.querySelectorAll<HTMLButtonElement>('#tl-tabs button').forEach((b) => b.addEventListener('click', () => setTimelineMode(b.dataset.mode as TimelineMode)));
+$<HTMLSelectElement>('tl-hours').addEventListener('change', (e) => (timeline.hours = Number((e.target as HTMLSelectElement).value)));
+$<HTMLInputElement>('tl-alarms').addEventListener('change', (e) => (timeline.showAlarms = (e.target as HTMLInputElement).checked));
+const tlCanvas = $<HTMLCanvasElement>('timeline');
+tlCanvas.addEventListener('mousemove', (e) => {
+  const r = tlCanvas.getBoundingClientRect();
+  const text = timeline.describe(e.clientX - r.left, e.clientY - r.top);
+  const tip = $('tl-tip');
+  if (!text) {
+    tip.hidden = true;
+    return;
+  }
+  tip.hidden = false;
+  tip.textContent = text;
+  const x = e.clientX - r.left;
+  tip.style.left = `${Math.min(x + 12, r.width - 320)}px`;
+  tip.style.top = `${e.clientY - r.top + 12}px`;
+});
+tlCanvas.addEventListener('mouseleave', () => ($('tl-tip').hidden = true));
 
 // Expose for debugging and screenshots.
 (window as unknown as { tdg: unknown }).tdg = {
@@ -328,6 +361,8 @@ window.addEventListener('resize', () => {
     return sim;
   },
   renderer,
+  timeline,
+  setTimelineMode,
   select,
   setSched,
   setPlaying(p: boolean) {
@@ -336,6 +371,8 @@ window.addEventListener('resize', () => {
 };
 
 renderLegend();
+setTimelineMode('berth');
+timeline.resize();
 renderer.resize();
 renderer.fit();
 updatePanels();

@@ -62,6 +62,7 @@ export class Terminal {
   /** Planned boxes per call: matrix[i][j] = discharged from service i, loaded onto service j. */
   matrix: number[][] = [];
   callById = new Map<string, Visit>();
+  orderById = new Map<string, WorkOrder>();
   containers: Container[] = [];
   orders: WorkOrder[] = [];
 
@@ -74,6 +75,15 @@ export class Terminal {
   states: StateRecord[] = [];
   equipmentEvents: EquipmentEvent[] = [];
   alarms: Alarm[] = [];
+
+  // Histories for the timelines
+  eqStates = new Map<string, StateRecord[]>();
+  qcTrack = new Map<string, { t0: number; t1: number; x0: number; x1: number }[]>();
+  /** RTG moves: from and to a block and a position along it (0 = first bay end, 1 = last). */
+  rtgTrack = new Map<string, { t0: number; t1: number; b0: string; f0: number; b1: string; f1: number }[]>();
+  /** Truck-seconds spent waiting for an RTG, per block, in buckets of `yardBucketS`. */
+  yardWait = new Map<string, number[]>();
+  readonly yardBucketS = 900;
 
   shift = 0;
   shiftStart = 0;
@@ -194,6 +204,12 @@ export class Terminal {
         this.rtgs.push(rtg);
       }
     }
+    for (const qc of this.qcs) this.qcTrack.set(qc.id, [{ t0: 0, t1: 0, x0: qc.homeX, x1: qc.homeX }]);
+    for (const r of this.rtgs) {
+      const f = (this.posOf(r).x - r.block.geom.x0) / r.block.geom.length;
+      this.rtgTrack.set(r.id, [{ t0: 0, t1: 0, b0: r.block.id, f0: f, b1: r.block.id, f1: f }]);
+    }
+    for (const b of this.blocks) this.yardWait.set(b.id, []);
     for (const eq of this.allEquipment()) this.setState(eq, 'idle', 'no work');
   }
 
@@ -362,6 +378,7 @@ export class Terminal {
     const now = this.now;
     if (eq.openWait && (state !== 'waiting' || eq.openWait.blocker !== waitingFor || eq.openWait.reason !== reason)) {
       eq.openWait.end = now;
+      if (eq.openWait.place) this.addYardWait(eq.openWait.place, eq.openWait.start, now);
       eq.openWait = null;
     }
     if (state === 'waiting' && !eq.openWait) {
@@ -373,12 +390,26 @@ export class Terminal {
       if (eq.openState) eq.openState.end = now;
       const s: StateRecord = { eq, state, start: now, end: null };
       this.states.push(s);
+      let list = this.eqStates.get(eq.id);
+      if (!list) this.eqStates.set(eq.id, (list = []));
+      list.push(s);
       eq.openState = s;
       eq.stateSince = now;
     }
     eq.state = state;
     eq.reason = reason;
     eq.waitingFor = waitingFor;
+  }
+
+  private addYardWait(block: string, a: number, b: number): void {
+    const buckets = this.yardWait.get(block)!;
+    const B = this.yardBucketS;
+    for (let k = Math.floor(a / B); k * B < b; k++) {
+      const s = Math.max(a, k * B);
+      const e = Math.min(b, (k + 1) * B);
+      while (buckets.length <= k) buckets.push(0);
+      buckets[k] += e - s;
+    }
   }
 
   /** Current position of a piece of equipment (at the current sim time). */
@@ -510,6 +541,7 @@ export class Terminal {
         tasks: [],
       };
       this.orders.push(o);
+      this.orderById.set(o.id, o);
       v.orders.push(o);
       return o;
     };
@@ -618,6 +650,7 @@ export class Terminal {
     const p = this.posOf(qc);
     if (Math.abs(p.x - x) < 1) return then();
     qc.motion = makeMotion([p, { x, y: p.y }], this.now, this.cfg.qcGantrySpeed);
+    this.qcTrack.get(qc.id)!.push({ t0: this.now, t1: qc.motion.t1, x0: p.x, x1: x });
     this.setState(qc, 'driving', 'gantry to bay');
     this.ev.schedule(qc.motion.t1, then);
   }
@@ -866,6 +899,7 @@ export class Terminal {
     const rtg = block.rtg!;
     rtg.queue.push({ truck: t, block, bay, kind, order, at: this.now });
     this.setState(t, 'waiting', `waiting for ${rtg.id}`, rtg.id);
+    if (t.openWait) t.openWait.place = block.id;
     if (!rtg.busy) {
       rtg.workSince = this.now;
       rtg.lastCompletion = Math.max(rtg.lastCompletion, this.now);
@@ -891,11 +925,21 @@ export class Terminal {
       const from = this.posOf(rtg);
       const to = { x: bayX(g, req.bay), y: g.rtgY };
       const change = req.block !== rtg.block ? this.cfg.rtgBlockChangeS : 0;
+      const fromBlock = rtg.block;
       rtg.block = req.block;
       rtg.motion = makeMotion([from, to], this.now, this.cfg.rtgSpeed, change);
       if (change) rtg.motion.t1 = this.now + Math.abs(to.x - from.x) / this.cfg.rtgSpeed + change;
+      this.rtgTrack.get(rtg.id)!.push({
+        t0: this.now,
+        t1: rtg.motion.t1,
+        b0: fromBlock.id,
+        f0: (from.x - fromBlock.geom.x0) / fromBlock.geom.length,
+        b1: req.block.id,
+        f1: (to.x - g.x0) / g.length,
+      });
       this.setState(rtg, 'driving', change ? `moving to ${req.block.id}` : 'gantry to bay');
       this.setState(req.truck, 'waiting', `${rtg.id} on its way`, rtg.id);
+      if (req.truck.openWait) req.truck.openWait.place = req.block.id;
       this.ev.schedule(rtg.motion.t1, () => this.rtgHandle(rtg, req));
     });
   }
@@ -1025,7 +1069,21 @@ export class Terminal {
     const chain = this.explain(eq);
     const root = chain[chain.length - 1];
     const summary = `${text}. ${chain.length > 1 ? 'Chain: ' + chain.map((c) => `${c.id} ${c.reason}`).join(' → ') : `${root.id} ${root.reason}`}`;
-    this.alarms.push({ id: this.nextId('AL'), kind, at: this.now, shift: this.shift, target, chain, summary });
+    // Place it: the QC (or the truck's QC) on the quay, and the block where the chain meets the yard.
+    const byId = new Map(this.allEquipment().map((e) => [e.id, e]));
+    let quayX: number | null = null;
+    let block: string | null = null;
+    const order = this.orderById.get(target);
+    if (order) quayX = this.posOf(order.qc).x;
+    for (const step of chain) {
+      const e = byId.get(step.id);
+      if (!e) continue;
+      if (quayX === null && e.kind === 'QC') quayX = this.posOf(e).x;
+      if (quayX === null && e.kind === 'TRUCK') quayX = this.posOf((e as Truck).qc).x;
+      if (block === null && e.kind === 'RTG') block = (e as RTG).block.id;
+      if (block === null && e.kind === 'TRUCK' && e.openWait?.place) block = e.openWait.place;
+    }
+    this.alarms.push({ id: this.nextId('AL'), kind, at: this.now, shift: this.shift, target, chain, summary, quayX, block });
   }
 
   /** Follow "waiting for" links from a piece of equipment until something that is not waiting on anyone. */

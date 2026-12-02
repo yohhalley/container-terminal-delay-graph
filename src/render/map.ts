@@ -62,10 +62,11 @@ export class MapRenderer {
   fit(): void {
     const r = this.canvas.getBoundingClientRect();
     const L = this.sim().layout;
+    const top = -125; // room for vessel names above the hulls
     const worldW = L.width + 40;
-    const worldH = L.height - L.waterY * 0.55;
+    const worldH = L.height - top;
     const s = Math.min(r.width / worldW, r.height / worldH);
-    this.view = { scale: s, ox: (r.width - L.width * s) / 2, oy: (r.height - worldH * s) / 2 - L.waterY * 0.55 * s };
+    this.view = { scale: s, ox: (r.width - L.width * s) / 2, oy: Math.max(8, (r.height - worldH * s) / 2) - top * s };
   }
 
   toWorld(px: number, py: number): { x: number; y: number } {

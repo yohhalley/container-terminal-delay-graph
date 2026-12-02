@@ -180,6 +180,8 @@ export interface WaitRecord {
   eq: Equipment;
   reason: string;
   blocker: string | null;
+  /** Yard block where a truck waits for an RTG. */
+  place?: string;
   start: number;
   end: number | null;
 }
@@ -210,6 +212,9 @@ export interface Alarm {
   /** What was found walking the "waiting for" links from the alarm's equipment, root last. */
   chain: ChainStep[];
   summary: string;
+  /** Where to draw it on the quay timeline (x along the quay) and on the yard timeline (block id). */
+  quayX: number | null;
+  block: string | null;
 }
 
 export interface ChainStep {
