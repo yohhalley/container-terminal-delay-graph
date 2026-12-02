@@ -48,4 +48,19 @@ const alarm = [...sim.alarms].reverse().find((a) => a.chain.length >= 2)!;
 const ta = await buildTrace(relate, { kind: 'alarm', id: alarm.id }, sim.now);
 assert.ok(ta.nodes.some((n) => n.id === alarm.chain[1].id), 'alarm trace follows the recorded chain');
 console.log(`trace ${truck.id}: ${tr.nodes.length} nodes, roots ${tr.roots.map((r) => r.title).join(', ')}; alarm ${alarm.id}: ${ta.nodes.length} nodes`);
+// A machine in the chain that is itself waiting (an open wait, only a WAITING_FOR so far) is never "busy":
+// the trace follows its open wait. Seed 7, Day 2 15:16: QC05 waits for T21, which waits for RTG01, broken.
+const T_QC05 = 86400 + 15 * 3600 + 16 * 60;
+if (sim.now <= T_QC05) {
+  for (let t = sim.now + 1800; t < T_QC05; t += 1800) { sim.advanceTo(t); run(ex.delta()); }
+  sim.advanceTo(T_QC05);
+  run(ex.delta());
+  const tq = await buildTrace(relate, { kind: 'equipment', id: 'QC05', from: T_QC05 - 3600, to: T_QC05 }, T_QC05);
+  const has = (a: string, b: string) => tq.edges.some((e) => e.from === a && e.to === b);
+  assert.ok(has('QC05', 'T21') && has('T21', 'RTG01'), 'QC05 → T21 → RTG01 (open wait followed)');
+  assert.ok(tq.edges.some((e) => e.from === 'RTG01' && tq.nodes.find((n) => n.id === e.to)?.sub === 'breakdown'), 'RTG01 → breakdown');
+  assert.ok(!tq.nodes.some((n) => n.id === 'T21:busy'), 'T21 is waiting, not busy');
+  assert.equal(tq.roots[0].sub, 'breakdown', 'top root cause is the RTG01 breakdown');
+  console.log('trace QC05 at Day 2 15:16:', tq.roots.map((r) => r.id).join(', '));
+}
 console.log('graph ok');
