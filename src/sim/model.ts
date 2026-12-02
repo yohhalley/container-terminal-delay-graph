@@ -102,11 +102,33 @@ export interface Container {
 
 export type VisitState = 'planned' | 'anchorage' | 'approaching' | 'berthed' | 'departing' | 'gone';
 
+/** A weekly liner service: one call per week in a fixed berth window, with a rotation of vessels. */
+export interface Service {
+  id: string;
+  name: string;
+  color: string;
+  /** Planned arrival, seconds after the start of the week. */
+  windowStart: number;
+  windowH: number;
+  vessels: string[];
+  calls: Visit[];
+}
+
 export interface Visit {
   id: string;
   vessel: string;
+  service: Service;
+  week: number;
   color: string;
+  /** Planned arrival and departure (berth window). */
+  scheduledArrival: number;
+  scheduledDeparture: number;
+  /** Actual arrival at the port; later than planned when the vessel is late. */
   eta: number;
+  delayS: number;
+  /** Why it is not alongside yet, while at anchorage. */
+  anchorageReason: string | null;
+  rolled: number;
   length: number;
   bays: number;
   state: VisitState;
@@ -121,8 +143,6 @@ export interface Visit {
   dischargeDone: number;
   loadDone: number;
   orders: WorkOrder[];
-  /** Containers per destination visit id: one row of the transshipment matrix. */
-  matrixRow: Record<string, number>;
 }
 
 export type OrderKind = 'discharge' | 'load';
@@ -139,6 +159,8 @@ export interface WorkOrder {
   /** Equipment that currently has the box or is working on it. */
   holder: Equipment | null;
   alarmed: boolean;
+  /** Left behind at the cut-off because the box had not reached the yard in time. */
+  rolled: boolean;
   tasks: TaskRecord[];
 }
 
@@ -158,6 +180,8 @@ export interface WaitRecord {
   eq: Equipment;
   reason: string;
   blocker: string | null;
+  /** Yard block where a truck waits for an RTG. */
+  place?: string;
   start: number;
   end: number | null;
 }
@@ -188,6 +212,9 @@ export interface Alarm {
   /** What was found walking the "waiting for" links from the alarm's equipment, root last. */
   chain: ChainStep[];
   summary: string;
+  /** Where to draw it on the quay timeline (x along the quay) and on the yard timeline (block id). */
+  quayX: number | null;
+  block: string | null;
 }
 
 export interface ChainStep {

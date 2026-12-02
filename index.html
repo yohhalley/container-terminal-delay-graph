@@ -32,13 +32,58 @@
         <button id="restart">Restart</button>
         <label class="check"><input id="links" type="checkbox" checked /> Waiting links</label>
         <button id="fit" title="Fit the terminal to the window">Fit</button>
+        <button id="sched-btn" class="primary">Schedule &amp; matrix</button>
       </div>
     </header>
     <main>
-      <section class="map-wrap">
+      <section class="stage">
+      <div class="map-wrap">
         <canvas id="map"></canvas>
         <div class="legend" id="legend"></div>
         <div class="tooltip" id="tooltip" hidden></div>
+      </div>
+      <div class="timeline">
+        <div class="timeline-head">
+          <h2>Quay timeline</h2>
+          <div class="tabs" id="tl-tabs">
+            <button data-mode="berth" class="on">Berth view</button>
+            <button data-mode="yard">Yard view</button>
+          </div>
+          <label>Hours shown
+            <select id="tl-hours">
+              <option value="12">12</option>
+              <option value="24" selected>24</option>
+              <option value="48">48</option>
+              <option value="96">96</option>
+            </select>
+          </label>
+          <label class="check"><input id="tl-alarms" type="checkbox" checked /> Alarms</label>
+          <span class="tl-note" id="tl-note"></span>
+        </div>
+        <div class="tl-canvas-wrap">
+          <canvas id="timeline"></canvas>
+          <div class="tooltip" id="tl-tip" hidden></div>
+        </div>
+      </div>
+        <div class="overlay" id="sched" hidden>
+          <div class="overlay-head">
+            <h2>Weekly schedule</h2>
+            <button id="sched-close" aria-label="Close">Close</button>
+          </div>
+          <p class="note">Dashed outline: planned berth window. Light bar: waiting at anchorage. Solid bar: alongside. Red line: arrival delay. The black line is now.</p>
+          <div id="gantt"></div>
+          <div id="services"></div>
+          <div class="overlay-head">
+            <h2>Transshipment matrix</h2>
+            <div class="tabs" id="matrix-tabs">
+              <button data-mode="plan" class="on">Planned per call</button>
+              <button data-mode="discharged">Discharged so far</button>
+              <button data-mode="loaded">Loaded so far</button>
+            </div>
+          </div>
+          <p class="note">Rows are the service a box arrives on (discharged from), columns the service it leaves on (loaded onto). Row totals are a call's discharge, column totals its load.</p>
+          <div id="matrix"></div>
+        </div>
       </section>
       <aside>
         <div class="panel" id="selected-panel" hidden>

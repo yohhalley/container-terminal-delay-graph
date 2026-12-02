@@ -11,13 +11,24 @@ This first version is the simulator and the map. The relate graph that stores th
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # headless 6-day run with invariant checks
+npm test           # headless two-week run with invariant checks
 npm run build
 ```
 
 Controls: play or pause (space), speed from 1× to 1200×, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
 
-![Close-up of berth 1 and the yard](docs/zoom.png)
+Under the map, the **quay timeline** puts place across and time going down, with three quarters of the window in the past and one quarter ahead:
+- **Berth view**: berths across. Each vessel stay is a rectangle from berthing to departure, with its planned window dashed, so a late or overrunning call stands out. Each QC is a line moving across the bays of its vessel, coloured by state (red while broken, pink during a handover).
+- **Yard view**: yard blocks across. Orange shading is truck time spent waiting for an RTG at that block per 15 minutes. Each RTG is a line moving along its blocks and jumping between them.
+- Red circles in both views are alarms per 15 minutes, sized by count. Hover for details.
+
+![Quay timeline, berth view](docs/timeline-berth.png)
+
+**Schedule & matrix** opens the weekly berth schedule (planned windows against actual stays, with arrival delays) and the service-to-service transshipment matrix, planned per call or counted so far.
+
+![Weekly schedule](docs/schedule.png)
+
+![Transshipment matrix](docs/matrix.png)
 
 ## What is simulated
 
@@ -27,8 +38,10 @@ Controls: play or pause (space), speed from 1× to 1200×, seed, blocks per RTG,
 | Trucks | 5 per QC (45), pooled per QC | |
 | Yard | 4 rows × 6 blocks parallel to the quay; each block 30 TEU bays × 6 rows × 5 tiers, 30% full of unrelated boxes at the start | |
 | RTGs | one per 2 neighbouring blocks (12), 3 minutes to change block | |
-| Berth plan | 14 vessels, each discharging and loading 100 to 2000 boxes; a vessel waits at anchorage if all berths are taken | `buildBerthPlan` |
-| Transshipment matrix | each vessel's discharge is spread over the next 5 vessels in the plan; each vessel loads what earlier vessels brought for it, topped up from the yard | |
+| Weekly schedule | 10 liner services, each calling once a week in a fixed berth window sized from its volume, with a rotation of 4 vessels; 3 simulated weeks. A vessel waits at anchorage when all berths are taken | `buildBerthPlan` |
+| Transshipment matrix | `matrix[i][j]` = boxes one call of service *i* discharges for service *j* (100 to 2000 per call, ±15% call to call). Each box waits in the yard for *j*'s next call at least 8 h later. The week before the start is not simulated: its boxes are the yard inventory at t = 0 | `buildBerthPlan`, `matrixActual` |
+| Late vessels | each call arrives on time (55%, within an hour), 2 to 12 h late (33%) or 12 to 36 h late (12%) | `config.delay` |
+| Cut-off and rolled cargo | a vessel whose only remaining loads are boxes still on a late feeder leaves 2 h after its planned departure; those boxes roll to the next call of its service | `checkCutoffs` |
 | Discharge | QC lifts from the vessel → sets on a truck → truck drives to a block → RTG stacks it | `qcNext`, `truckToYard`, `rtgHandle` |
 | Load | truck drives to the box's block → RTG puts it on the truck → truck queues at the QC → QC puts it on the vessel | `truckNext`, `qcServe` |
 | Breakdowns | random time between failures per kind (QC 60 h, truck 30 h, RTG 45 h) and a random repair time | `checkpoint` |
@@ -39,7 +52,7 @@ Controls: play or pause (space), speed from 1× to 1200×, seed, blocks per RTG,
 Breakdowns, refuels and handovers only start at a decision point, between two tasks, so a box is never dropped half-way.
 
 ### Delay chains
-Whenever a machine waits, it records what it is waiting for: a truck waits for an RTG, a QC waits for the next truck in its pool, a truck waits for a QC, a truck waits for a box that is still on another vessel. The map draws these "waits for" links as red arrows, and an alarm follows them to the end. A broken, refuelling or handing-over machine at the end of a chain gets a red halo. Every task, wait, state change, breakdown, refuel and alarm is also kept in logs (`tasks`, `waits`, `states`, `equipmentEvents`, `alarms`), which is what the relate graph will be built from.
+Whenever a machine waits, it records what it is waiting for: a truck waits for an RTG, a QC waits for the next truck in its pool, a truck waits for a QC, a truck waits for a box that is still on another vessel. When that vessel is late, the chain ends at the vessel visit ("SAM-W2 still discharging, arrived 33.4 h late"). The app only shows what is known at the time: before a late vessel arrives you see how overdue it is so far, not its final delay. The map draws these "waits for" links as red arrows, and an alarm follows them to the end. A broken, refuelling or handing-over machine at the end of a chain gets a red halo. Every task, wait, state change, breakdown, refuel and alarm is also kept in logs (`tasks`, `waits`, `states`, `equipmentEvents`, `alarms`), which is what the relate graph will be built from.
 
 ## Code
 
@@ -52,9 +65,11 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/sim/terminal.ts` | the simulation |
 | `src/render/map.ts` | canvas map |
 | `src/main.ts` | app shell, panels and controls |
+| `src/render/timeline.ts` | quay timeline, berth and yard views |
+| `src/render/schedule.ts` | weekly schedule chart, service table and matrix |
 | `test/sim.test.ts` | headless run with checks |
 
-The simulation runs on the main thread: six simulated days take about half a second in Node.
+The simulation runs on the main thread: two simulated weeks take well under a second in Node.
 
 ## Next
 - Write tasks, waits and equipment events into relate (WebAssembly) as the simulation runs, and explain alarms with Cypher path queries.

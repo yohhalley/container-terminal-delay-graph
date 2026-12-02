@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { Terminal } from '../src/sim/terminal.ts';
 
-const days = Number(process.env.DAYS ?? 6);
+const days = Number(process.env.DAYS ?? 14);
 const t0 = Date.now();
 const sim = new Terminal({ seed: Number(process.env.SEED ?? 7), ...(process.env.BPR ? { blocksPerRtg: Number(process.env.BPR) } : {}) });
 const H = 3600;
-for (let h = 0; h <= days * 24; h += 6) {
+for (let h = 0; h <= days * 24; h += 12) {
   sim.advanceTo(h * H);
   const c = sim.counts();
   const vs = sim.visits.filter((v) => v.state !== 'planned' && v.state !== 'gone').map((v) => `${v.id}:${v.state}:${v.dischargeDone}/${v.inbound.length}d ${v.loadDone}/${v.outbound.length}l`);
@@ -25,13 +25,21 @@ const byKind: Record<string, number> = {};
 for (const a of sim.alarms) byKind[a.kind] = (byKind[a.kind] ?? 0) + 1;
 console.log('Alarms', byKind, 'equipment events', sim.equipmentEvents.reduce((m: Record<string, number>, e) => ((m[e.kind] = (m[e.kind] ?? 0) + 1), m), {}));
 for (const a of sim.alarms.slice(0, 3).concat(sim.alarms.slice(-3))) console.log(' -', a.summary);
-for (const v of sim.visits.slice(0, 4)) {
+console.log('Matrix (boxes per call, rows = from service, columns = to service):');
+console.log('     ' + sim.services.map((s) => s.id.padStart(5)).join(''));
+sim.matrix.forEach((row, i) => console.log(sim.services[i].id.padEnd(5) + row.map((n) => String(n).padStart(5)).join('')));
+const lateAlarms = sim.alarms.filter((a) => a.chain.some((c) => /late/.test(c.reason) && !/on time/.test(c.reason)));
+console.log(`Alarms whose chain ends at a late vessel: ${lateAlarms.length}`);
+for (const a of lateAlarms.filter((_, i) => i % 15 === 0)) console.log(' -', (a.at / 3600).toFixed(2), 'h', a.summary);
+console.log(`Rolled boxes: ${sim.visits.reduce((a, v) => a + v.rolled, 0)}`);
+for (const v of sim.visits.slice(0, 8)) {
   const stay = v.departedAt && v.berthedAt ? ((v.departedAt - v.berthedAt) / H).toFixed(1) + ' h at berth' : v.state;
-  console.log(` ${v.id} ${v.vessel}: ${v.inbound.length} in, ${v.outbound.length} out, ${stay}, matrix ${JSON.stringify(v.matrixRow)}`);
+  console.log(` ${v.id} ${v.vessel}: ${v.inbound.length} in, ${v.outbound.length} out, late ${(v.delayS / H).toFixed(1)} h, ${stay}, rolled ${v.rolled}`);
 }
 
 // Invariants
 assert.ok(gone.length >= 3, 'at least three vessels finished');
+for (const o of sim.orders) assert.ok(!(o.rolled && o.completed !== null), `order ${o.id} rolled and completed`);
 for (const o of done) {
   assert.ok(o.started !== null && o.completed! >= o.started!, `order ${o.id} timing`);
   const steps = o.tasks.map((k) => k.step);
@@ -41,7 +49,7 @@ for (const o of done) {
 }
 for (const v of gone) {
   assert.equal(v.dischargeDone, v.inbound.length, `${v.id} discharge complete`);
-  assert.equal(v.loadDone, v.outbound.length, `${v.id} load complete`);
+  assert.equal(v.loadDone + v.rolled, v.outbound.length, `${v.id} load complete or rolled`);
 }
 for (const b of sim.blocks) for (const c of b.bayCount) assert.ok(c >= 0 && c <= b.capacityPerBay, `block ${b.id} bay count ${c}`);
 console.log('\nAll checks passed.');

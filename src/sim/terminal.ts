@@ -17,6 +17,7 @@ import type {
   QC,
   RTG,
   RtgRequest,
+  Service,
   StateRecord,
   TaskRecord,
   TaskStep,
@@ -27,7 +28,24 @@ import type {
 } from './model.ts';
 
 const VESSEL_COLORS = ['#e4572e', '#29335c', '#f3a712', '#669bbc', '#a8c686', '#8e5572', '#2a9d8f', '#bc6c25', '#6d597a', '#3d5a80'];
-const VESSEL_NAMES = ['Aurora', 'Borealis', 'Cassiopeia', 'Delphine', 'Elbe', 'Fjord', 'Galatea', 'Helsinki', 'Iberia', 'Juno', 'Kestrel', 'Lisboa', 'Meridian', 'Nordic', 'Orion', 'Polaris', 'Quinta', 'Rhine', 'Sirius', 'Tagus'];
+const VESSEL_NAMES = [
+  'Aurora', 'Borealis', 'Cassiopeia', 'Delphine', 'Elbe', 'Fjord', 'Galatea', 'Helsinki', 'Iberia', 'Juno',
+  'Kestrel', 'Lisboa', 'Meridian', 'Nordic', 'Orion', 'Polaris', 'Quinta', 'Rhine', 'Sirius', 'Tagus',
+  'Umbria', 'Vega', 'Weser', 'Xanthe', 'Ystad', 'Zenith', 'Altair', 'Bergen', 'Corvus', 'Dorado',
+  'Elara', 'Faro', 'Gemma', 'Hydra', 'Ionia', 'Jura', 'Kobe', 'Luna', 'Mira', 'Nora',
+];
+const SERVICE_DEFS = [
+  { code: 'AE1', name: 'Asia–Europe 1' },
+  { code: 'AE5', name: 'Asia–Europe 5' },
+  { code: 'MED', name: 'Med Shuttle' },
+  { code: 'WAF', name: 'West Africa' },
+  { code: 'MEG', name: 'Middle East Gulf' },
+  { code: 'IND', name: 'India Express' },
+  { code: 'NEF', name: 'North Europe Feeder' },
+  { code: 'BLT', name: 'Baltic Feeder' },
+  { code: 'SAM', name: 'South America' },
+  { code: 'RSX', name: 'Red Sea Express' },
+];
 
 export class Terminal {
   readonly cfg: SimConfig;
@@ -40,6 +58,11 @@ export class Terminal {
   rtgs: RTG[] = [];
   blocks: Block[] = [];
   visits: Visit[] = [];
+  services: Service[] = [];
+  /** Planned boxes per call: matrix[i][j] = discharged from service i, loaded onto service j. */
+  matrix: number[][] = [];
+  callById = new Map<string, Visit>();
+  orderById = new Map<string, WorkOrder>();
   containers: Container[] = [];
   orders: WorkOrder[] = [];
 
@@ -52,6 +75,15 @@ export class Terminal {
   states: StateRecord[] = [];
   equipmentEvents: EquipmentEvent[] = [];
   alarms: Alarm[] = [];
+
+  // Histories for the timelines
+  eqStates = new Map<string, StateRecord[]>();
+  qcTrack = new Map<string, { t0: number; t1: number; x0: number; x1: number }[]>();
+  /** RTG moves: from and to a block and a position along it (0 = first bay end, 1 = last). */
+  rtgTrack = new Map<string, { t0: number; t1: number; b0: string; f0: number; b1: string; f1: number }[]>();
+  /** Truck-seconds spent waiting for an RTG, per block, in buckets of `yardBucketS`. */
+  yardWait = new Map<string, number[]>();
+  readonly yardBucketS = 900;
 
   shift = 0;
   shiftStart = 0;
@@ -172,6 +204,12 @@ export class Terminal {
         this.rtgs.push(rtg);
       }
     }
+    for (const qc of this.qcs) this.qcTrack.set(qc.id, [{ t0: 0, t1: 0, x0: qc.homeX, x1: qc.homeX }]);
+    for (const r of this.rtgs) {
+      const f = (this.posOf(r).x - r.block.geom.x0) / r.block.geom.length;
+      this.rtgTrack.set(r.id, [{ t0: 0, t1: 0, b0: r.block.id, f0: f, b1: r.block.id, f1: f }]);
+    }
+    for (const b of this.blocks) this.yardWait.set(b.id, []);
     for (const eq of this.allEquipment()) this.setState(eq, 'idle', 'no work');
   }
 
@@ -180,72 +218,107 @@ export class Terminal {
   }
 
   /**
-   * Berth plan and transshipment matrix. Each vessel discharges between minMoves and maxMoves boxes, spread over the
-   * next few vessels in the plan (or kept in the yard for vessels beyond the plan). Each vessel loads what earlier
-   * vessels brought for it, topped up from boxes already in the yard so its load is in the same range.
+   * Weekly berth plan and service-to-service transshipment matrix.
+   * Each service calls once a week in a fixed berth window. matrix[i][j] is how many boxes one call of service i
+   * discharges for service j; they wait in the yard for j's next call at least `connectionH` later. Calls of the
+   * week before the simulation starts are not simulated: their boxes are the yard inventory at the start.
+   * Every call gets an actual arrival time: on time, a few hours late or very late.
    */
   private buildBerthPlan(): void {
     const c = this.cfg;
-    let eta = 0.5 * 3600;
-    for (let i = 0; i < c.vesselCount; i++) {
-      const id = `V${String(i + 1).padStart(3, '0')}`;
-      const visit: Visit = {
-        id,
-        vessel: `${VESSEL_NAMES[i % VESSEL_NAMES.length]}${i >= VESSEL_NAMES.length ? ' ' + Math.floor(i / VESSEL_NAMES.length + 1) : ''}`,
+    const W = 7 * 86400;
+    const S = Math.min(c.services, SERVICE_DEFS.length);
+    // Matrix: a random discharge per call, spread over a few other services.
+    this.matrix = [];
+    for (let i = 0; i < S; i++) {
+      const total = this.rng.int(c.minMoves, c.maxMoves);
+      const w = Array.from({ length: S }, (_, j): number => (j === i || this.rng.next() < 0.3 ? 0 : this.rng.range(0.1, 1)));
+      if (!w.some((x) => x > 0)) w[(i + 1) % S] = 1;
+      const sum = w.reduce((a, b) => a + b, 0);
+      this.matrix.push(w.map((x) => Math.round((total * x) / sum)));
+    }
+    for (let i = 0; i < S; i++) {
+      const def = SERVICE_DEFS[i];
+      const moves = this.matrix[i].reduce((a, b) => a + b, 0) + this.matrix.reduce((a, row) => a + row[i], 0);
+      this.services.push({
+        id: def.code,
+        name: def.name,
         color: VESSEL_COLORS[i % VESSEL_COLORS.length],
-        eta,
-        length: 0,
-        bays: 0,
-        state: 'planned',
-        berth: -1,
-        x0: 0,
-        motion: null,
-        arrivedAt: null,
-        berthedAt: null,
-        departedAt: null,
-        inbound: [],
-        outbound: [],
-        dischargeDone: 0,
-        loadDone: 0,
-        orders: [],
-        matrixRow: {},
-      };
-      this.visits.push(visit);
-      eta += i < c.berths ? this.rng.range(0.5, 2) * 3600 : this.rng.exp(c.meanInterArrivalH * 3600) + 2 * 3600;
+        windowStart: Math.round(((i * 7 * 24) / S + this.rng.range(0, 8)) * 3600),
+        windowH: Math.ceil(moves / (c.qcsPerBerth * c.plannedQcMovesPerHour)) + 3,
+        vessels: VESSEL_NAMES.slice(i * 4, i * 4 + 4),
+        calls: [],
+      });
     }
-    const loadTarget = this.visits.map(() => this.rng.int(c.minMoves, c.maxMoves));
-    for (let i = 0; i < this.visits.length; i++) {
-      const v = this.visits[i];
-      const discharge = this.rng.int(c.minMoves, c.maxMoves);
-      const weights: number[] = [];
-      for (let k = 1; k <= c.transshipSpread; k++) weights.push(this.rng.range(0.2, 1));
-      const wsum = weights.reduce((a, b) => a + b, 0);
-      for (let n = 0; n < discharge; n++) {
-        let r = this.rng.next() * wsum;
-        let k = 0;
-        while (r > weights[k] && k < weights.length - 1) r -= weights[k++];
-        const j = i + 1 + k;
-        const to = j < this.visits.length ? this.visits[j] : null;
-        const box = this.newContainer(v.id, to ? to.id : null, 'vessel');
-        v.inbound.push(box);
-        const key = to ? to.id : 'LATER';
-        v.matrixRow[key] = (v.matrixRow[key] ?? 0) + 1;
-        if (to) to.outbound.push(box);
+    // Calls for week -1 (not simulated) up to the last simulated week.
+    const allCalls: Visit[] = [];
+    for (let week = -1; week < c.weeks; week++) {
+      for (const svc of this.services) {
+        const sched = week * W + svc.windowStart;
+        const r = this.rng.next();
+        const delayH =
+          r < c.delay.onTime ? this.rng.range(-1, 1) : r < c.delay.onTime + c.delay.late ? this.rng.range(...c.delay.lateH) : this.rng.range(...c.delay.veryLateH);
+        const v: Visit = {
+          id: `${svc.id}-W${week + 1}`,
+          vessel: svc.vessels[(week + 1) % svc.vessels.length],
+          service: svc,
+          week,
+          color: svc.color,
+          scheduledArrival: sched,
+          scheduledDeparture: sched + svc.windowH * 3600,
+          eta: Math.max(15 * 60, sched + delayH * 3600),
+          delayS: 0,
+          anchorageReason: null,
+          rolled: 0,
+          length: 0,
+          bays: 0,
+          state: 'planned',
+          berth: -1,
+          x0: 0,
+          motion: null,
+          arrivedAt: null,
+          berthedAt: null,
+          departedAt: null,
+          inbound: [],
+          outbound: [],
+          dischargeDone: 0,
+          loadDone: 0,
+          orders: [],
+        };
+        v.delayS = v.eta - v.scheduledArrival;
+        svc.calls.push(v);
+        allCalls.push(v);
+        this.callById.set(v.id, v);
+        if (week >= 0) this.visits.push(v);
       }
     }
-    // Top up each vessel's load from the yard inventory.
-    for (let j = 0; j < this.visits.length; j++) {
-      const v = this.visits[j];
-      const missing = loadTarget[j] - v.outbound.length;
-      for (let n = 0; n < missing; n++) {
-        const slot = this.allocSlot(this.layout.width / 2, true);
-        if (!slot) break;
-        const box = this.newContainer('YARD', v.id, 'yard');
-        box.block = slot.block;
-        box.bay = slot.bay;
-        v.outbound.push(box);
+    this.visits.sort((a, b) => a.scheduledArrival - b.scheduledArrival);
+    // Boxes: each call's discharge goes to the next call of each target service.
+    for (const from of allCalls) {
+      const i = this.services.indexOf(from.service);
+      for (let j = 0; j < this.services.length; j++) {
+        const planned = this.matrix[i][j];
+        if (!planned) continue;
+        const n = Math.max(0, Math.round(planned * (1 + this.rng.range(-c.callVariation, c.callVariation))));
+        const to = this.services[j].calls.find((x) => x.scheduledArrival >= from.scheduledArrival + c.connectionH * 3600) ?? null;
+        for (let k = 0; k < n; k++) {
+          if (from.week < 0) {
+            if (!to || to.week < 0) continue;
+            const slot = this.allocSlot(this.layout.width / 2, true);
+            if (!slot) break;
+            const box = this.newContainer(from.id, to.id, 'yard');
+            box.block = slot.block;
+            box.bay = slot.bay;
+            to.outbound.push(box);
+          } else {
+            const box = this.newContainer(from.id, to && to.week >= 0 ? to.id : null, 'vessel');
+            from.inbound.push(box);
+            if (to && to.week >= 0) to.outbound.push(box);
+          }
+        }
       }
-      v.matrixRow; // keep the row as built from discharges; yard boxes are counted under 'YARD' on the target side
+    }
+    for (const v of this.visits) {
       const moves = v.inbound.length + v.outbound.length;
       v.length = Math.min(366, Math.max(150, 130 + moves / 14));
       v.bays = Math.max(6, Math.floor(v.length / GEOM.vesselBay) - 1);
@@ -253,6 +326,25 @@ export class Terminal {
       for (const b of v.outbound) b.vesselBay = this.rng.int(0, v.bays - 1);
       this.ev.schedule(v.eta, () => this.vesselArrives(v));
     }
+  }
+
+  /** Boxes moved so far between services: discharged[i][j] left service i for j, loaded[i][j] went on board j. */
+  matrixActual(): { discharged: number[][]; loaded: number[][] } {
+    const S = this.services.length;
+    const zero = () => Array.from({ length: S }, () => new Array<number>(S).fill(0));
+    const discharged = zero();
+    const loaded = zero();
+    const idx = new Map(this.services.map((s, i) => [s.id, i]));
+    for (const b of this.containers) {
+      const from = this.callById.get(b.from);
+      const to = b.to ? this.callById.get(b.to) : null;
+      if (!from || !to) continue;
+      const i = idx.get(from.service.id)!;
+      const j = idx.get(to.service.id)!;
+      if (from.week >= 0 && b.loc !== 'vessel' && b.loc !== 'qc') discharged[i][j]++;
+      if (b.loc === 'loaded') loaded[i][j]++;
+    }
+    return { discharged, loaded };
   }
 
   private newContainer(from: string, to: string | null, loc: Container['loc']): Container {
@@ -274,6 +366,7 @@ export class Terminal {
     this.ev.schedule(shiftS, nextShift);
     const tick = () => {
       this.checkIdleAlarms();
+      this.checkCutoffs();
       this.ev.after(60, tick);
     };
     this.ev.schedule(60, tick);
@@ -285,6 +378,7 @@ export class Terminal {
     const now = this.now;
     if (eq.openWait && (state !== 'waiting' || eq.openWait.blocker !== waitingFor || eq.openWait.reason !== reason)) {
       eq.openWait.end = now;
+      if (eq.openWait.place) this.addYardWait(eq.openWait.place, eq.openWait.start, now);
       eq.openWait = null;
     }
     if (state === 'waiting' && !eq.openWait) {
@@ -296,12 +390,26 @@ export class Terminal {
       if (eq.openState) eq.openState.end = now;
       const s: StateRecord = { eq, state, start: now, end: null };
       this.states.push(s);
+      let list = this.eqStates.get(eq.id);
+      if (!list) this.eqStates.set(eq.id, (list = []));
+      list.push(s);
       eq.openState = s;
       eq.stateSince = now;
     }
     eq.state = state;
     eq.reason = reason;
     eq.waitingFor = waitingFor;
+  }
+
+  private addYardWait(block: string, a: number, b: number): void {
+    const buckets = this.yardWait.get(block)!;
+    const B = this.yardBucketS;
+    for (let k = Math.floor(a / B); k * B < b; k++) {
+      const s = Math.max(a, k * B);
+      const e = Math.min(b, (k + 1) * B);
+      while (buckets.length <= k) buckets.push(0);
+      buckets[k] += e - s;
+    }
   }
 
   /** Current position of a piece of equipment (at the current sim time). */
@@ -384,6 +492,11 @@ export class Terminal {
     const berth = this.berthOccupant.findIndex((o) => o === null);
     if (berth < 0) {
       v.state = 'anchorage';
+      // The berth expected to free first decides the wait.
+      const occ = this.berthOccupant.filter((o): o is Visit => o !== null);
+      const first = occ.reduce((a, b) => (a.scheduledDeparture <= b.scheduledDeparture ? a : b));
+      const over = this.now > first.scheduledDeparture ? `, ${fmtH(this.now - first.scheduledDeparture)} over its window` : '';
+      v.anchorageReason = `all berths busy, next to leave ${first.id}${over}`;
       this.anchorage.push(v);
       return;
     }
@@ -424,9 +537,11 @@ export class Terminal {
         completed: null,
         holder: null,
         alarmed: false,
+        rolled: false,
         tasks: [],
       };
       this.orders.push(o);
+      this.orderById.set(o.id, o);
       v.orders.push(o);
       return o;
     };
@@ -472,7 +587,10 @@ export class Terminal {
       v.departedAt = this.now;
       this.berthOccupant[v.berth] = null;
       const next = this.anchorage.shift();
-      if (next) this.berthVessel(next, v.berth);
+      if (next) {
+        next.anchorageReason = null;
+        this.berthVessel(next, v.berth);
+      }
     });
   }
 
@@ -532,6 +650,7 @@ export class Terminal {
     const p = this.posOf(qc);
     if (Math.abs(p.x - x) < 1) return then();
     qc.motion = makeMotion([p, { x, y: p.y }], this.now, this.cfg.qcGantrySpeed);
+    this.qcTrack.get(qc.id)!.push({ t0: this.now, t1: qc.motion.t1, x0: p.x, x1: x });
     this.setState(qc, 'driving', 'gantry to bay');
     this.ev.schedule(qc.motion.t1, then);
   }
@@ -697,7 +816,9 @@ export class Terminal {
       }
       if (qc.loadPending.length) {
         // Boxes for this vessel are still on their way in on another vessel.
-        const src = qc.loadPending[0].container.from;
+        const bySource = new Map<string, number>();
+        for (const p of qc.loadPending) if (p.container.loc !== 'yard') bySource.set(p.container.from, (bySource.get(p.container.from) ?? 0) + 1);
+        const src = [...bySource.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? qc.loadPending[0].container.from;
         return this.park(t, 'waiting', 'cargo not in yard yet', src);
       }
       this.park(t);
@@ -778,6 +899,7 @@ export class Terminal {
     const rtg = block.rtg!;
     rtg.queue.push({ truck: t, block, bay, kind, order, at: this.now });
     this.setState(t, 'waiting', `waiting for ${rtg.id}`, rtg.id);
+    if (t.openWait) t.openWait.place = block.id;
     if (!rtg.busy) {
       rtg.workSince = this.now;
       rtg.lastCompletion = Math.max(rtg.lastCompletion, this.now);
@@ -803,11 +925,21 @@ export class Terminal {
       const from = this.posOf(rtg);
       const to = { x: bayX(g, req.bay), y: g.rtgY };
       const change = req.block !== rtg.block ? this.cfg.rtgBlockChangeS : 0;
+      const fromBlock = rtg.block;
       rtg.block = req.block;
       rtg.motion = makeMotion([from, to], this.now, this.cfg.rtgSpeed, change);
       if (change) rtg.motion.t1 = this.now + Math.abs(to.x - from.x) / this.cfg.rtgSpeed + change;
+      this.rtgTrack.get(rtg.id)!.push({
+        t0: this.now,
+        t1: rtg.motion.t1,
+        b0: fromBlock.id,
+        f0: (from.x - fromBlock.geom.x0) / fromBlock.geom.length,
+        b1: req.block.id,
+        f1: (to.x - g.x0) / g.length,
+      });
       this.setState(rtg, 'driving', change ? `moving to ${req.block.id}` : 'gantry to bay');
       this.setState(req.truck, 'waiting', `${rtg.id} on its way`, rtg.id);
+      if (req.truck.openWait) req.truck.openWait.place = req.block.id;
       this.ev.schedule(rtg.motion.t1, () => this.rtgHandle(rtg, req));
     });
   }
@@ -860,6 +992,42 @@ export class Terminal {
     else o.visit.loadDone++;
   }
 
+  /**
+   * A vessel whose only remaining work is boxes that have not reached the yard leaves at its cut-off
+   * (planned departure plus a grace period). Those boxes roll to the next call of the same service.
+   */
+  private checkCutoffs(): void {
+    const grace = this.cfg.cutoffGraceH * 3600;
+    for (const v of this.visits) {
+      if (v.state !== 'berthed' || this.now < v.scheduledDeparture + grace) continue;
+      const qcs = this.qcs.filter((q) => q.visit === v && !q.done);
+      if (!qcs.length) continue;
+      const stuck = qcs.every(
+        (q) =>
+          !q.busy &&
+          !q.holding &&
+          !q.hoisting &&
+          q.dischargeQueue.length === 0 &&
+          q.loadOpen === q.loadPending.length &&
+          q.loadPending.every((o) => o.container.loc !== 'yard'),
+      );
+      if (!stuck) continue;
+      const next = v.service.calls.find((c) => c.week === v.week + 1 && (c.state === 'planned' || c.state === 'anchorage' || c.state === 'approaching'));
+      for (const q of qcs) {
+        for (const o of q.loadPending) {
+          o.rolled = true;
+          v.rolled++;
+          o.container.to = next ? next.id : null;
+          if (next) next.outbound.push(o.container);
+        }
+        q.loadPending = [];
+        q.loadOpen = 0;
+        q.mode = 'none';
+        this.qcNext(q);
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- alarms
 
   private scheduleOrderAlarm(o: WorkOrder): void {
@@ -901,7 +1069,21 @@ export class Terminal {
     const chain = this.explain(eq);
     const root = chain[chain.length - 1];
     const summary = `${text}. ${chain.length > 1 ? 'Chain: ' + chain.map((c) => `${c.id} ${c.reason}`).join(' → ') : `${root.id} ${root.reason}`}`;
-    this.alarms.push({ id: this.nextId('AL'), kind, at: this.now, shift: this.shift, target, chain, summary });
+    // Place it: the QC (or the truck's QC) on the quay, and the block where the chain meets the yard.
+    const byId = new Map(this.allEquipment().map((e) => [e.id, e]));
+    let quayX: number | null = null;
+    let block: string | null = null;
+    const order = this.orderById.get(target);
+    if (order) quayX = this.posOf(order.qc).x;
+    for (const step of chain) {
+      const e = byId.get(step.id);
+      if (!e) continue;
+      if (quayX === null && e.kind === 'QC') quayX = this.posOf(e).x;
+      if (quayX === null && e.kind === 'TRUCK') quayX = this.posOf((e as Truck).qc).x;
+      if (block === null && e.kind === 'RTG') block = (e as RTG).block.id;
+      if (block === null && e.kind === 'TRUCK' && e.openWait?.place) block = e.openWait.place;
+    }
+    this.alarms.push({ id: this.nextId('AL'), kind, at: this.now, shift: this.shift, target, chain, summary, quayX, block });
   }
 
   /** Follow "waiting for" links from a piece of equipment until something that is not waiting on anyone. */
@@ -916,14 +1098,27 @@ export class Terminal {
       if (cur.state !== 'waiting' || !cur.waitingFor) break;
       const next = byId.get(cur.waitingFor);
       if (!next) {
-        const v = this.visits.find((x) => x.id === cur!.waitingFor);
-        const why = v ? `${v.vessel} (${v.id}) ${v.state === 'berthed' ? 'still discharging it' : v.state === 'anchorage' ? 'waiting at anchorage' : 'not arrived yet'}` : 'not arrived yet';
-        chain.push({ id: cur.waitingFor, state: 'idle', reason: why, since: cur.stateSince });
+        const v = this.callById.get(cur.waitingFor);
+        chain.push({ id: cur.waitingFor, state: 'idle', reason: v ? this.visitReason(v) : 'not arrived yet', since: cur.stateSince });
         break;
       }
       cur = next;
     }
     return chain;
+  }
+
+  /** Why a visit holds up cargo: late arrival, anchorage, or still discharging. */
+  visitReason(v: Visit): string {
+    const late = v.delayS > 3600 ? `${fmtH(v.delayS)} late` : 'on time';
+    const name = `${v.vessel} (${v.service.id})`;
+    if (v.state === 'planned') {
+      const over = this.now - v.scheduledArrival;
+      return over > 0 ? `${name} not arrived, ${fmtH(over)} late so far` : `${name} not due yet`;
+    }
+    if (v.state === 'anchorage') return `${name} at anchorage, ${late}: ${v.anchorageReason}`;
+    if (v.state === 'approaching') return `${name} berthing, arrived ${late}`;
+    if (v.state === 'berthed') return `${name} still discharging, arrived ${late}`;
+    return `${name} ${v.state}`;
   }
 
   // ---------------------------------------------------------------- summaries for the UI
@@ -940,4 +1135,8 @@ export class Terminal {
     if (v.state === 'planned' || v.state === 'anchorage' || v.state === 'gone' || !v.motion) return null;
     return motionAt(v.motion, t).p;
   }
+}
+
+function fmtH(s: number): string {
+  return s >= 5400 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 60)} min`;
 }

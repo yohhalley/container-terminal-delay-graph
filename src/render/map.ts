@@ -62,10 +62,11 @@ export class MapRenderer {
   fit(): void {
     const r = this.canvas.getBoundingClientRect();
     const L = this.sim().layout;
+    const top = -125; // room for vessel names above the hulls
     const worldW = L.width + 40;
-    const worldH = L.height - L.waterY * 0.55;
+    const worldH = L.height - top;
     const s = Math.min(r.width / worldW, r.height / worldH);
-    this.view = { scale: s, ox: (r.width - L.width * s) / 2, oy: (r.height - worldH * s) / 2 - L.waterY * 0.55 * s };
+    this.view = { scale: s, ox: (r.width - L.width * s) / 2, oy: Math.max(8, (r.height - worldH * s) / 2) - top * s };
   }
 
   toWorld(px: number, py: number): { x: number; y: number } {
@@ -195,8 +196,30 @@ export class MapRenderer {
       }
     }
 
-    // Vessels
+    // Vessels alongside, and the ones waiting at anchorage
     for (const v of sim.visits) this.drawVessel(v, t, px);
+    sim.anchorage.forEach((v, k) => {
+      const x = L.quayX0 + k * 150;
+      const y = L.waterY + 10;
+      c.fillStyle = '#3d4451';
+      c.globalAlpha = 0.85;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + 110, y);
+      c.lineTo(x + 124, y + 8);
+      c.lineTo(x + 110, y + 16);
+      c.lineTo(x, y + 16);
+      c.closePath();
+      c.fill();
+      c.globalAlpha = 1;
+      c.fillStyle = v.color;
+      c.fillRect(x + 6, y + 4, 90, 8);
+      c.fillStyle = COLORS.text;
+      c.textBaseline = 'bottom';
+      const late = v.delayS > 3600 ? ` +${(v.delayS / 3600).toFixed(0)}h` : '';
+      c.fillText(`${v.id} anchorage${late}`, x, y - 2);
+      c.textBaseline = 'top';
+    });
 
     // RTGs
     for (const rtg of sim.rtgs) this.drawRtg(rtg, t, px, opts);
