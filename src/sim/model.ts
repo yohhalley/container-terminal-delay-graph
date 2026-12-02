@@ -30,6 +30,7 @@ export interface Equipment {
   order: WorkOrder | null;
   openWait: WaitRecord | null;
   openState: StateRecord | null;
+  openActivity: ActivityRecord | null;
 }
 
 export interface QC extends Equipment {
@@ -189,6 +190,17 @@ export interface WaitRecord {
 export interface StateRecord {
   eq: Equipment;
   state: EqState;
+  start: number;
+  end: number | null;
+}
+
+/** One stretch of the same activity: state plus what exactly it was doing or waiting for. */
+export interface ActivityRecord {
+  state: EqState;
+  reason: string;
+  waitingFor: string | null;
+  order: string | null;
+  box: string | null;
   start: number;
   end: number | null;
 }

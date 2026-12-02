@@ -5,6 +5,7 @@ import { DEFAULT_CONFIG, Rng, type SimConfig, type BreakdownSpec } from './confi
 import { EventQueue } from './engine.ts';
 import { GEOM, bayX, buildLayout, makeMotion, motionAt, pathLength, route, type Layout, type Point } from './layout.ts';
 import type {
+  ActivityRecord,
   Alarm,
   Block,
   ChainStep,
@@ -78,6 +79,10 @@ export class Terminal {
 
   // Histories for the timelines
   eqStates = new Map<string, StateRecord[]>();
+  /** Every change of state or reason, per equipment, in time order. */
+  eqActivity = new Map<string, ActivityRecord[]>();
+  /** Times each piece of equipment finished a move, for moves per hour. */
+  eqDone = new Map<string, number[]>();
   qcTrack = new Map<string, { t0: number; t1: number; x0: number; x1: number }[]>();
   /** RTG moves: from and to a block and a position along it (0 = first bay end, 1 = last). */
   rtgTrack = new Map<string, { t0: number; t1: number; b0: string; f0: number; b1: string; f1: number }[]>();
@@ -143,6 +148,7 @@ export class Terminal {
       order: null,
       openWait: null,
       openState: null,
+      openActivity: null,
     };
   }
 
@@ -399,6 +405,35 @@ export class Terminal {
     eq.state = state;
     eq.reason = reason;
     eq.waitingFor = waitingFor;
+    const act = eq.openActivity;
+    if (!act || act.state !== state || act.reason !== reason || act.waitingFor !== waitingFor) {
+      if (act) act.end = now;
+      const holding = eq.kind === 'QC' ? (eq as QC).holding : null;
+      const serving = eq.kind === 'RTG' ? (eq as RTG).serving : null;
+      const order = eq.order ?? holding ?? serving?.order ?? null;
+      const rec: ActivityRecord = {
+        state,
+        reason,
+        waitingFor,
+        order: order ? order.id : null,
+        box: eq.carrying?.id ?? order?.container.id ?? null,
+        start: now,
+        end: null,
+      };
+      let list = this.eqActivity.get(eq.id);
+      if (!list) this.eqActivity.set(eq.id, (list = []));
+      list.push(rec);
+      eq.openActivity = rec;
+    }
+  }
+
+  /** Moves finished in the last `windowS` seconds, as moves per hour. */
+  movesPerHour(eq: Equipment, windowS = 900): number {
+    const done = this.eqDone.get(eq.id);
+    if (!done) return 0;
+    let n = 0;
+    for (let i = done.length - 1; i >= 0 && done[i] > this.now - windowS; i--) n++;
+    return (n * 3600) / windowS;
   }
 
   private addYardWait(block: string, a: number, b: number): void {
@@ -431,6 +466,9 @@ export class Terminal {
 
   private endTask(task: TaskRecord): void {
     task.end = this.now;
+    let done = this.eqDone.get(task.eq.id);
+    if (!done) this.eqDone.set(task.eq.id, (done = []));
+    done.push(this.now);
     task.eq.lastCompletion = this.now;
     task.eq.alarmActive = false;
   }

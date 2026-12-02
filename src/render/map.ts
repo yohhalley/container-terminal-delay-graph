@@ -25,6 +25,7 @@ export interface DrawOptions {
   showLinks: boolean;
   selected: string | null;
   highlight: Set<string>;
+  showProductivity?: boolean;
 }
 
 const COLORS = {
@@ -229,6 +230,7 @@ export class MapRenderer {
     for (const qc of sim.qcs) this.drawQc(qc, t, px, opts);
 
     if (opts.showLinks || opts.highlight.size) this.drawLinks(opts, px);
+    if (opts.showProductivity) this.drawProductivity(t, px);
   }
 
   private drawVessel(v: Visit, t: number, px: number): void {
@@ -356,6 +358,38 @@ export class MapRenderer {
       c.fillText(tr.id, p.x - 6, p.y + 3);
     }
     if (opts.selected === tr.id || opts.highlight.has(tr.id)) this.ring(p.x, p.y, 10, px, opts.selected === tr.id ? '#111' : '#e63946');
+  }
+
+  /** Moves per hour over the last 15 minutes, as a small tag above each machine. */
+  private drawProductivity(t: number, px: number): void {
+    const sim = this.sim();
+    const c = this.ctx;
+    const tag = (x: number, y: number, n: number, big: boolean) => {
+      const text = `${Math.round(n)}`;
+      c.font = `600 ${(big ? 11 : 9) * px}px system-ui, sans-serif`;
+      const w = c.measureText(text).width + 4 * px;
+      const h = (big ? 13 : 11) * px;
+      c.fillStyle = n === 0 ? 'rgba(230,57,70,0.9)' : 'rgba(31,41,51,0.85)';
+      c.fillRect(x - w / 2, y - h, w, h);
+      c.fillStyle = '#fff';
+      c.textBaseline = 'bottom';
+      c.fillText(text, x - w / 2 + 2 * px, y - px);
+    };
+    for (const qc of sim.qcs) {
+      const p = motionAt(qc.motion, t).p;
+      tag(p.x, -58, sim.movesPerHour(qc), true);
+    }
+    for (const r of sim.rtgs) {
+      const p = motionAt(r.motion, t).p;
+      tag(p.x, r.block.geom.y0 - 3, sim.movesPerHour(r), false);
+    }
+    for (const tr of sim.trucks) {
+      if (tr.parked && tr.state === 'idle') continue;
+      const p = motionAt(tr.motion, t).p;
+      tag(p.x, p.y - 3, sim.movesPerHour(tr), false);
+    }
+    c.textBaseline = 'top';
+    c.font = `${Math.max(7, 11 * px)}px system-ui, sans-serif`;
   }
 
   /** Arrows from each waiting machine to what it waits for. Roots (not waiting themselves) get a red halo. */
