@@ -90,6 +90,37 @@ h2 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing
 #selected dl { display: grid; grid-template-columns: 90px 1fr; gap: 2px 8px; margin: 0; }
 #selected dt { color: var(--muted); }
 #selected dd { margin: 0; }
+button.primary { background: #1f2933; color: #fff; border-color: #1f2933; }
+.overlay {
+  position: absolute; inset: 12px; background: #fff; border: 1px solid var(--line);
+  border-radius: 10px; padding: 12px 16px; overflow: auto; box-shadow: 0 8px 30px rgba(0,0,0,0.12);
+}
+.overlay-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.overlay .note { color: var(--muted); margin: 2px 0 8px; font-size: 12px; }
+.gantt { width: 100%; max-width: 1100px; height: auto; display: block; }
+.gantt .tick { font-size: 10px; fill: #6b7280; }
+.gantt .tick.wk { font-weight: 700; fill: #1f2933; }
+.gantt .svc { font-size: 11px; font-weight: 600; fill: #1f2933; }
+.gantt .muted { font-weight: 400; fill: #9aa5b1; }
+.gantt .late { font-size: 9px; fill: #e63946; font-weight: 700; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.svc-table { margin: 10px 0 6px; font-size: 12px; }
+.svc-table th, .svc-table td { text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.svc-table th { color: var(--muted); font-weight: 600; }
+.call { display: inline-block; margin: 0 4px 2px 0; padding: 0 6px; border-radius: 4px; font-size: 11px; }
+.call.due { background: #f1f3f5; color: #6b7280; }
+.call.ok { background: #e8f5f2; color: #1d7a6e; }
+.call.warn { background: #fff1e4; color: #b35c14; }
+.call.bad { background: #fde8ea; color: #c1121f; }
+.matrix { font-size: 12px; }
+.matrix th, .matrix td { padding: 4px 8px; text-align: right; border: 1px solid var(--line); min-width: 46px; }
+.matrix th { background: #fafaf8; }
+.matrix .corner { text-align: left; color: var(--muted); font-weight: 500; }
+.matrix .diag { background: repeating-linear-gradient(45deg, #f2f2ee, #f2f2ee 4px, #fff 4px, #fff 8px); }
+.matrix .tot { font-weight: 700; background: #fafaf8; }
+.delay { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-left: 4px; }
+.delay.warn { background: #fff1e4; color: #b35c14; }
+.delay.bad { background: #fde8ea; color: #c1121f; }
 @media (max-width: 800px) {
   main { flex-direction: column; }
   .map-wrap { min-height: 55vh; }

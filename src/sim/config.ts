@@ -37,13 +37,22 @@ export interface SimConfig {
   qcSetS: [number, number];
   rtgHandleS: [number, number];
 
-  // Vessels and berth plan
-  vesselCount: number;
+  // Weekly services and berth plan
+  services: number;
+  weeks: number;
+  /** Discharge per call of a service, before the per-call variation. */
   minMoves: number;
   maxMoves: number;
-  meanInterArrivalH: number;
-  /** How many later vessels the discharge of one vessel is spread over. */
-  transshipSpread: number;
+  /** Week-to-week variation of each matrix cell, as a share (0.15 = plus or minus 15%). */
+  callVariation: number;
+  /** A box needs at least this long in the yard between its two vessels. */
+  connectionH: number;
+  /** Planned QC moves per hour, used to size each service's berth window. */
+  plannedQcMovesPerHour: number;
+  /** Arrival delays: share on time (within an hour), share a few hours late, the rest very late. */
+  delay: { onTime: number; late: number; lateH: [number, number]; veryLateH: [number, number] };
+  /** A vessel still waiting for cargo leaves this long after its planned departure; the rest rolls to the next call. */
+  cutoffGraceH: number;
 
   // Shifts and alarms
   shiftH: number;
@@ -84,11 +93,15 @@ export const DEFAULT_CONFIG: SimConfig = {
   qcSetS: [18, 32],
   rtgHandleS: [45, 75],
 
-  vesselCount: 14,
+  services: 10,
+  weeks: 3,
   minMoves: 100,
   maxMoves: 2000,
-  meanInterArrivalH: 10,
-  transshipSpread: 5,
+  callVariation: 0.15,
+  connectionH: 8,
+  plannedQcMovesPerHour: 25,
+  delay: { onTime: 0.55, late: 0.33, lateH: [2, 12], veryLateH: [12, 36] },
+  cutoffGraceH: 2,
 
   shiftH: 6,
   handoverMin: 10,
