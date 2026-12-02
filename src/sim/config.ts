@@ -93,7 +93,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   qcSetS: [18, 32],
   rtgHandleS: [45, 75],
 
-  services: 10,
+  services: 12,
   weeks: 3,
   minMoves: 100,
   maxMoves: 2000,
