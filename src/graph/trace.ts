@@ -30,6 +30,8 @@ export interface TraceEdge {
   label: string;
   minutes: number;
   kind: 'waited' | 'waiting' | 'stopped' | 'chain' | 'raised';
+  /** How many waits were merged into this edge. */
+  times?: number;
   reason?: string;
 }
 
@@ -130,8 +132,40 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     addNode({ id, kind: 'visit', sub: 'VesselVisit', title: id, detail, depth, lostMin: lost, from, to });
   };
 
-  // Expand one machine over a window: its stoppages, what it waited for, and (if the window reaches now) what it waits for now.
+  // Edges between the same two nodes are merged, so a machine expanded twice (over two stretches of time)
+  // shows one arrow with the minutes added up.
+  const edgeLabel = (e: TraceEdge) =>
+    e.kind === 'waited' ? `waited ${fmtMin(e.minutes)}${(e.times ?? 1) > 1 ? ` (${e.times}×)` : ''}` : e.kind === 'waiting' ? `waiting now ${fmtMin(e.minutes)}` : e.kind === 'stopped' ? `stopped ${fmtMin(e.minutes)}` : e.label;
+  const addEdge = (e: TraceEdge) => {
+    const have = edges.find((x) => x.from === e.from && x.to === e.to && x.kind === e.kind);
+    if (have) {
+      have.minutes += e.minutes;
+      have.times = (have.times ?? 1) + (e.times ?? 1);
+      have.label = edgeLabel(have);
+      return;
+    }
+    e.label = edgeLabel(e);
+    edges.push(e);
+  };
+
+  // The stretch of time each machine has been expanded over. A machine reached again over a longer
+  // stretch (for example: first through a finished wait, then through a wait that is still open) is
+  // expanded again over the part not yet looked at, so the chain does not stop at it.
+  const covered = new Map<string, { from: number; to: number }>();
+  const uncovered = (id: string, from: number, to: number): [number, number][] => {
+    const c = covered.get(id);
+    if (!c) return to > from ? [[from, to]] : [];
+    const parts: [number, number][] = [];
+    if (from < c.from) parts.push([from, Math.min(to, c.from)]);
+    if (to > c.to) parts.push([Math.max(from, c.to), to]);
+    return parts.filter(([a, b]) => b > a);
+  };
+
+  // Expand one machine over a window: its stoppages, what it waited for (finished waits), and any wait
+  // that is still open and started before the window ends.
   const expand = async (id: string, from: number, to: number, depth: number) => {
+    const c = covered.get(id);
+    covered.set(id, c ? { from: Math.min(c.from, from), to: Math.max(c.to, to) } : { from, to });
     const stops = await run(`${id}: stoppages`, Q_STOPS, { id, from, to });
     for (const s of stops) {
       const a = Math.max(from, Number(s.start));
@@ -149,63 +183,73 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
         from: Number(s.start),
         to: Number(s.end),
       });
-      edges.push({ from: id, to: sid, label: `stopped ${fmtMin(min)}`, minutes: min, kind: 'stopped' });
+      addEdge({ from: id, to: sid, label: '', minutes: min, kind: 'stopped' });
     }
-    const waits = await run(`${id}: waits`, Q_WAITS, { id, from, to });
-    const next: { id: string; from: number; to: number }[] = [];
-    for (const w of waits) {
+    // Machines to look at next, with the stretch of time they held this one up.
+    const next = new Map<string, { from: number; to: number }>();
+    const visitNext = (tid: string, a: number, b: number) => {
+      const n = next.get(tid);
+      next.set(tid, n ? { from: Math.min(n.from, a), to: Math.max(n.to, b) } : { from: a, to: b });
+    };
+    const target = async (w: Record<string, unknown>, min: number, a: number, b: number) => {
       const tid = String(w.id);
-      const min = Number(w.totalS) / 60;
-      const label = `waited ${fmtMin(min)}${Number(w.times) > 1 ? ` (${w.times}×)` : ''}`;
-      edges.push({ from: id, to: tid, label, minutes: min, kind: 'waited', reason: String(w.reason) });
       if (w.label === 'Equipment') {
         const sub = (w.labels as string[]).find((l) => l !== 'Equipment') ?? 'Equipment';
-        const isNew = !nodes.has(tid);
-        addNode({ id: tid, kind: 'equipment', sub, title: tid, detail: '', depth: depth + 1, lostMin: min, from: Number(w.first), to: Number(w.last) });
-        if (isNew) next.push({ id: tid, from: Number(w.first), to: Number(w.last) });
-      } else if (w.label === 'VesselVisit') {
-        await describeVisit(tid, depth + 1, min, Number(w.first), Number(w.last));
-      } else {
-        addNode({ id: tid, kind: 'cause', sub: 'Cause', title: tid, detail: 'no machine to blame', depth: depth + 1, lostMin: min, from, to });
-      }
+        addNode({ id: tid, kind: 'equipment', sub, title: tid, detail: '', depth: depth + 1, lostMin: min, from: a, to: b });
+        visitNext(tid, a, b);
+      } else if (w.label === 'VesselVisit') await describeVisit(tid, depth + 1, min, a, b);
+      else addNode({ id: tid, kind: 'cause', sub: 'Cause', title: tid, detail: 'no machine to blame', depth: depth + 1, lostMin: min, from: a, to: b });
+    };
+    const waits = await run(`${id}: waits`, Q_WAITS, { id, from, to });
+    for (const w of waits) {
+      const min = Number(w.totalS) / 60;
+      addEdge({ from: id, to: String(w.id), label: '', minutes: min, times: Number(w.times), kind: 'waited', reason: String(w.reason) });
+      await target(w, min, Number(w.first), Number(w.last));
     }
-    if (to >= now - 1) {
-      for (const w of await run(`${id}: waiting now`, Q_WAITING_NOW, { id })) {
-        const tid = String(w.id);
-        const min = (now - Math.max(from, Number(w.since))) / 60;
-        edges.push({ from: id, to: tid, label: `waiting now ${fmtMin(min)}`, minutes: min, kind: 'waiting', reason: String(w.reason) });
-        if (w.label === 'Equipment') {
-          const sub = (w.labels as string[]).find((l) => l !== 'Equipment') ?? 'Equipment';
-          const isNew = !nodes.has(tid);
-          addNode({ id: tid, kind: 'equipment', sub, title: tid, detail: '', depth: depth + 1, lostMin: min, from: Number(w.since), to: now });
-          if (isNew) next.push({ id: tid, from: Number(w.since), to: now });
-        } else if (w.label === 'VesselVisit') await describeVisit(tid, depth + 1, min, Number(w.since), now);
-        else addNode({ id: tid, kind: 'cause', sub: 'Cause', title: tid, detail: 'no machine to blame', depth: depth + 1, lostMin: min, from: Number(w.since), to: now });
-      }
-    }
-    // Nothing held it up: it was busy. Say how busy, and how many others queued for it at the same time.
-    if (depth > 0 && !stops.length && !waits.length && !edges.some((e) => e.from === id)) {
-      const [d] = await run(`${id}: demand`, Q_DEMAND, { id, from: Math.min(from, to - 900), to });
-      if (d) {
-        const blocks = (d.blocks as (string | null)[]).filter(Boolean);
-        const qMin = Number(d.queuedS) / 60;
-        const cid = `${id}:busy`;
-        addNode({
-          id: cid,
-          kind: 'cause',
-          sub: 'Busy',
-          title: `${id} was busy`,
-          detail: `${d.moves} moves${blocks.length ? ` in ${blocks.join(', ')}` : ''} in ${fmtMin((to - Math.min(from, to - 900)) / 60)} · ${d.queued} queued for it`,
-          depth: depth + 1,
-          lostMin: nodes.get(id)?.lostMin ?? 0,
-          from,
-          to,
-        });
-        edges.push({ from: id, to: cid, label: 'busy', minutes: nodes.get(id)?.lostMin ?? 0, kind: 'stopped', reason: `queued ${fmtMin(qMin)} in total` });
-      }
+    // A wait that is still open is not a WAITED_FOR yet, only a WAITING_FOR: it counts whenever it
+    // started before the end of the window, not only when the window reaches now.
+    for (const w of await run(`${id}: waiting now`, Q_WAITING_NOW, { id })) {
+      const since = Number(w.since);
+      if (since >= to) continue;
+      const end = Math.min(to, now);
+      const min = Math.max(0, end - Math.max(from, since)) / 60;
+      addEdge({ from: id, to: String(w.id), label: '', minutes: min, kind: 'waiting', reason: String(w.reason) });
+      await target(w, min, since, now);
     }
     if (depth + 1 >= MAX_DEPTH) return;
-    for (const n of next) if (nodes.size < MAX_NODES) await expand(n.id, n.from, n.to, depth + 1);
+    for (const [nid, win] of next) {
+      for (const [a, b] of uncovered(nid, win.from, win.to)) if (nodes.size < MAX_NODES) await expand(nid, a, b, depth + 1);
+    }
+  };
+
+  // A machine in the chain that neither waited nor stopped while it held others up was busy. Say how
+  // busy, and how many others queued for it at the same time. Done last, once every stretch of time
+  // has been looked at, so a machine that turns out to be waiting is never called busy.
+  const addBusy = async () => {
+    const hasOut = new Set(edges.map((e) => e.from));
+    for (const n of [...nodes.values()]) {
+      if (n.kind !== 'equipment' || n.depth === 0 || hasOut.has(n.id)) continue;
+      const c = covered.get(n.id);
+      if (!c) continue;
+      const from = Math.min(c.from, c.to - 900);
+      const [d] = await run(`${n.id}: demand`, Q_DEMAND, { id: n.id, from, to: c.to });
+      if (!d) continue;
+      const blocks = (d.blocks as (string | null)[]).filter(Boolean);
+      const qMin = Number(d.queuedS) / 60;
+      const cid = `${n.id}:busy`;
+      addNode({
+        id: cid,
+        kind: 'cause',
+        sub: 'Busy',
+        title: `${n.id} was busy`,
+        detail: `${d.moves} moves${blocks.length ? ` in ${blocks.join(', ')}` : ''} in ${fmtMin((c.to - from) / 60)} · ${d.queued} queued for it`,
+        depth: n.depth + 1,
+        lostMin: n.lostMin,
+        from,
+        to: c.to,
+      });
+      edges.push({ from: n.id, to: cid, label: 'busy', minutes: n.lostMin, kind: 'stopped', reason: `queued ${fmtMin(qMin)} in total` });
+    }
   };
 
   const fillEquipment = async () => {
@@ -246,6 +290,7 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     if (last && last.label === 'Equipment') await expand(last.id, Math.min(Number(last.since), at - 1800), at, chain.length);
     else if (last && last.label === 'VesselVisit') await describeVisit(last.id, chain.length, (at - Number(last.since)) / 60, Number(last.since), at);
   }
+  await addBusy();
   // Chain steps keep the state recorded when the alarm fired; the rest show what they are doing now.
   await fillEquipment();
 
