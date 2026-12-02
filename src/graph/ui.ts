@@ -1,0 +1,445 @@
+// The Delay trace, Graph query and Agent tabs.
+
+import type { Terminal } from '../sim/terminal.ts';
+import { errorText, type GraphSync } from './client.ts';
+import { simClock } from './export.ts';
+import { EXAMPLES } from './queries.ts';
+import { GRAPH_MODEL } from './model-doc.ts';
+import { buildTrace, traceSummary, traceSvg, type TraceTarget } from './trace.ts';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const TIME_COLS = /^(start|end|since|at|created|started|completed|first|last|arrivedAt|berthedAt|departedAt|scheduledArrival|scheduledDeparture|cutoff|rolledAt|lastCompletion)$/;
+
+export interface GraphUiContext {
+  sim: () => Terminal;
+  graph: GraphSync;
+  selected: () => string | null;
+  select: (id: string) => void;
+  pause: () => void;
+  showPane: (p: string) => void;
+}
+
+// ------------------------------------------------------------ result tables
+
+function cell(col: string, v: unknown): string {
+  if (v === null || v === undefined) return '<span class="muted">null</span>';
+  if (typeof v === 'number') {
+    if (TIME_COLS.test(col) && v > 0) return `<span title="${v.toFixed(0)} s">${simClock(v)}</span>`;
+    return Number.isInteger(v) ? String(v) : v.toFixed(2);
+  }
+  if (typeof v === 'object') return esc(JSON.stringify(v));
+  return esc(v);
+}
+
+export function resultTable(columns: string[], rows: Record<string, unknown>[]): string {
+  if (!rows.length) return '<p class="muted" style="padding:8px">No rows.</p>';
+  const cols = columns.length ? columns : Object.keys(rows[0]);
+  return `<table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows
+    .map((r) => `<tr>${cols.map((c) => `<td>${cell(c, r[c])}</td>`).join('')}</tr>`)
+    .join('')}</tbody></table>`;
+}
+
+// ------------------------------------------------------------ query console
+
+export function initConsole(ctx: GraphUiContext) {
+  const sel = $<HTMLSelectElement>('q-examples');
+  const groups = [...new Set(EXAMPLES.map((e) => e.group))];
+  sel.innerHTML = groups
+    .map((g) => `<optgroup label="${g}">${EXAMPLES.map((e, i) => (e.group === g ? `<option value="${i}">${esc(e.title)}</option>` : '')).join('')}</optgroup>`)
+    .join('');
+  $('q-help').innerHTML = `$now is the current simulation time (seconds). Times show as week, day and clock; hover for seconds. <a href="#" id="q-model">Graph model</a>`;
+
+  const defaults = () => {
+    const sim = ctx.sim();
+    const s = ctx.selected();
+    const eq = s ?? sim.trucks.find((t) => t.state === 'waiting')?.id ?? 'T01';
+    const visit = sim.visits.find((v) => v.state === 'berthed')?.id ?? sim.visits.find((v) => v.state === 'gone')?.id ?? sim.visits[0].id;
+    const order = [...sim.completedOrders].reverse().find((o) => o.alarmed) ?? sim.completedOrders[sim.completedOrders.length - 1];
+    const box = order?.container.id ?? sim.containers[0].id;
+    return { eq, visit, box };
+  };
+
+  const pick = (i: number) => {
+    const ex = EXAMPLES[i];
+    $<HTMLTextAreaElement>('q-text').value = ex.cypher;
+    const d = defaults();
+    const p: Record<string, string> = {};
+    for (const k of ex.params) p[k] = d[k];
+    $<HTMLInputElement>('q-params').value = JSON.stringify(p);
+  };
+  sel.addEventListener('change', () => pick(Number(sel.value)));
+  pick(0);
+
+  const run = async () => {
+    let params: Record<string, unknown> = {};
+    const raw = $<HTMLInputElement>('q-params').value.trim();
+    try {
+      params = raw ? JSON.parse(raw) : {};
+    } catch {
+      $('q-result').innerHTML = '<div class="err">Parameters must be JSON, for example {"eq": "T07"}.</div>';
+      return;
+    }
+    let text = $<HTMLTextAreaElement>('q-text').value.trim().replace(/;\s*$/, '');
+    if ($<HTMLInputElement>('q-explain').checked && !/^(EXPLAIN|PROFILE)\b/i.test(text)) text = 'EXPLAIN ' + text;
+    await ctx.graph.sync();
+    const now = ctx.sim().now;
+    $('q-meta').textContent = 'Running…';
+    const t = performance.now();
+    const env = await ctx.graph.relate.exec(text, { now, ...params });
+    const ms = performance.now() - t;
+    const err = errorText(env.error);
+    if (err) {
+      $('q-meta').textContent = `Error after ${ms.toFixed(0)} ms`;
+      $('q-result').innerHTML = `<div class="err">${esc(err)}</div>`;
+      return;
+    }
+    const rows = env.rows ?? [];
+    const plan = env.plan ? `<pre style="padding:8px">${esc(JSON.stringify(env.plan, null, 1))}</pre>` : '';
+    $('q-meta').textContent = `${rows.length} rows · ${ms.toFixed(0)} ms · graph at ${simClock(ctx.graph.syncedTo)}`;
+    $('q-result').innerHTML = plan || resultTable(env.columns ?? [], rows.slice(0, 500));
+  };
+  $('q-run').addEventListener('click', run);
+  $('q-text').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      run();
+    }
+  });
+  $('q-help').addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).id !== 'q-model') return;
+    e.preventDefault();
+    $('q-meta').textContent = 'Graph model';
+    $('q-result').innerHTML = `<pre style="padding:8px;white-space:pre-wrap">${esc(GRAPH_MODEL)}</pre>`;
+  });
+
+  return {
+    open(cypher: string, params: Record<string, unknown> | null) {
+      ctx.showPane('console');
+      $<HTMLTextAreaElement>('q-text').value = cypher;
+      const p = { ...(params ?? {}) };
+      delete p.now;
+      $<HTMLInputElement>('q-params').value = JSON.stringify(p);
+      run();
+    },
+  };
+}
+
+// ------------------------------------------------------------ delay trace
+
+export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Record<string, unknown>) => void) {
+  const eqSel = $<HTMLSelectElement>('tr-eq');
+  const fillEq = () => {
+    const sim = ctx.sim();
+    const cur = eqSel.value;
+    eqSel.innerHTML = ['QC', 'TRUCK', 'RTG']
+      .map((k) => `<optgroup label="${k === 'TRUCK' ? 'Trucks' : k + 's'}">${sim.allEquipment().filter((e) => e.kind === k).map((e) => `<option>${e.id}</option>`).join('')}</optgroup>`)
+      .join('');
+    eqSel.value = cur || sim.trucks[0].id;
+  };
+  fillEq();
+  let lastQueries: { cypher: string; params: Record<string, unknown> }[] = [];
+
+  const show = async (target: TraceTarget) => {
+    ctx.showPane('trace');
+    $('tr-graph').innerHTML = '<p class="muted">Tracing in relate…</p>';
+    await ctx.graph.sync();
+    try {
+      const tr = await buildTrace(ctx.graph.relate, target, ctx.sim().now);
+      $('tr-title').innerHTML = `<b>${esc(tr.title)}</b><span class="muted">${esc(tr.subtitle)}</span><p class="muted" style="margin:8px 0 0">Root causes, by the minutes of delay each explains:</p>`;
+      $('tr-summary').innerHTML = traceSummary(tr);
+      lastQueries = tr.queries;
+      $('tr-qlist').innerHTML = tr.queries
+        .map((q, i) => `<div><b>${esc(q.label)}</b> <span class="muted">${q.rows} rows · ${q.ms.toFixed(0)} ms</span> <a href="#" data-q="${i}">open</a><pre>${esc(q.cypher)}</pre></div>`)
+        .join('');
+      $('tr-graph').innerHTML = traceSvg(tr, $('tr-graph').clientWidth - 4);
+    } catch (e) {
+      $('tr-graph').innerHTML = `<p class="err" style="color:#e63946">${esc((e as Error).message)}</p>`;
+    }
+  };
+
+  const windowFor = () => {
+    const sim = ctx.sim();
+    const v = $<HTMLSelectElement>('tr-window').value;
+    const from = v === 'shift' ? sim.shiftStart : sim.now - Number(v);
+    return { from: Math.max(0, from), to: sim.now };
+  };
+  const traceEq = (id: string) => {
+    if ([...eqSel.options].some((o) => o.value === id)) eqSel.value = id;
+    return show({ kind: 'equipment', id, ...windowFor() });
+  };
+  $('tr-run').addEventListener('click', () => traceEq(eqSel.value));
+  $('tr-graph').addEventListener('click', (e) => {
+    const g = (e.target as Element).closest('[data-eq]') as SVGGElement | null;
+    if (g) {
+      const id = g.dataset.eq!;
+      ctx.select(id);
+      eqSel.value = id;
+      show({ kind: 'equipment', id, from: Number(g.dataset.from), to: Math.max(Number(g.dataset.to), Number(g.dataset.from) + 60) });
+      return;
+    }
+    const v = (e.target as Element).closest('[data-visit]') as SVGGElement | null;
+    if (v) openInConsole(EXAMPLES[0].cypher, { visit: v.dataset.visit });
+  });
+  $('tr-qlist').addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).closest('[data-q]') as HTMLElement | null;
+    if (!a) return;
+    e.preventDefault();
+    const q = lastQueries[Number(a.dataset.q)];
+    openInConsole(q.cypher, q.params);
+  });
+  return {
+    traceEquipment: traceEq,
+    traceAlarm: (id: string) => show({ kind: 'alarm', id }),
+    reset: fillEq,
+  };
+}
+
+// ------------------------------------------------------------ agent
+
+// Small Markdown subset: paragraphs, lists, **bold**, `code`, ``` blocks and tables; equipment ids become links.
+function md(src: string): string {
+  const blocks: string[] = [];
+  let code: string[] | null = null;
+  let list: { t: string; items: string[] } | null = null;
+  let table: string[] | null = null;
+  const inline = (t: string) =>
+    esc(t)
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/(^|[^\w>])((?:QC|RTG|T)\d{2})\b/g, '$1<a href="#" class="ref" data-eq="$2">$2</a>');
+  const flush = () => {
+    if (list) {
+      blocks.push(`<${list.t}>${list.items.map((i) => `<li>${inline(i)}</li>`).join('')}</${list.t}>`);
+      list = null;
+    }
+    if (table) {
+      const [h, ...rows] = table.filter((r) => !/^\s*\|?\s*:?-{2,}/.test(r));
+      const cells = (r: string) => r.replace(/^\s*\||\|\s*$/g, '').split('|').map((c) => c.trim());
+      blocks.push(`<table><tr>${cells(h).map((c) => `<th>${inline(c)}</th>`).join('')}</tr>${rows.map((r) => `<tr>${cells(r).map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</table>`);
+      table = null;
+    }
+  };
+  for (const l of src.split('\n')) {
+    if (l.startsWith('```')) {
+      if (code) {
+        blocks.push(`<pre>${esc(code.join('\n'))}</pre>`);
+        code = null;
+      } else {
+        flush();
+        code = [];
+      }
+      continue;
+    }
+    if (code) {
+      code.push(l);
+      continue;
+    }
+    const ul = l.match(/^\s*[-*]\s+(.*)/);
+    const ol = l.match(/^\s*\d+[.)]\s+(.*)/);
+    if (/^\s*\|/.test(l)) {
+      if (list) flush();
+      (table ??= []).push(l);
+      continue;
+    }
+    if (table) flush();
+    if (ul || ol) {
+      const t = ul ? 'ul' : 'ol';
+      if (list && (list as { t: string }).t !== t) flush();
+      (list ??= { t, items: [] }).items.push((ul || ol)![1]);
+      continue;
+    }
+    flush();
+    const h = l.match(/^#{1,4}\s+(.*)/);
+    if (h) blocks.push(`<p><b>${inline(h[1])}</b></p>`);
+    else if (l.trim()) blocks.push(`<p>${inline(l)}</p>`);
+  }
+  if (code) blocks.push(`<pre>${esc((code as string[]).join('\n'))}</pre>`);
+  flush();
+  return blocks.join('');
+}
+
+export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Record<string, unknown>) => void) {
+  const box = $('agent-msgs');
+  const input = $<HTMLTextAreaElement>('agent-input');
+  const askBtn = $<HTMLButtonElement>('agent-ask');
+  const stopBtn = $<HTMLButtonElement>('agent-stop');
+  let sessionId: string | null = null;
+  let running: AbortController | null = null;
+  let available = false;
+
+  fetch('/api/agent/status')
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
+    .then((s) => {
+      available = true;
+      $('agent-status').textContent = `Claude Agent SDK · reads its own relate copy of the graph with read-only Cypher · model: ${s.model}${s.hasKey ? '' : ' · no ANTHROPIC_API_KEY in .env (a Claude Code login also works)'}`;
+    })
+    .catch(() => {
+      $('agent-status').innerHTML = 'The agent needs the Node sidecar: start the app with <code>npm run dev</code> or <code>npm run preview</code>, not as static files.';
+      askBtn.disabled = true;
+    });
+
+  const suggestions = () => {
+    const sim = ctx.sim();
+    const s = ctx.selected() ?? sim.trucks.find((t) => t.state === 'waiting')?.id ?? 'T01';
+    const v = sim.visits.filter((x) => x.state === 'berthed').sort((a, b) => b.delayS - a.delayS)[0] ?? sim.visits[0];
+    return [
+      'Explain the current situation in the terminal: what is slowing us down right now?',
+      `Why is ${s} delayed? Trace it back to the root cause.`,
+      `Explain and justify the delay of vessel visit ${v.id}.`,
+      'Which root causes produced the most alarms this shift, and what would you change?',
+    ];
+  };
+  const hello = () => {
+    box.innerHTML = `<div class="amsg sys"><p class="muted">Ask about the terminal in plain language. The agent reads a copy of the graph at the app's current time, with read-only Cypher; every query it runs is listed and can be opened in the query console.</p>
+      <div class="chips">${suggestions().map((q) => `<button class="chip">${esc(q)}</button>`).join('')}</div></div>`;
+    box.querySelectorAll<HTMLButtonElement>('.chip').forEach((b) => (b.onclick = () => ((input.value = b.textContent ?? ''), ask())));
+  };
+  hello();
+  $('agent-new').onclick = () => {
+    running?.abort();
+    sessionId = null;
+    hello();
+  };
+  stopBtn.onclick = () => running?.abort();
+  askBtn.onclick = () => ask();
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      ask();
+    }
+  };
+  box.addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).closest('a.ref') as HTMLElement | null;
+    if (a) {
+      e.preventDefault();
+      ctx.select(a.dataset.eq!);
+    }
+    const c = (e.target as HTMLElement).closest('.toconsole') as HTMLElement | null;
+    if (c) {
+      const t = c.closest('.atool') as HTMLElement & { _stmt?: string; _params?: Record<string, unknown> };
+      openInConsole(t._stmt ?? '', t._params ?? {});
+    }
+  });
+  const scroll = () => (box.scrollTop = box.scrollHeight);
+
+  async function ask(): Promise<void> {
+    const prompt = input.value.trim();
+    if (!prompt || running || !available) return;
+    const sim = ctx.sim();
+    ctx.pause();
+    input.value = '';
+    box.querySelector('.amsg.sys .chips')?.remove();
+    box.insertAdjacentHTML('beforeend', `<div class="amsg user"><p>${esc(prompt)}</p><div class="sub">${simClock(sim.now)}</div></div>`);
+    const turn = document.createElement('div');
+    turn.className = 'amsg bot';
+    box.appendChild(turn);
+    const status = document.createElement('div');
+    status.className = 'sub working';
+    status.textContent = 'Bringing the agent’s graph to this time…';
+    turn.appendChild(status);
+    let textEl: HTMLElement | null = null;
+    let text = '';
+    const tools: { el: HTMLElement; name: string; id: string }[] = [];
+    const newText = () => {
+      textEl = document.createElement('div');
+      textEl.className = 'atext';
+      turn.insertBefore(textEl, status);
+      text = '';
+    };
+    running = new AbortController();
+    askBtn.disabled = true;
+    stopBtn.hidden = false;
+
+    const handle = (ev: any) => {
+      if (ev.type === 'sync') status.textContent = `Thinking… (graph at ${ev.time}${ev.ms > 300 ? `, built in ${(ev.ms / 1000).toFixed(1)} s` : ''})`;
+      else if (ev.type === 'text') {
+        if (!textEl) newText();
+        text += ev.delta;
+        textEl!.innerHTML = md(text);
+      } else if (ev.type === 'turn_end') textEl = null;
+      else if (ev.type === 'tool') {
+        const t = document.createElement('details') as HTMLDetailsElement & { _stmt?: string; _params?: Record<string, unknown> };
+        t.className = 'atool';
+        const q: string = ev.input?.statement || '';
+        t._stmt = q;
+        t._params = ev.input?.parameters || {};
+        t.innerHTML = `<summary><span class="badge">${esc(ev.name)}</span> ${esc(q.replace(/\s+/g, ' ').slice(0, 140) || 'graph schema')} <span class="meta">running…</span></summary>
+          ${q ? `<pre>${esc(q)}</pre>${ev.input?.parameters ? `<pre>${esc(JSON.stringify(ev.input.parameters))}</pre>` : ''}<button class="toconsole">Open in query console</button>` : ''}`;
+        turn.insertBefore(t, status);
+        tools.push({ el: t, name: ev.name, id: ev.id });
+        textEl = null;
+        status.textContent = 'Querying relate…';
+      } else if (ev.type === 'tool_result') {
+        const i = tools.findIndex((x) => x.name === ev.name);
+        const t = i >= 0 ? tools.splice(i, 1)[0].el : null;
+        const env = ev.env || {};
+        const meta = env.error ? 'error' : `${env.rowCount ?? env.rows?.length ?? 0} rows${env.truncated ? ' (first 200 sent)' : ''}${env.elapsed_ms != null ? ` · ${env.elapsed_ms.toFixed(1)} ms` : ''}`;
+        if (t) {
+          t.querySelector('.meta')!.textContent = meta;
+          if (env.error) {
+            t.classList.add('err');
+            t.insertAdjacentHTML('beforeend', `<div class="error">${esc(env.error)}</div>`);
+          }
+        }
+        status.textContent = 'Thinking…';
+      } else if (ev.type === 'result') {
+        if (!ev.ok && ev.subtype !== 'success') turn.insertAdjacentHTML('beforeend', `<div class="error">The agent stopped: ${esc(ev.subtype)}${ev.text ? ' · ' + esc(ev.text) : ''}</div>`);
+        else if (!turn.querySelector('.atext') && ev.text) {
+          newText();
+          textEl!.innerHTML = md(ev.text);
+        }
+        sessionId = ev.sessionId || sessionId;
+        status.className = 'sub';
+        status.textContent = [ev.turns && `${ev.turns} turns`, ev.durationMs && `${(ev.durationMs / 1000).toFixed(1)} s`, ev.costUsd != null && `$${ev.costUsd.toFixed(3)}`].filter(Boolean).join(' · ');
+      } else if (ev.type === 'error') {
+        status.className = 'error';
+        status.textContent = ev.message;
+      }
+      scroll();
+    };
+
+    try {
+      const res = await fetch('/api/agent/ask', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        signal: running.signal,
+        body: JSON.stringify({ prompt, t: sim.now, seed: sim.cfg.seed, blocksPerRtg: sim.cfg.blocksPerRtg, selected: ctx.selected(), sessionId }),
+      });
+      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value;
+        let k;
+        while ((k = buf.indexOf('\n\n')) >= 0) {
+          const chunk = buf.slice(0, k);
+          buf = buf.slice(k + 2);
+          if (chunk.startsWith('data: ')) handle(JSON.parse(chunk.slice(6)));
+        }
+      }
+    } catch (e) {
+      handle({ type: 'error', message: (e as Error).name === 'AbortError' ? 'Stopped.' : (e as Error).message });
+    } finally {
+      if (status.classList.contains('working')) {
+        status.className = 'sub';
+        if (/^(Thinking|Querying|Bringing)/.test(status.textContent ?? '')) status.textContent = '';
+      }
+      running = null;
+      askBtn.disabled = !available;
+      stopBtn.hidden = true;
+      input.focus();
+    }
+  }
+
+  return {
+    ask: (q: string) => ((input.value = q), ask()),
+    reset: hello,
+    /** Fresh suggestions (they name the selection) while no conversation has started. */
+    refresh: () => {
+      if (!sessionId && !running && box.querySelector('.amsg.sys .chips') && !box.querySelector('.amsg.user')) hello();
+    },
+  };
+}

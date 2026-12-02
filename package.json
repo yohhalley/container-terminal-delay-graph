@@ -5,11 +5,13 @@
   "type": "module",
   "description": "Container terminal simulator with a live map, built to trace delay chains to their root cause on a relate graph",
   "scripts": {
+    "predev": "node scripts/copy-relate.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-relate.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --no-warnings test/sim.test.ts"
+    "test": "node --experimental-strip-types --no-warnings test/sim.test.ts && node --experimental-strip-types --no-warnings test/graph.test.ts"
   },
   "devDependencies": {
     "@types/node": "22.10.2",
@@ -17,9 +19,9 @@
     "vite": "5.4.21"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.331",
-    "@relate/relate": "^1.2.0",
-    "@relate/relate-wasm": "^1.2.0",
-    "zod": "^4.6.7"
+    "@anthropic-ai/claude-agent-sdk": "0.3.331",
+    "@relate/relate": "1.2.0",
+    "@relate/relate-wasm": "1.2.0",
+    "zod": "4.6.7"
   }
 }

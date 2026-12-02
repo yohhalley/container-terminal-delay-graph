@@ -2,7 +2,7 @@
 
 A transshipment hub simulator with a live terminal map, built for the [Relate by Neo4j hackathon](https://relate.devpost.com/). Vessels arrive and leave, quay cranes (QCs), terminal trucks and RTGs move boxes between ships and the yard, and every piece of equipment can break down, run out of fuel or stop for a shift handover. Delays spread from machine to machine. The goal is to trace an alarm back to the disruption that started the chain, the way contact tracing finds patient zero.
 
-This first version is the simulator and the map. The relate graph that stores the moves and explains each alarm comes next.
+As the simulation runs, everything it does is written into **relate**, an embedded graph database running in the browser (WebAssembly). You can query that graph, trace any machine or alarm back to its root cause, and ask a Claude agent to explain the situation or justify a delay.
 
 ![Terminal overview](docs/overview.png)
 
@@ -10,10 +10,12 @@ This first version is the simulator and the map. The relate graph that stores th
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
-npm test           # headless two-week run with invariant checks
+npm run dev        # http://localhost:5173 (copies the relate engine to public/relate first)
+npm test           # headless two-week run with invariant checks, then the graph export, example queries and traces
 npm run build
 ```
+
+The **Agent** tab needs a Claude credential for the Node sidecar: copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY_FILE`), or be logged in to Claude Code on the machine. Optionally set `AGENT_MODEL`. Everything else works without it.
 
 Controls: play or pause (space), speed from 1× to 1200×, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
 
@@ -58,8 +60,40 @@ Under the map, the **quay timeline** puts place across and time going down, with
 
 Breakdowns, refuels and handovers only start at a decision point, between two tasks, so a box is never dropped half-way.
 
+## The graph, the trace and the agent
+
+The bottom panel has four tabs: **Quay timeline**, **Delay trace**, **Graph query** and **Agent**. The strip on the right of the tabs shows how far the relate graph has been synced (it follows the clock every 1.5 s; a three-week run is about 50k nodes and 140k relationships after 3 days, with a sync taking 60–80 ms).
+
+### Delay trace
+Pick a truck, QC or RTG (or click **Trace its delays** in the Selected panel) and a window, or click **Trace** on any alarm. The trace follows what the machine waited for in that window, then what *that* waited for during the same minutes, until it reaches a breakdown, refuel, shift handover, a late vessel, or a machine that was simply busy elsewhere (with how many moves it made and how many others queued for it). Line thickness is minutes lost; each box says how many minutes of the original delay it explains, and the top leaves are marked **root cause**. Click any machine in the trace to trace it in turn. Every Cypher query the trace ran is listed and can be opened in the console.
+
+![Tracing T15: an hour lost mostly to RTG10's 53-minute breakdown](docs/trace-truck.png)
+
+![Tracing an order alarm along its recorded chain](docs/trace-alarm.png)
+
+### Graph query
+A Cypher console on the in-browser graph with 17 examples, grouped by **vessel** (plan against actual, what held up its QCs and trucks, QC moves per hour), **container** (its journey leg by leg, where from and to, rolled or not), **equipment** (last-hour waits and stoppages, moves per hour, who waited for it, alarms and roots) and **terminal** (who waits on whom now, alarm root causes, breakdowns ranked by downstream waiting, late vessels holding trucks, rolled boxes, RTG pressure per block, where overdue orders spend their time). `$eq`, `$visit` and `$box` are filled from the selection; `$now` is always the simulation time. Time columns show as week, day and clock.
+
+![Breakdowns ranked by the waiting they caused downstream](docs/query-console.png)
+
+### Agent
+A Claude agent (Claude Agent SDK) that can only read the graph, through two read-only tools (`get_schema`, `read_cypher`; writes are refused at plan time). The Node sidecar re-runs the same deterministic simulation to the app's clock and writes the same Cypher into `@relate/relate`, so the agent sees what the browser sees and nothing from the future. Suggested questions name the selection and the most delayed vessel alongside. Every query the agent runs is shown and can be opened in the console.
+
+![The agent explaining T15's delay](docs/agent.png)
+
+### Graph model
+- `(:VesselVisit)-[:OF_SERVICE]->(:Service)-[:TRANSSHIPS_TO {boxesPerCall}]->(:Service)`, `(:VesselVisit)-[:AT_BERTH]->(:Berth)`
+- `(:Equipment:QC|Truck|RTG)` with its state now; `(:Truck)-[:WORKS_FOR]->(:QC)`, `(:RTG)-[:ASSIGNED_TO]->(:YardBlock)`
+- `(:Container)-[:ARRIVED_ON|DEPARTS_ON|ROLLED_FROM]->(:VesselVisit)`, `-[:IN_BLOCK]->(:YardBlock)`
+- `(:WorkOrder)-[:MOVES]->(:Container)`, `-[:FOR_VISIT]->(:VesselVisit)`, and one `-[:LEG {seq, step, start, end}]->(:Equipment)` per finished step: QC → truck → RTG for discharge, RTG → truck → QC for load
+- `(:Equipment)-[:WAITED_FOR {start, end, durationS, reason}]->(:Equipment|:VesselVisit|:Cause)` for every wait of 30 s or more, plus `WAITING_FOR` and `WORKING_ON` for right now
+- `(:Equipment)-[:HAD]->(:Stoppage:Breakdown|Refuel|Handover)`
+- `(:Alarm)-[:RAISED_ON]->(...)`, `-[:CHAIN {pos}]->(...)` and `-[:ROOT]->(...)`: the chain found when the alarm fired
+
+The full description, as given to the agent, is in `src/graph/model-doc.ts`.
+
 ### Delay chains
-Whenever a machine waits, it records what it is waiting for: a truck waits for an RTG, a QC waits for the next truck in its pool, a truck waits for a QC, a truck waits for a box that is still on another vessel. When that vessel is late, the chain ends at the vessel visit ("SAM-W2 still discharging, arrived 33.4 h late"). The app only shows what is known at the time: before a late vessel arrives you see how overdue it is so far, not its final delay. The map draws these "waits for" links as red arrows, and an alarm follows them to the end. A broken, refuelling or handing-over machine at the end of a chain gets a red halo. Every task, wait, state change, breakdown, refuel and alarm is also kept in logs (`tasks`, `waits`, `states`, `equipmentEvents`, `alarms`), which is what the relate graph will be built from.
+Whenever a machine waits, it records what it is waiting for: a truck waits for an RTG, a QC waits for the next truck in its pool, a truck waits for a QC, a truck waits for a box that is still on another vessel. When that vessel is late, the chain ends at the vessel visit ("SAM-W2 still discharging, arrived 33.4 h late"). The app only shows what is known at the time: before a late vessel arrives you see how overdue it is so far, not its final delay. The map draws these "waits for" links as red arrows, and an alarm follows them to the end. A broken, refuelling or handing-over machine at the end of a chain gets a red halo. Every task, wait, state change, breakdown, refuel and alarm is also kept in logs (`tasks`, `waits`, `states`, `equipmentEvents`, `alarms`), which is what the relate graph is built from.
 
 ## Code
 
@@ -74,12 +108,17 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/main.ts` | app shell, panels and controls |
 | `src/render/timeline.ts` | quay timeline, berth and yard views |
 | `src/render/schedule.ts` | weekly schedule chart, service table and matrix |
+| `src/graph/export.ts` | simulation → Cypher: the plan at the start, then what changed since the last sync |
+| `src/graph/relate.worker.ts`, `client.ts` | relate (WebAssembly) in a worker, and the sync loop |
+| `src/graph/trace.ts` | delay trace: queries and drawing |
+| `src/graph/queries.ts`, `ui.ts` | example queries; the trace, console and agent tabs |
+| `server/agent.ts`, `vite-plugin.ts` | agent sidecar (Claude Agent SDK, read-only relate tools) mounted on the Vite dev and preview servers |
 | `test/sim.test.ts` | headless run with checks |
+| `test/graph.test.ts` | graph export into relate (Node), example queries and traces |
 
 The simulation runs on the main thread: two simulated weeks take well under a second in Node.
 
 ## Next
-- Write tasks, waits and equipment events into relate (WebAssembly) as the simulation runs, and explain alarms with Cypher path queries.
 - Keep the injected disruptions as an answer key and score how often the graph blames the right root cause.
 
 ## License

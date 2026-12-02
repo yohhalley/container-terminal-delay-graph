@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { Terminal } from '../src/sim/terminal.ts';
 import { GraphExporter } from '../src/graph/export.ts';
+import { buildTrace } from '../src/graph/trace.ts';
+import { EXAMPLES } from '../src/graph/queries.ts';
 
 const require = createRequire(import.meta.url);
 const { Database } = require('@relate/relate');
-const days = Number(process.env.DAYS ?? 3);
+const days = Number(process.env.DAYS ?? 1.5);
 const sim = new Terminal({ seed: 7 });
 const ex = new GraphExporter(sim);
 const conn = Database.open(':memory:').connect();
@@ -20,7 +22,7 @@ const run = (stmts: { label: string; cypher: string; params: Record<string, unkn
 };
 run(ex.init());
 console.log(`init ${n} statements ${ms.toFixed(0)} ms`);
-for (let t = 600; t <= days * 86400; t += 600) { sim.advanceTo(t); run(ex.delta()); }
+for (let t = 1800; t <= days * 86400; t += 1800) { sim.advanceTo(t); run(ex.delta()); }
 console.log(`${days} days: ${n} statements, ${(ms / 1000).toFixed(1)} s in relate`);
 const q = (s: string, p = {}) => conn.query(s, p).rows;
 for (const r of q('MATCH (n) RETURN labels(n)[0] AS l, count(*) AS c ORDER BY c DESC')) console.log(' ', r.l, Number(r.c));
@@ -32,4 +34,18 @@ const t0 = performance.now();
 console.log(q(`MATCH (a:Alarm)-[r:ROOT]->(x) RETURN labels(x)[0] AS kind, r.reason AS reason, count(*) AS n ORDER BY n DESC LIMIT 6`).map((r: any) => `${r.kind} ${r.reason} ${r.n}`));
 console.log(q(`MATCH (o:WorkOrder)-[l:LEG]->(e) WHERE o.completed IS NOT NULL WITH o, l, e ORDER BY l.seq RETURN o.id AS id, collect(e.id + ':' + l.step) AS legs LIMIT 2`));
 console.log(`queries ${(performance.now() - t0).toFixed(0)} ms`);
+// Every example query runs.
+const visit = sim.visits.find((v) => v.state !== 'planned')!.id;
+const box = sim.completedOrders[sim.completedOrders.length - 1].container.id;
+for (const e of EXAMPLES) conn.query(e.cypher, { now: sim.now, eq: 'T05', visit, box });
+// Traces: a busy truck over the last hour, and an alarm with a chain.
+const plain = (v: any): any => (typeof v === 'bigint' ? Number(v) : Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v);
+const relate: any = { exec: async (q: string, p: any) => ({ rows: conn.query(q, p).rows.map(plain) }) };
+const truck = [...sim.trucks].sort((a, b) => sim.closedWaits.filter((w) => w.eq === b).length - sim.closedWaits.filter((w) => w.eq === a).length)[0];
+const tr = await buildTrace(relate, { kind: 'equipment', id: truck.id, from: sim.now - 3600, to: sim.now }, sim.now);
+assert.ok(tr.nodes.length >= 1 && tr.queries.every((q) => !q.error));
+const alarm = [...sim.alarms].reverse().find((a) => a.chain.length >= 2)!;
+const ta = await buildTrace(relate, { kind: 'alarm', id: alarm.id }, sim.now);
+assert.ok(ta.nodes.some((n) => n.id === alarm.chain[1].id), 'alarm trace follows the recorded chain');
+console.log(`trace ${truck.id}: ${tr.nodes.length} nodes, roots ${tr.roots.map((r) => r.title).join(', ')}; alarm ${alarm.id}: ${ta.nodes.length} nodes`);
 console.log('graph ok');

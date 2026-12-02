@@ -44,14 +44,24 @@
         <div class="tooltip" id="tooltip" hidden></div>
       </div>
       <div class="timeline">
+        <div class="bottom-tabs" id="bottom-tabs">
+          <button data-pane="timeline" class="on">Quay timeline</button>
+          <button data-pane="trace">Delay trace</button>
+          <button data-pane="console">Graph query</button>
+          <button data-pane="agent">Agent</button>
+          <span class="graph-status" id="graph-status">Starting relate…</span>
+        </div>
+        <div class="pane" id="pane-timeline">
         <div class="timeline-head">
-          <h2>Quay timeline</h2>
           <div class="tabs" id="tl-tabs">
             <button data-mode="berth" class="on">Berth view</button>
             <button data-mode="yard">Yard view</button>
           </div>
           <label>Hours shown
             <select id="tl-hours">
+              <option value="1">1</option>
+              <option value="3">3</option>
+              <option value="6">6</option>
               <option value="12">12</option>
               <option value="24" selected>24</option>
               <option value="48">48</option>
@@ -66,6 +76,54 @@
         <div class="tl-canvas-wrap">
           <canvas id="timeline"></canvas>
           <div class="tooltip" id="tl-tip" hidden></div>
+        </div>
+        </div>
+        <div class="pane" id="pane-trace" hidden>
+          <div class="timeline-head">
+            <label>Trace <select id="tr-eq"></select></label>
+            <label>over the last
+              <select id="tr-window">
+                <option value="900">15 min</option>
+                <option value="3600" selected>1 hour</option>
+                <option value="10800">3 hours</option>
+                <option value="shift">this shift</option>
+              </select>
+            </label>
+            <button id="tr-run" class="primary">Trace</button>
+            <span class="tl-note">Or click an alarm on the right, or a box in the trace to follow it. Thicker lines: more minutes lost.</span>
+          </div>
+          <div class="trace-body">
+            <div class="trace-side">
+              <div id="tr-title" class="tr-head"></div>
+              <ol id="tr-summary" class="tr-summary"></ol>
+              <details id="tr-queries"><summary>Cypher run on relate</summary><div id="tr-qlist"></div></details>
+            </div>
+            <div class="trace-graph" id="tr-graph"><p class="muted">Select a truck, QC or RTG on the map and press Trace, or click an alarm.</p></div>
+          </div>
+        </div>
+        <div class="pane" id="pane-console" hidden>
+          <div class="console">
+            <div class="console-left">
+              <label>Example <select id="q-examples"></select></label>
+              <textarea id="q-text" spellcheck="false" rows="8"></textarea>
+              <div class="q-row">
+                <label>Parameters <input id="q-params" spellcheck="false" /></label>
+                <label class="check"><input id="q-explain" type="checkbox" /> EXPLAIN</label>
+                <button id="q-run" class="primary" title="Ctrl+Enter">Run</button>
+              </div>
+              <p class="tl-note" id="q-help"></p>
+            </div>
+            <div class="console-right">
+              <div class="tl-note" id="q-meta"></div>
+              <div class="q-result" id="q-result"></div>
+            </div>
+          </div>
+        </div>
+        <div class="pane" id="pane-agent" hidden>
+          <div class="agentbar"><span id="agent-status" class="tl-note">Checking the agent sidecar…</span><button id="agent-new">New conversation</button></div>
+          <div id="agent-msgs" class="agent-msgs"></div>
+          <div class="agent-in"><textarea id="agent-input" rows="2" placeholder="Ask, e.g. why is vessel AE1-W2 late, or what is holding up T14? (Enter sends, Shift+Enter for a new line)"></textarea>
+            <button id="agent-ask" class="primary">Ask</button><button id="agent-stop" hidden>Stop</button></div>
         </div>
       </div>
         <div class="overlay" id="sched" hidden>

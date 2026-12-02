@@ -1,0 +1,262 @@
+// Node sidecar for the Agent tab. It keeps its own copy of the graph in @relate/relate (the Node library):
+// the simulation is deterministic for a seed and settings, so it re-runs it headless to the app's clock and
+// writes the same Cypher the browser writes. A Claude agent (Claude Agent SDK) reads that copy through two
+// read-only tools, get_schema and read_cypher, and has no other tools (no shell, no files, no web).
+
+import { createRequire } from 'node:module';
+import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+import { Terminal } from '../src/sim/terminal.ts';
+import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts';
+import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
+
+const require = createRequire(import.meta.url);
+const { Database } = require('@relate/relate');
+
+const MAX_ROWS = 200; // rows handed to the model per query; the rest are counted, not sent
+
+export interface AskInput {
+  prompt: string;
+  t: number;
+  seed: number;
+  blocksPerRtg: number;
+  selected?: string | null;
+  sessionId?: string | null;
+  signal?: AbortSignal;
+}
+
+export type AgentEvent = Record<string, unknown> & { type: string };
+
+interface Conn {
+  query(statement: string, params?: Record<string, unknown>): { rows: Record<string, unknown>[]; columns: string[]; consume(): { queryType: string } };
+}
+
+export class AgentSidecar {
+  model: string | undefined;
+  env: Record<string, string | undefined>;
+  private sim: Terminal | null = null;
+  private exporter: GraphExporter | null = null;
+  private conn: Conn | null = null;
+  private key = '';
+  private listener: ((ev: AgentEvent) => void) | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor({ model, env }: { model?: string; env: Record<string, string | undefined> }) {
+    this.model = model || undefined;
+    this.env = env;
+  }
+
+  get syncedTo(): number {
+    return this.sim?.now ?? -1;
+  }
+
+  // ------------------------------------------------------------ the relate copy
+
+  private run(stmts: Statement[]): void {
+    for (const s of stmts) this.conn!.query(s.cypher, s.params);
+  }
+
+  /** Bring the copy to time `t` of the run with these settings. Starts over for other settings or an earlier time. */
+  syncTo(seed: number, blocksPerRtg: number, t: number): { ms: number; rebuilt: boolean } {
+    const t0 = Date.now();
+    const key = `${seed}/${blocksPerRtg}`;
+    let rebuilt = false;
+    if (!this.sim || key !== this.key || t < this.sim.now) {
+      this.sim = new Terminal({ seed, blocksPerRtg });
+      this.exporter = new GraphExporter(this.sim);
+      this.conn = Database.open(':memory:').connect();
+      this.key = key;
+      this.run(this.exporter.init());
+      rebuilt = true;
+    }
+    if (t > this.sim.now || rebuilt) {
+      this.sim.advanceTo(t);
+      this.run(this.exporter!.delta());
+    }
+    return { ms: Date.now() - t0, rebuilt };
+  }
+
+  /** Read-only check: relate classifies the statement at plan time without running it. */
+  private isRead(statement: string): boolean {
+    const s = statement.trim().replace(/;\s*$/, '').replace(/^(EXPLAIN|PROFILE)\s+/i, '');
+    return this.conn!.query('EXPLAIN ' + s).consume().queryType === 'r';
+  }
+
+  readCypher(statement: string, parameters: Record<string, unknown> = {}) {
+    const t = performance.now();
+    const st = statement.trim().replace(/;\s*$/, '');
+    if (/;\s*\S/.test(st)) return { error: 'Send one statement at a time.' };
+    let ok: boolean;
+    try {
+      ok = this.isRead(st);
+    } catch (e) {
+      return { error: (e as Error).message, elapsed_ms: performance.now() - t };
+    }
+    if (!ok) return { error: 'Only read queries are allowed: this tool refuses CREATE, MERGE, SET, DELETE and schema changes.', elapsed_ms: performance.now() - t };
+    try {
+      const r = this.conn!.query(st, { now: this.sim!.now, ...(parameters || {}) });
+      const rows = r.rows.map(plain) as unknown[];
+      return { columns: r.columns, rows: rows.slice(0, MAX_ROWS), rowCount: rows.length, truncated: rows.length > MAX_ROWS, elapsed_ms: performance.now() - t };
+    } catch (e) {
+      return { error: (e as Error).message, elapsed_ms: performance.now() - t };
+    }
+  }
+
+  getSchema() {
+    const q = (s: string) => this.conn!.query(s).rows;
+    const labels = q('CALL db.labels() YIELD label RETURN label').map((r) => String(r.label));
+    const nodes = labels.map((l) => ({
+      label: l,
+      count: Number(q(`MATCH (n:\`${l}\`) RETURN count(n) AS n`)[0].n),
+      properties: q(`MATCH (n:\`${l}\`) WITH n LIMIT 50 UNWIND keys(n) AS k RETURN DISTINCT k ORDER BY k`).map((r) => r.k),
+    }));
+    const relationships = q('MATCH (a)-[r]->(b) RETURN labels(a)[0] AS from, type(r) AS type, labels(b)[0] AS to, count(*) AS n ORDER BY type, from, to').map((r) => ({ from: String(r.from), type: String(r.type), to: String(r.to), n: Number(r.n) }));
+    const relProps: Record<string, unknown[]> = {};
+    for (const { type } of relationships) {
+      const k = String(type);
+      relProps[k] ??= q(`MATCH ()-[r:\`${k}\`]->() WITH r LIMIT 50 UNWIND keys(r) AS k RETURN DISTINCT k ORDER BY k`).map((r) => r.k);
+    }
+    return { nodes, relationships: relationships.map((r) => ({ ...r, properties: relProps[r.type] })) };
+  }
+
+  // ------------------------------------------------------------ the agent
+
+  private mcpServers() {
+    const asText = (obj: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(obj) }], isError: !!(obj as { error?: unknown }).error });
+    const emit = (ev: AgentEvent) => this.listener?.(ev);
+    const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
+    return {
+      relate: createSdkMcpServer({
+        name: 'relate',
+        version: '1.2.0',
+        tools: [
+          tool(
+            'get_schema',
+            'Describe the graph: node labels with counts and property keys, relationship types with their endpoint labels, counts and property keys.',
+            {},
+            async () => {
+              const t = performance.now();
+              const s = this.getSchema();
+              emit({ type: 'tool_result', name: 'get_schema', env: { rows: [s], rowCount: 1, elapsed_ms: performance.now() - t } });
+              return asText(s);
+            },
+            { annotations: ro },
+          ),
+          tool(
+            'read_cypher',
+            `Execute one read-only Cypher statement on the terminal graph and return its rows (at most ${MAX_ROWS}; rowCount tells the total). $now is always bound to the current simulation time. Write and schema statements are rejected.`,
+            { statement: z.string().describe('One Cypher statement'), parameters: z.record(z.string(), z.any()).optional().describe('Values for $name parameters') },
+            async ({ statement, parameters }) => {
+              const env = this.readCypher(statement, parameters);
+              emit({ type: 'tool_result', name: 'read_cypher', statement, params: parameters || null, env });
+              return asText(env);
+            },
+            { annotations: ro },
+          ),
+        ],
+      }),
+    };
+  }
+
+  systemPrompt(): string {
+    const sim = this.sim!;
+    const c = sim.cfg;
+    return `You are an operations analyst for a container transshipment terminal. The terminal is a simulation. You explain what is happening now, and you explain or justify the delays of vessel visits, quay cranes (QC), trucks and RTG yard cranes, tracing each delay back to its root cause the way contact tracing finds patient zero.
+
+You can only read a relate graph database (openCypher) through two tools: get_schema and read_cypher. You cannot change it.
+
+The graph holds what the terminal knows up to now, ${simClock(sim.now)} (t = ${Math.round(sim.now)} s, shift ${sim.shift + 1}). Nothing after now exists: a vessel's final delay is only known once it has arrived.
+
+Times are simulation seconds from Monday 00:00 of week 1 (day = floor(t / 86400), Monday = day 0). Shifts are ${c.shiftH} h (shift index = floor(t / ${c.shiftH * 3600}), shown to users as index + 1). Report times as "Week 1 Tue 14:20" and durations in minutes or hours, never raw seconds.
+
+${GRAPH_MODEL}
+
+Rules of the terminal:
+- Discharge: QC lifts the box off the vessel, sets it on a truck, the truck drives to a yard block, an RTG stacks it. Load is the reverse: RTG picks from the block, truck drives to the QC, QC puts it on the vessel.
+- Each QC has ${c.trucksPerQc} trucks of its own. Each RTG serves ${c.blocksPerRtg} block(s); moving between blocks takes ${Math.round(c.rtgBlockChangeS / 60)} min.
+- An order alarm fires when a move takes longer than ${c.orderAlarmMin} min from start to end. An equipment idle alarm fires when a machine that has work completes nothing for ${c.idleAlarmMin} min within a shift.
+- Equipment breaks down, refuels (trucks and RTGs) and hands over at each shift change (${c.handoverMin} min).
+- A vessel leaves at its cut-off (planned departure + ${c.cutoffGraceH} h) when the only boxes left to load have not reached the yard, usually because the vessel bringing them is late. Those boxes roll to the service's next call.
+- Root causes are what a chain of waits ends in: a breakdown, a refuel, a shift handover, an RTG busy elsewhere (too few RTGs for the blocks), a late vessel whose boxes have not arrived, a full yard, or simply too many trucks queuing at one place.
+
+How to work:
+- Start from the thing asked about. For equipment, read its current state and WAITING_FOR, then its WAITED_FOR waits and HAD stoppages in the period asked (default: the last hour, WHERE w.end > $now - 3600). Follow WAITED_FOR from what it waited for, within the same time window, until you reach a stoppage, a vessel or a Cause. Alarm CHAIN and ROOT edges give the chain recorded when each alarm fired.
+- For a vessel visit, compare planned and actual arrival (delayH or overdueH), time at anchorage (berthedAt - arrivedAt), productivity of its QCs (LEG counts per hour), the waits of its QCs and their trucks, and boxes rolled.
+- Quantify: minutes lost per cause, number of alarms, moves per hour. Prefer aggregates and LIMIT; one statement per call; use parameters.
+- Answer in plain English for a terminal operations manager, short. Name equipment, vessels and boxes by id, give the chain as A → B → root cause, say which data supports each claim and how sure you are.`;
+  }
+
+  /** Ask the agent; `onEvent` gets {type: 'sync'|'text'|'tool'|'tool_result'|'turn_end'|'result'|'error', …}. One run at a time. */
+  ask(input: AskInput, onEvent: (ev: AgentEvent) => void): Promise<string | null | undefined> {
+    const job = this.queue.then(() => this.doAsk(input, onEvent));
+    this.queue = job.catch(() => {});
+    return job;
+  }
+
+  private async doAsk({ prompt, t, seed, blocksPerRtg, selected, sessionId, signal }: AskInput, onEvent: (ev: AgentEvent) => void) {
+    onEvent({ type: 'syncing', t });
+    const { ms, rebuilt } = this.syncTo(seed, blocksPerRtg, t);
+    onEvent({ type: 'sync', t, ms, rebuilt, time: simClock(t) });
+    this.listener = onEvent;
+    const abortController = new AbortController();
+    signal?.addEventListener('abort', () => abortController.abort());
+    const sel = selected ? ` The user has ${selected} selected.` : '';
+    const context = `[App state: ${simClock(t)}, shift ${this.sim!.shift + 1}.${sel}]\n\n`;
+    let session = sessionId;
+    try {
+      for await (const m of query({
+        prompt: context + prompt,
+        options: {
+          mcpServers: this.mcpServers(),
+          tools: [],
+          allowedTools: ['mcp__relate__get_schema', 'mcp__relate__read_cypher'],
+          permissionMode: 'dontAsk',
+          strictMcpConfig: true,
+          settingSources: [],
+          systemPrompt: this.systemPrompt(),
+          includePartialMessages: true,
+          maxTurns: 30,
+          model: this.model,
+          resume: sessionId || undefined,
+          abortController,
+          env: this.env,
+        },
+      })) {
+        const msg = m as any;
+        if (msg.session_id) session = msg.session_id;
+        if (msg.type === 'stream_event' && msg.event?.type === 'content_block_delta' && msg.event.delta?.type === 'text_delta') onEvent({ type: 'text', delta: msg.event.delta.text });
+        else if (msg.type === 'assistant') {
+          for (const b of msg.message?.content || []) if (b.type === 'tool_use') onEvent({ type: 'tool', id: b.id, name: String(b.name).replace(/^mcp__relate__/, ''), input: b.input });
+          onEvent({ type: 'turn_end' });
+        } else if (msg.type === 'result') {
+          onEvent({ type: 'result', ok: msg.subtype === 'success' && !msg.is_error, subtype: msg.subtype, text: msg.result, turns: msg.num_turns, costUsd: msg.total_cost_usd, durationMs: msg.duration_ms, sessionId: msg.session_id });
+        }
+      }
+    } catch (e) {
+      onEvent({ type: 'error', message: abortController.signal.aborted ? 'Stopped.' : explain(e) });
+    } finally {
+      this.listener = null;
+    }
+    return session;
+  }
+}
+
+function explain(e: unknown): string {
+  const msg = String((e as Error)?.message || e);
+  if (/api key|apiKey|authentication|401|log ?in/i.test(msg)) return `${msg}\n\nThe agent needs a Claude credential: put ANTHROPIC_API_KEY=… in .env and restart \`npm run dev\`.`;
+  return msg;
+}
+
+// Results from the Node library can hold bigint and typed values; make them JSON-safe.
+function plain(v: unknown): unknown {
+  if (typeof v === 'bigint') return Number.isSafeInteger(Number(v)) ? Number(v) : v.toString();
+  if (Array.isArray(v)) return v.map(plain);
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    if (o.kind === 'node') return { labels: o.labels, ...(plain(o.properties) as object) };
+    if (o.kind === 'relationship') return { type: o.type, ...(plain(o.properties) as object) };
+    if (v.constructor && v.constructor !== Object) return String(v);
+    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, plain(x)]));
+  }
+  return v;
+}
