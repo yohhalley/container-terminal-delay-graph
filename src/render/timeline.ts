@@ -4,7 +4,7 @@
 
 import { STATE_COLORS } from './map.ts';
 import type { Terminal } from '../sim/terminal.ts';
-import type { Alarm, StateRecord } from '../sim/model.ts';
+import type { ActivityRecord, Alarm } from '../sim/model.ts';
 
 export type TimelineMode = 'berth' | 'yard';
 
@@ -33,6 +33,12 @@ export class Timeline {
   mode: TimelineMode = 'berth';
   hours = 24;
   showAlarms = true;
+  /** Follow the clock (live) or hold a window the user zoomed or scrolled to. */
+  follow = true;
+  private viewStart = 0;
+  private viewEnd = 1;
+  /** Equipment to highlight (others are dimmed). */
+  selected: string | null = null;
   private ctx: CanvasRenderingContext2D;
   private dpr = 1;
   private w = 0;
@@ -64,26 +70,60 @@ export class Timeline {
     return this.t0 + ((py - PAD.top) / (this.h - PAD.top - PAD.bottom)) * (this.t1 - this.t0);
   }
 
+  /** Zoom the time axis around a point on the canvas (factor < 1 zooms in). */
+  zoomAt(py: number, factor: number): void {
+    const t = this.tAt(py);
+    const span = Math.min(96 * 3600, Math.max(5 * 60, (this.t1 - this.t0) * factor));
+    const k = (t - this.t0) / (this.t1 - this.t0);
+    this.viewStart = t - k * span;
+    this.viewEnd = this.viewStart + span;
+    this.follow = false;
+  }
+
+  /** Scroll in time by a number of pixels. */
+  pan(dy: number): void {
+    const dt = (dy / (this.h - PAD.top - PAD.bottom)) * (this.t1 - this.t0);
+    this.viewStart = this.t0 - dt;
+    this.viewEnd = this.t1 - dt;
+    this.follow = false;
+  }
+
+  /** Go back to following the clock with the chosen number of hours. */
+  live(): void {
+    this.follow = true;
+  }
+
+  get spanHours(): number {
+    return (this.t1 - this.t0) / 3600;
+  }
+
   draw(): void {
     const sim = this.sim();
     const c = this.ctx;
-    const span = this.hours * 3600;
-    // Three quarters history, one quarter ahead (planned windows).
-    this.t1 = Math.max(span * 0.75, sim.now) + span * 0.25;
-    this.t0 = this.t1 - span;
+    if (this.follow) {
+      const span = this.hours * 3600;
+      // Three quarters history, one quarter ahead (planned windows).
+      this.t1 = Math.max(span * 0.75, sim.now) + span * 0.25;
+      this.t0 = this.t1 - span;
+    } else {
+      this.t0 = this.viewStart;
+      this.t1 = this.viewEnd;
+    }
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.fillStyle = '#ffffff';
     c.fillRect(0, 0, this.w, this.h);
     c.font = '10px system-ui, sans-serif';
     c.textBaseline = 'middle';
 
-    // Time grid: every hour faint, shift changes strong.
+    // Time grid: ticks at a step that keeps labels apart, shift changes strong.
     const plotR = this.w - PAD.right;
-    const step = this.hours > 48 ? 6 : this.hours > 24 ? 3 : 1;
-    for (let hr = Math.ceil(this.t0 / 3600); hr * 3600 <= this.t1; hr++) {
-      const t = hr * 3600;
-      const shift = hr % sim.cfg.shiftH === 0;
-      if (!shift && hr % step) continue;
+    const pxPerS = (this.h - PAD.top - PAD.bottom) / (this.t1 - this.t0);
+    const steps = [60, 120, 300, 600, 900, 1800, 3600, 3 * 3600, 6 * 3600];
+    const step = steps.find((st) => st * pxPerS >= 16) ?? 6 * 3600;
+    const shiftS = sim.cfg.shiftH * 3600;
+    for (let k = Math.ceil(this.t0 / step); k * step <= this.t1; k++) {
+      const t = k * step;
+      const shift = t % shiftS === 0;
       const yy = this.y(t);
       c.strokeStyle = shift ? '#cfd3cc' : '#f0f1ed';
       c.lineWidth = 1;
@@ -91,10 +131,9 @@ export class Timeline {
       c.moveTo(PAD.left, yy);
       c.lineTo(plotR, yy);
       c.stroke();
-      if (shift || step === 1) {
-        c.fillStyle = shift ? '#1f2933' : '#9aa5b1';
-        c.fillText(shift ? fmtClock(t) : `${String(hr % 24).padStart(2, '0')}:00`, 4, yy);
-      }
+      c.fillStyle = shift ? '#1f2933' : '#9aa5b1';
+      const hhmm = `${String(Math.floor((t % 86400) / 3600)).padStart(2, '0')}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}`;
+      c.fillText(shift ? fmtClock(t) : hhmm, 4, yy);
     }
 
     if (this.mode === 'berth') this.drawBerth();
@@ -219,7 +258,7 @@ export class Timeline {
         if (t >= m.t1 || m.t1 === m.t0) return m.x1;
         return m.x0 + ((m.x1 - m.x0) * (t - m.t0)) / (m.t1 - m.t0);
       };
-      this.drawStateTrace(sim.eqStates.get(qc.id) ?? [], (t) => this.qx(xAt(t)), (a, b) => {
+      this.drawStateTrace(qc.id, sim.eqActivity.get(qc.id) ?? [], (t) => this.qx(xAt(t)), (a, b) => {
         // breakpoints: track moves inside [a, b]
         const pts = [a];
         for (let i = lowerBound(track, a, (m) => m.t0); i < track.length && track[i].t0 < b; i++) pts.push(track[i].t0, Math.min(b, track[i].t1));
@@ -302,7 +341,7 @@ export class Timeline {
         const a = u(m.b0, m.f0);
         return a + (u(m.b1, m.f1) - a) * k;
       };
-      this.drawStateTrace(sim.eqStates.get(rtg.id) ?? [], xAt, (a, b) => {
+      this.drawStateTrace(rtg.id, sim.eqActivity.get(rtg.id) ?? [], xAt, (a, b) => {
         const pts = [a];
         for (let i = lowerBound(track, a, (m) => m.t0); i < track.length && track[i].t0 < b; i++) pts.push(track[i].t0, Math.min(b, track[i].t1));
         pts.push(b);
@@ -317,22 +356,34 @@ export class Timeline {
 
   // ------------------------------------------------------------------ shared
 
-  /** Draw a line through time for one machine, each state interval in its state colour. */
-  private drawStateTrace(states: StateRecord[], xOf: (t: number) => number, breaks: (a: number, b: number) => number[], width: number): void {
+  /**
+   * Draw a line through time for one machine, each activity in its state colour. When zoomed in far enough,
+   * each activity gets its reason written next to it ("lifting from truck", "waiting for a truck", ...).
+   */
+  private drawStateTrace(
+    id: string,
+    acts: ActivityRecord[],
+    xOf: (t: number) => number,
+    breaks: (a: number, b: number) => number[],
+    width: number,
+  ): void {
     const c = this.ctx;
     const sim = this.sim();
+    const dim = this.selected !== null && this.selected !== id;
+    const hot = this.selected === id;
     c.lineCap = 'butt';
-    let i = Math.max(0, lowerBound(states, this.t0, (s) => s.start) - 1);
-    for (; i < states.length; i++) {
-      const s = states[i];
+    let i = Math.max(0, lowerBound(acts, this.t0, (s) => s.start) - 1);
+    let lastLabelY = -Infinity;
+    for (; i < acts.length; i++) {
+      const s = acts[i];
       if (s.start > Math.min(this.t1, sim.now)) break;
       const a = Math.max(s.start, this.t0);
       const b = Math.min(s.end ?? sim.now, sim.now, this.t1);
       if (b <= a) continue;
       const bad = s.state === 'broken' || s.state === 'refuel' || s.state === 'handover';
       c.strokeStyle = STATE_COLORS[s.state];
-      c.globalAlpha = s.state === 'idle' ? 0.35 : 1;
-      c.lineWidth = bad ? width + 2.5 : width;
+      c.globalAlpha = (s.state === 'idle' ? 0.35 : 1) * (dim ? 0.18 : 1);
+      c.lineWidth = (bad ? width + 2.5 : width) + (hot ? 2 : 0);
       c.beginPath();
       const pts = breaks(a, b);
       pts.forEach((t, k) => {
@@ -342,6 +393,18 @@ export class Timeline {
         else c.lineTo(x, yy);
       });
       c.stroke();
+      // Label long enough activities
+      const y0 = this.y(a);
+      const y1 = this.y(b);
+      if (!dim && y1 - y0 >= 11 && y0 >= lastLabelY + 11) {
+        const mid = (a + b) / 2;
+        c.globalAlpha = 1;
+        c.fillStyle = s.state === 'idle' ? '#9aa5b1' : STATE_COLORS[s.state];
+        c.font = '10px system-ui, sans-serif';
+        const text = s.waitingFor && !s.reason.includes(s.waitingFor) ? `${s.reason} (${s.waitingFor})` : s.reason;
+        c.fillText(text, xOf(mid) + 4, Math.max(y0 + 6, Math.min(this.y(mid), y1 - 6)));
+        lastLabelY = y0;
+      }
     }
     c.globalAlpha = 1;
   }
@@ -355,7 +418,7 @@ export class Timeline {
   private drawAlarmClusters(xOf: (a: Alarm) => number | null): void {
     if (!this.showAlarms) return;
     const c = this.ctx;
-    const B = 900;
+    const B = Math.min(900, Math.max(60, (this.t1 - this.t0) / 64));
     const groups = new Map<string, { x: number; t: number; n: number }>();
     for (const a of this.alarmsInWindow()) {
       const x = xOf(a);

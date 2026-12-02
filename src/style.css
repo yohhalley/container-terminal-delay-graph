@@ -53,7 +53,8 @@ main { flex: 1; display: flex; min-height: 0; }
 .timeline-head label { display: flex; gap: 4px; align-items: center; color: var(--muted); }
 .tl-note { color: var(--muted); font-size: 12px; }
 .tl-canvas-wrap { position: relative; flex: 1; min-height: 0; }
-#timeline { cursor: crosshair; }
+#timeline { cursor: ns-resize; }
+#tl-live.on { background: #2a9d8f; color: #fff; border-color: #2a9d8f; }
 canvas { width: 100%; height: 100%; display: block; cursor: grab; }
 canvas.dragging { cursor: grabbing; }
 .legend {
@@ -130,6 +131,21 @@ table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .delay { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-left: 4px; }
 .delay.warn { background: #fff1e4; color: #b35c14; }
 .delay.bad { background: #fde8ea; color: #c1121f; }
+.hist-strip { width: 100%; height: 14px; display: block; margin-top: 8px; border-radius: 3px; overflow: hidden; background: #eceee9; }
+.hist-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.hist-sum { margin: 6px 0 4px; font-weight: 600; }
+.hist-share { list-style: none; margin: 0 0 6px; padding: 0; columns: 2; font-size: 12px; }
+.hist-share li { display: flex; align-items: center; gap: 4px; break-inside: avoid; }
+.hist-share li b { margin-left: auto; padding-right: 8px; font-variant-numeric: tabular-nums; }
+.hist-share i, .hist-list i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 4px; flex: none; }
+.hist-list { max-height: 220px; overflow-y: auto; border-top: 1px solid var(--line); }
+.hist-list table { width: 100%; font-size: 12px; }
+.hist-list td { padding: 2px 4px; border-bottom: 1px solid #f2f3ef; vertical-align: top; }
+.hist-list td:first-child, .hist-list td:last-child { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hist-list td:last-child { text-align: right; }
+.hist-list small { display: block; color: var(--muted); }
+#selected-panel { max-height: 60%; overflow-y: auto; }
+.muted { color: var(--muted); }
 @media (max-width: 800px) {
   main { flex-direction: column; }
   .map-wrap { min-height: 55vh; }
