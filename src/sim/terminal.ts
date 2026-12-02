@@ -28,12 +28,14 @@ import type {
   WorkOrder,
 } from './model.ts';
 
-const VESSEL_COLORS = ['#e4572e', '#29335c', '#f3a712', '#669bbc', '#a8c686', '#8e5572', '#2a9d8f', '#bc6c25', '#6d597a', '#3d5a80'];
+const VESSEL_COLORS = ['#e4572e', '#29335c', '#f3a712', '#669bbc', '#a8c686', '#8e5572', '#2a9d8f', '#bc6c25', '#6d597a', '#3d5a80', '#5f0f40', '#0f766e'];
 const VESSEL_NAMES = [
   'Aurora', 'Borealis', 'Cassiopeia', 'Delphine', 'Elbe', 'Fjord', 'Galatea', 'Helsinki', 'Iberia', 'Juno',
   'Kestrel', 'Lisboa', 'Meridian', 'Nordic', 'Orion', 'Polaris', 'Quinta', 'Rhine', 'Sirius', 'Tagus',
   'Umbria', 'Vega', 'Weser', 'Xanthe', 'Ystad', 'Zenith', 'Altair', 'Bergen', 'Corvus', 'Dorado',
   'Elara', 'Faro', 'Gemma', 'Hydra', 'Ionia', 'Jura', 'Kobe', 'Luna', 'Mira', 'Nora',
+  'Oslo', 'Pavia', 'Quito', 'Riga', 'Sola', 'Tromso', 'Uppsala', 'Varna', 'Wismar', 'Xiamen',
+  'Yokohama', 'Zadar', 'Antares', 'Bellatrix', 'Capella', 'Deneb',
 ];
 const SERVICE_DEFS = [
   { code: 'AE1', name: 'Asia–Europe 1' },
@@ -46,6 +48,10 @@ const SERVICE_DEFS = [
   { code: 'BLT', name: 'Baltic Feeder' },
   { code: 'SAM', name: 'South America' },
   { code: 'RSX', name: 'Red Sea Express' },
+  { code: 'TPX', name: 'Transpacific Express' },
+  { code: 'EAF', name: 'East Africa' },
+  { code: 'ADR', name: 'Adriatic Feeder' },
+  { code: 'BSF', name: 'Black Sea Feeder' },
 ];
 
 export class Terminal {
