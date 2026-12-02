@@ -20,9 +20,16 @@ Controls: play or pause (space), speed from 1× to 1200×, seed, blocks per RTG,
 Under the map, the **quay timeline** puts place across and time going down, with three quarters of the window in the past and one quarter ahead:
 - **Berth view**: berths across. Each vessel stay is a rectangle from berthing to departure, with its planned window dashed, so a late or overrunning call stands out. Each QC is a line moving across the bays of its vessel, coloured by state (red while broken, pink during a handover).
 - **Yard view**: yard blocks across. Orange shading is truck time spent waiting for an RTG at that block per 15 minutes. Each RTG is a line moving along its blocks and jumping between them.
-- Red circles in both views are alarms per 15 minutes, sized by count. Hover for details.
+- Red circles in both views are alarms, grouped and sized by count. Hover for details.
+- **Zoom in time**: scroll over the timeline to zoom (down to 5 minutes), drag to scroll back and forth, and press **Live** to follow the clock again. Zoomed in, every activity is labelled: "lifting from vessel", "waiting for a truck (T05)", "setting box on truck", "no work" and so on.
 
 ![Quay timeline, berth view](docs/timeline-berth.png)
+
+![Timeline zoomed to 15 minutes, with moves per hour on the map and QC01's last hour](docs/timeline-zoom.png)
+
+**Moves/h** in the header puts each machine's moves per hour over the last 15 minutes above it on the map (red when zero). Click a QC, truck or RTG to see its **last hour**: a strip coloured by state, its moves, the share of time per activity, and every activity with its start time, duration, what it waited for, and the work order and box.
+
+![A truck's last hour](docs/history.png)
 
 **Schedule & matrix** opens the weekly berth schedule (planned windows against actual stays, with arrival delays) and the service-to-service transshipment matrix, planned per call or counted so far.
 

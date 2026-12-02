@@ -3,6 +3,7 @@
 import { Terminal } from './sim/terminal.ts';
 import { MapRenderer, STATE_COLORS } from './render/map.ts';
 import { Timeline, type TimelineMode } from './render/timeline.ts';
+import { historyHtml } from './render/history.ts';
 import { matrixTable, scheduleSvg, serviceTable, type MatrixMode } from './render/schedule.ts';
 import type { Alarm, EqKind, EqState, Equipment, QC, RTG, Truck } from './sim/model.ts';
 
@@ -16,14 +17,16 @@ let highlight = new Set<string>();
 let alarmFilter = 'all';
 let activeAlarm: string | null = null;
 let matrixMode: MatrixMode = 'plan';
+let historyFor: string | null = null;
+let historyAt = 0;
 let schedOpen = false;
 
 const canvas = $<HTMLCanvasElement>('map');
 const renderer = new MapRenderer(canvas, () => sim);
 const timeline = new Timeline($<HTMLCanvasElement>('timeline'), () => sim);
 const TL_NOTES: Record<TimelineMode, string> = {
-  berth: 'Rectangles: vessel stays (dashed: planned window). Lines: QCs moving along the bays, coloured by state. Red circles: alarms per 15 min.',
-  yard: 'Columns: yard blocks. Orange: trucks waiting for an RTG. Lines: RTGs moving along and between their blocks, coloured by state. Red circles: alarms per 15 min.',
+  berth: 'Rectangles: vessel stays (dashed: planned window). Lines: QCs moving along the bays, coloured by state. Red circles: alarms. Scroll to zoom time, drag to scroll; zoomed in, each activity is labelled.',
+  yard: 'Columns: yard blocks. Orange: trucks waiting for an RTG. Lines: RTGs moving along and between their blocks, coloured by state. Red circles: alarms. Scroll to zoom time, drag to scroll.',
 };
 
 function makeSim(): Terminal {
@@ -55,8 +58,12 @@ function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (playing) sim.advanceTo(sim.now + dt * speed);
-  renderer.draw({ showLinks: $<HTMLInputElement>('links').checked, selected, highlight });
+  renderer.draw({ showLinks: $<HTMLInputElement>('links').checked, selected, highlight, showProductivity: $<HTMLInputElement>('prod').checked });
+  // Highlight the selection on the timeline when it is drawn there (QCs in the berth view, RTGs in the yard view).
+  timeline.selected = selected && ((timeline.mode === 'berth' && selected.startsWith('QC')) || (timeline.mode === 'yard' && selected.startsWith('RTG'))) ? selected : null;
   timeline.draw();
+  $('tl-live').classList.toggle('on', timeline.follow);
+  $('tl-span').textContent = timeline.follow ? '' : `${timeline.spanHours < 1 ? Math.round(timeline.spanHours * 60) + ' min' : timeline.spanHours.toFixed(1) + ' h'} shown`;
   if (now - lastPanels > 250) {
     lastPanels = now;
     updatePanels();
@@ -196,7 +203,19 @@ function renderSelected(): void {
   rows.push(['Last task done', fmtDur(sim.now - eq.lastCompletion) + ' ago']);
   const chain = sim.explain(eq);
   if (chain.length > 1) rows.push(['Delay chain', chain.map((c) => `${c.id} (${c.reason})`).join(' → ')]);
+  rows.push(['Moves/h', `${Math.round(sim.movesPerHour(eq))}`]);
   $('selected').innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  // The history list keeps its scroll position between refreshes.
+  const now = performance.now();
+  if (historyFor !== eq.id || now - historyAt > 1000) {
+    const list = document.querySelector('#history .hist-list');
+    const top = list && historyFor === eq.id ? list.scrollTop : 0;
+    $('history').innerHTML = historyHtml(sim, eq);
+    const fresh = document.querySelector('#history .hist-list');
+    if (fresh) fresh.scrollTop = top;
+    historyFor = eq.id;
+    historyAt = now;
+  }
 }
 
 function renderLegend(): void {
@@ -336,7 +355,11 @@ function setTimelineMode(m: TimelineMode): void {
   document.querySelectorAll<HTMLButtonElement>('#tl-tabs button').forEach((x) => x.classList.toggle('on', x.dataset.mode === m));
 }
 document.querySelectorAll<HTMLButtonElement>('#tl-tabs button').forEach((b) => b.addEventListener('click', () => setTimelineMode(b.dataset.mode as TimelineMode)));
-$<HTMLSelectElement>('tl-hours').addEventListener('change', (e) => (timeline.hours = Number((e.target as HTMLSelectElement).value)));
+$<HTMLSelectElement>('tl-hours').addEventListener('change', (e) => {
+  timeline.hours = Number((e.target as HTMLSelectElement).value);
+  timeline.live();
+});
+$('tl-live').addEventListener('click', () => timeline.live());
 $<HTMLInputElement>('tl-alarms').addEventListener('change', (e) => (timeline.showAlarms = (e.target as HTMLInputElement).checked));
 const tlCanvas = $<HTMLCanvasElement>('timeline');
 tlCanvas.addEventListener('mousemove', (e) => {
@@ -354,6 +377,24 @@ tlCanvas.addEventListener('mousemove', (e) => {
   tip.style.top = `${e.clientY - r.top + 12}px`;
 });
 tlCanvas.addEventListener('mouseleave', () => ($('tl-tip').hidden = true));
+tlCanvas.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    const r = tlCanvas.getBoundingClientRect();
+    if (e.shiftKey) timeline.pan(-e.deltaY);
+    else timeline.zoomAt(e.clientY - r.top, Math.exp(e.deltaY * 0.0015));
+  },
+  { passive: false },
+);
+let tlDrag: number | null = null;
+tlCanvas.addEventListener('mousedown', (e) => (tlDrag = e.clientY));
+window.addEventListener('mouseup', () => (tlDrag = null));
+window.addEventListener('mousemove', (e) => {
+  if (tlDrag === null) return;
+  timeline.pan(e.clientY - tlDrag);
+  tlDrag = e.clientY;
+});
 
 // Expose for debugging and screenshots.
 (window as unknown as { tdg: unknown }).tdg = {

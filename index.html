@@ -31,6 +31,7 @@
         </label>
         <button id="restart">Restart</button>
         <label class="check"><input id="links" type="checkbox" checked /> Waiting links</label>
+        <label class="check" title="Moves per hour over the last 15 minutes"><input id="prod" type="checkbox" /> Moves/h</label>
         <button id="fit" title="Fit the terminal to the window">Fit</button>
         <button id="sched-btn" class="primary">Schedule &amp; matrix</button>
       </div>
@@ -58,6 +59,8 @@
             </select>
           </label>
           <label class="check"><input id="tl-alarms" type="checkbox" checked /> Alarms</label>
+          <button id="tl-live" class="on" title="Follow the clock">Live</button>
+          <span class="tl-note" id="tl-span"></span>
           <span class="tl-note" id="tl-note"></span>
         </div>
         <div class="tl-canvas-wrap">
@@ -89,6 +92,8 @@
         <div class="panel" id="selected-panel" hidden>
           <h2>Selected</h2>
           <div id="selected"></div>
+          <h2 style="margin-top:10px">Last hour</h2>
+          <div id="history"></div>
         </div>
         <div class="panel">
           <h2>Berth plan</h2>
