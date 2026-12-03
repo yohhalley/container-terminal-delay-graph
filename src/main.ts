@@ -175,24 +175,42 @@ function renderVessels(): void {
       </div>`;
     });
   $('vessels').innerHTML = rows.join('');
+  const alongside = sim.visits.filter((v) => v.state === 'berthed').length;
+  const anchored = sim.visits.filter((v) => v.state === 'anchorage').length;
+  const next = sim.visits.find((v) => v.state === 'planned');
+  $('berth-brief').textContent = berthOpen
+    ? ''
+    : [`${alongside} alongside`, anchored ? `${anchored} at anchor` : '', next ? `next ${next.vessel} ${fmtTime(next.scheduledArrival)}` : ''].filter(Boolean).join(' · ');
 }
 
 const ORDER: EqState[] = ['working', 'driving', 'waiting', 'idle', 'refuel', 'handover', 'stopped', 'broken'];
 const KIND_LABEL: Record<EqKind, string> = { QC: 'QCs', TRUCK: 'Trucks', RTG: 'RTGs' };
 
+// Equipment by state, in the bar under the header: per kind a stacked bar and the count in each state.
 function renderEquipment(): void {
   const counts = sim.counts();
   $('equipment').innerHTML = (Object.keys(counts) as EqKind[])
     .map((k) => {
       const c = counts[k];
       const total = ORDER.reduce((a, s) => a + c[s], 0);
-      const segs = ORDER.filter((s) => c[s] > 0)
-        .map((s) => `<i title="${c[s]} ${s}" style="width:${(c[s] / total) * 100}%;background:${STATE_COLORS[s]}"></i>`)
-        .join('');
-      const broken = c.broken ? `<span style="color:#f44747">${c.broken}✕</span>` : `${total}`;
-      return `<div class="eqrow"><span>${KIND_LABEL[k]}</span><div class="stack">${segs}</div><span style="text-align:right">${broken}</span></div>`;
+      const shown = ORDER.filter((s) => c[s] > 0);
+      const segs = shown.map((s) => `<i title="${c[s]} ${s}" style="width:${(c[s] / total) * 100}%;background:${STATE_COLORS[s]}"></i>`).join('');
+      const nums = shown.map((s) => `<span class="kn${s === 'broken' ? ' hot' : ''}" title="${c[s]} ${s}"><i style="background:${STATE_COLORS[s]}"></i>${c[s]} ${s}</span>`).join('');
+      return `<div class="kpi"><b>${KIND_LABEL[k]} <small>${total}</small></b><div class="stack">${segs}</div><div class="knums">${nums}</div></div>`;
     })
     .join('');
+}
+
+// Berth plan: collapsible; collapsed, its heading keeps a one-line summary.
+let berthOpen = true;
+try { berthOpen = localStorage.getItem('berthPlanOpen') !== '0'; } catch { /* storage blocked */ }
+function setBerthOpen(open: boolean): void {
+  berthOpen = open;
+  $('vessels').hidden = !open;
+  $('berth-panel').classList.toggle('collapsed', !open);
+  $('berth-toggle').setAttribute('aria-expanded', String(open));
+  try { localStorage.setItem('berthPlanOpen', open ? '1' : '0'); } catch { /* storage blocked */ }
+  renderVessels();
 }
 
 let lastAlarmRender = '';
@@ -310,6 +328,8 @@ function setSched(open: boolean): void {
   if (open) renderSchedule();
 }
 $('sched-btn').addEventListener('click', () => setSched(!schedOpen));
+$('berth-toggle').addEventListener('click', () => setBerthOpen(!berthOpen));
+setBerthOpen(berthOpen);
 $('sched-close').addEventListener('click', () => setSched(false));
 document.querySelectorAll<HTMLButtonElement>('#matrix-tabs button').forEach((b) =>
   b.addEventListener('click', () => {
