@@ -510,7 +510,19 @@ export class Terminal {
         if (!planned) continue;
         const n = Math.max(0, Math.round(planned * (1 + this.rng.range(-c.callVariation, c.callVariation))));
         const to = this.services[j].calls.find((x) => x.scheduledArrival >= from.scheduledArrival + c.connectionH * 3600) ?? null;
+        // A call of j alongside when this one arrives: boxes for it are discharged and loaded while both work.
+        const hot =
+          from.week >= 0 && c.hotTransship.share > 0
+            ? (this.services[j].calls.find((x) => x.week >= 0 && x.scheduledArrival < from.scheduledArrival && x.scheduledDeparture >= from.scheduledArrival + c.hotTransship.minH * 3600) ?? null)
+            : null;
+        const hotRng = stream(c.seed, 'hot', from.id, this.services[j].id);
         for (let k = 0; k < n; k++) {
+          if (hot && hotRng.next() < c.hotTransship.share) {
+            const box = this.newContainer(from.id, hot.id, 'vessel');
+            from.inbound.push(box);
+            hot.outbound.push(box);
+            continue;
+          }
           if (from.week < 0) {
             if (!to || to.week < 0) continue;
             const slot = this.allocSlot(this.layout.width / 2, true);

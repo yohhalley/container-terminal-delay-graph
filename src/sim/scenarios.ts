@@ -22,12 +22,13 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 'overlap',
     name: 'Stress: berth overlap',
-    description: 'All 14 services call, with bigger exchanges and more late arrivals, so all three berths work at once for long stretches and the yard is shared by three vessels.',
+    description: 'All 14 services call, with bigger exchanges and more late arrivals, so all three berths work at once for long stretches and the yard is shared by three vessels. 15% of transshipment boxes go to a vessel already alongside.',
     overrides: {
       services: 14,
       minMoves: 600,
       maxMoves: 2200,
       delay: { onTime: 0.4, late: 0.45, lateH: [2, 12], veryLateH: [12, 30] },
+      hotTransship: { share: 0.15, minH: 10 },
     },
   },
   {

@@ -33,6 +33,8 @@ Built once in `buildBerthPlan`:
 4. **Boxes.** Each discharged box is booked onto the next call of its target service that arrives at least 8 h later. So every box has an inbound and an outbound visit, and late inbound vessels can make outbound ones wait.
 5. **Arrival delays.** Every call draws its actual arrival: on time within ±1 h (55%), 2–12 h late (33%), or 12–36 h late (12%).
 
+**Hot transshipment.** A share of each call's boxes for another service (`hotTransship.share`, 5%; 15% in the berth-overlap scenario) go to that service's vessel already alongside when this one arrives (berthed earlier, leaving at least 10 h later) instead of its next call. Those two vessels work together: the second's loading waits on the first's discharge, its trucks wait with `on: 'Vessel'`, and if the boxes are not ashore by its cut-off they roll. The choice comes from its own stream per call and service, so it does not move the rest of the plan. In the three-day overlap store this gives 1,794 hot boxes and about 150 truck waits for cargo still aboard another vessel.
+
 ## Vessel calls
 
 - **Arrival.** At its actual arrival a vessel takes a free berth, or waits at **anchorage** if all three are taken (with the reason: which visit is next to leave, and how far over its window it is). Anchorage is first come, first served.
@@ -123,9 +125,9 @@ Each scenario is a set of overrides on the defaults (`src/sim/scenarios.ts`). Se
 
 | Scenario | Overrides | 3 days, seed 7 |
 |---|---|---|
-| **Grounded** (`grounded`, default) | none | 122 breakdowns, 638 alarms |
-| **Stress: berth overlap** (`overlap`) | 14 services; 600–2200 boxes per call; 40% on time, 45% 2–12 h late, the rest 12–30 h late | 137 breakdowns, 843 alarms |
-| **Stress: heavy disruption** (`heavy`) | MTBF halved for every machine, longer repairs (QC 45–150, truck 30–75, RTG 45–120 min); 40 km truck tank; 250 moves per RTG tank; 40% on time, 27% late, 33% very late | 229 breakdowns, 758 alarms |
+| **Grounded** (`grounded`, default) | none | 119 breakdowns, 639 alarms |
+| **Stress: berth overlap** (`overlap`) | 14 services; 600–2200 boxes per call; 40% on time, 45% 2–12 h late, the rest 12–30 h late; 15% hot transshipment | 139 breakdowns, 895 alarms |
+| **Stress: heavy disruption** (`heavy`) | MTBF halved for every machine, longer repairs (QC 45–150, truck 30–75, RTG 45–120 min); 40 km truck tank; 250 moves per RTG tank; 40% on time, 27% late, 33% very late | 226 breakdowns, 727 alarms |
 
 The counts are from `stores/stores.json`.
 

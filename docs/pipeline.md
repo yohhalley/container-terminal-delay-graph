@@ -67,14 +67,16 @@ The two-hop rule, `inbound cargo`: a truck waiting to load for vessel `v` with n
 
 ```cypher
 MATCH (e:Equipment)-[w:WAITING_ON {on: 'Vessel'}]->(v:VesselVisit)
-MATCH (v)<-[:DEPARTS_ON]-(c:Container)-[:ARRIVED_ON]->(u:VesselVisit)
-OPTIONAL MATCH (d:WorkOrder {kind: 'discharge'})-[:MOVES]->(c)
+MATCH (v)<-[:DEPARTS_ON]-(c)-[:ARRIVED_ON]->(u)
+OPTIONAL MATCH (c)<-[:MOVES]-(d) WHERE d.kind = 'discharge'
 WITH e, w, u, c, d WHERE d IS NULL OR d.completed IS NULL OR d.completed > w.since
 WITH e, w, u, count(DISTINCT c) AS boxes ORDER BY boxes DESC
 WITH e, w, collect({u: u, boxes: boxes})[0] AS top
 WITH e, w, top.u AS u, top.boxes AS boxes WHERE u IS NOT NULL
 CREATE (e)-[:WAITING_FOR {since: w.since, reason: w.reason, inferred: true, rule: 'inbound cargo', boxes: boxes}]->(u)
 ```
+
+Labels are left off the far side of the hops on purpose: with `(c:Container)`, `(u:VesselVisit)` and `(d:WorkOrder {kind: 'discharge'})` the same statement took about 30 times longer in relate (0.8 s against 25 ms on the overlap graph after two days).
 
 What the rules produced in the grounded store:
 
@@ -90,7 +92,7 @@ ORDER BY waits DESC
 | queued at the QC | QC | 3,043 | 6,700 |
 | same work order | Truck | 2,199 | 5,050 |
 
-(`inbound cargo` and `yard full` need longer runs: in two weeks of seed 7, the heavy-disruption scenario has 227 truck waits for cargo still on late feeders and 50 rolled boxes, and the berth-overlap scenario has 97 yard-full waits. None of the three-day stores has either yet. The open-wait rules `RTG of the block` and `its trucks held up` show up as `WAITING_FOR` in the overlap and heavy stores.)
+(`inbound cargo` fires early now that some boxes go to a vessel already alongside (hot transshipment): 5 truck waits in the three-day grounded store and about 150 in the overlap store. `yard full` needs longer runs: in two weeks of seed 7 the berth-overlap scenario had 97 yard-full waits. The open-wait rules `RTG of the block` and `its trucks held up` show up as `WAITING_FOR` in the overlap and heavy stores.)
 
 **Checked against the answer key.** `test/graph.test.ts` runs two weeks, exports them into relate on Node, and compares every inferred `WAITED_FOR` with the simulator's own blocker for that wait. 99.8% of truck waits are linked and every linked one agrees. For QC waits the graph is more precise than the simulator, which only guesses which truck a waiting QC expects; the rule links the truck that actually came.
 
@@ -171,6 +173,18 @@ ORDER BY minutesLostDownstream DESC LIMIT 5
 | BD20145 | QC01 | engine fault | 114 | 5 | 562 |
 | BD26913 | RTG01 | hoist brake fault | 65 | 9 | 484 |
 | BD5161 | QC03 | hydraulic leak | 98 | 4 | 376 |
+
+
+**Across vessels (blast radius).** After the vessels slowed through their QCs, the impact view follows the transshipment boxes they bring for other vessels:
+
+```cypher
+MATCH (v:VesselVisit {id: $id})<-[:ARRIVED_ON]-(c:Container)-[:DEPARTS_ON]->(w:VesselVisit)
+WHERE w.state <> 'gone' AND w.id <> v.id AND (w.state <> 'planned' OR w.plannedArrival < $now + 24h)
+WITH w, count(c) AS boxes, sum(CASE WHEN c.loc IN ['vessel', 'qc', 'truck'] THEN 1 ELSE 0 END) AS aboard
+RETURN w.id, w.cutoff, boxes, aboard ORDER BY aboard DESC, boxes DESC LIMIT 4
+```
+
+For each connecting vessel it forecasts when the slowed vessel will have discharged everything (moves left at its last hour's rate, from when the stopped machine is likely back), and marks the connection **at risk** when that, plus two hours to move the boxes, passes the connecting vessel's cut-off, or when its trucks have already waited 5 minutes or more for those boxes (`WAITED_FOR` with rule `inbound cargo`). A vessel at risk has its own connections followed one hop further. The delay trace does the reverse: when a chain reaches a vessel that was being discharged at the time, it adds "arrived late" if it was, and continues to the QCs that discharged it (`LEG {step: 'qc_discharge'}` in that window) and why they were slow. `test/knockon.test.ts` checks both on the berth-overlap scenario.
 
 ## 5. Incidents and retrieval
 

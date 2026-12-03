@@ -68,6 +68,12 @@ export interface SimConfig {
   callVariation: number;
   /** A box needs at least this long in the yard between its two vessels. */
   connectionH: number;
+  /**
+   * Hot transshipment: this share of a call's boxes for another service go to that service's vessel already
+   * alongside (berthed before it, leaving at least minH after it arrives), instead of its next call. Those
+   * vessels work together, and a delay discharging one can hold up the other's loading.
+   */
+  hotTransship: { share: number; minH: number };
   /** Planned QC moves per hour, used to size each service's berth window. */
   plannedQcMovesPerHour: number;
   /** Planned RTG moves per hour, used to say how many gangs the yard's work needs. */
@@ -142,6 +148,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   maxMoves: 2000,
   callVariation: 0.15,
   connectionH: 8,
+  hotTransship: { share: 0.05, minH: 10 },
   plannedQcMovesPerHour: 25,
   plannedRtgMovesPerHour: 10,
   delay: { onTime: 0.55, late: 0.33, lateH: [2, 12], veryLateH: [12, 36] },

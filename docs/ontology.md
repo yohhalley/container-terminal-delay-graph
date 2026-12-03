@@ -203,15 +203,15 @@ The incident signature is plain features, not a text embedding, so it needs no m
 | Nodes | | Relationships | |
 |---|---|---|---|
 | Container | 41,086 | ARRIVED_ON | 35,500 |
-| WorkOrder | 8,664 | DEPARTS_ON | 35,406 |
-| Stoppage | 791 (122 breakdowns, 117 refuels, 449 handovers, 57 restows, 10 twistlocks, 36 no crew) | LEG | 19,812 |
-| Alarm | 638 | WAITED_ON | 13,610 |
-| Incident | 342 | WAITED_FOR | 13,605 |
-| Equipment | 66 (9 QCs, 45 trucks, 12 RTGs) | MOVES, FOR_VISIT, PLANNED_ON | 8,664 each |
-| VesselVisit | 36 | AT_BLOCK | 6,715 |
-| YardBlock | 24 | IN_BLOCK | 5,917 |
-| Shift | 13 | HAD | 791 |
+| WorkOrder | 8,676 | DEPARTS_ON | 35,448 |
+| Stoppage | 778 (119 breakdowns, 115 refuels, 443 handovers, 56 restows, 10 twistlocks, 35 no crew) | LEG | 19,749 |
+| Alarm | 639 | WAITED_ON | 13,663 |
+| Incident | 335 | WAITED_FOR | 13,650 |
+| Equipment | 66 (9 QCs, 45 trucks, 12 RTGs) | MOVES, FOR_VISIT, PLANNED_ON | 8,676 each |
+| VesselVisit | 36 | AT_BLOCK | 6,689 |
+| YardBlock | 24 | IN_BLOCK | 5,911 |
+| Shift | 13 | HAD | 778 |
 | Service | 12 | CREWED | 138 |
-| Berth | 3 | RAISED_ON | 638 |
+| Berth | 3 | RAISED_ON | 639 |
 
-Of the 13,610 wait facts, all but 5 have an inferred `WAITED_FOR` (8,421 trucks waiting for an RTG and 2,522 QCs waiting for a truck by `same work order`, 2,662 trucks by `queued at the QC`). There is no storm in the first three days of seed 7 (the first is around day 7), so this store has no `Storm` yet; `stores/heavy` has more of everything. The other two stores are listed in `stores/stores.json`.
+Of the 13,663 wait facts, all but 13 have an inferred `WAITED_FOR` (8,471 trucks waiting for an RTG and 2,503 QCs waiting for a truck by `same work order`, 2,671 trucks by `queued at the QC`, 5 trucks by `inbound cargo`). There is no storm in the first three days of seed 7 (the first is around day 7), so this store has no `Storm` yet; `stores/heavy` has more of everything. The other two stores are listed in `stores/stores.json`.

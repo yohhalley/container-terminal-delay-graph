@@ -105,6 +105,11 @@ OPTIONAL MATCH (a)-[:RAISED_ON]->(t)
 RETURN a.kind AS kind, a.at AS at, a.summary AS summary, t.id AS on, labels(t) AS labels, t.kind AS eqKind`;
 
 // The QCs that worked a vessel visit in the hour before the alarm, busiest first.
+// Cross-vessel: the QCs discharging a vessel whose boxes others waited for, over that stretch of time.
+const Q_VISIT_DISCHARGE = `MATCH (v:VesselVisit {id: $id})<-[:FOR_VISIT]-(o:WorkOrder)-[l:LEG {step: 'qc_discharge'}]->(q:QC)
+WHERE l.end > $from AND l.start < $to
+RETURN q.id AS id, count(l) AS moves, v.delayH AS delayH ORDER BY moves DESC LIMIT 3`;
+
 const Q_VISIT_QCS = `MATCH (v:VesselVisit {id: $id})<-[:FOR_VISIT]-(o:WorkOrder)-[l:LEG]->(q:QC)
 WHERE l.end > $at - 3600 AND l.start < $at
 RETURN q.id AS id, count(l) AS moves ORDER BY moves DESC LIMIT 4`;
@@ -208,7 +213,24 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
         addNode({ id: e.to, kind: 'equipment', sub, title: e.to, detail: '', depth: d, lostMin: e.minutes, from: e.first, to: e.last });
         cover(e.to, e.first, e.last);
       } else if (e.labels.includes('VesselVisit')) {
-        if (!nodes.has(e.to)) await describeVisit(e.to, d, e.minutes, e.first, e.last);
+        const fresh = !nodes.has(e.to);
+        if (fresh) await describeVisit(e.to, d, e.minutes, e.first, e.last);
+        // Waiting for boxes on a vessel being discharged right then: follow on to its QCs and why they were
+        // slow (a breakdown there knocks on to this vessel). A vessel not yet alongside stays a leaf.
+        if (fresh && nodes.size < MAX_NODES - 4) {
+          const qcsOf = await run(`${e.to}: QCs discharging it (cross-vessel)`, Q_VISIT_DISCHARGE, { id: e.to, from: e.first, to: e.last });
+          if (qcsOf.length && Number(qcsOf[0].delayH ?? 0) > 1) {
+            const lid = `${e.to}:late`;
+            addNode({ id: lid, kind: 'cause', sub: 'Cause', title: `${e.to} arrived late`, detail: `${qcsOf[0].delayH} h behind schedule`, depth: d + 1, lostMin: e.minutes, from: e.first, to: e.last });
+            addEdge({ from: e.to, to: lid, label: 'arrived late', minutes: e.minutes, kind: 'chain' });
+          }
+          for (const q of qcsOf) {
+            const qid = String(q.id);
+            addNode({ id: qid, kind: 'equipment', sub: 'QC', title: qid, detail: '', depth: d + 1, lostMin: e.minutes, from: e.first, to: e.last });
+            addEdge({ from: e.to, to: qid, label: `discharged by (${q.moves} moves)`, minutes: e.minutes, kind: 'chain' });
+            if (!covered.has(qid)) await expand(qid, e.first, e.last, d + 1);
+          }
+        }
       } else addNode({ id: e.to, kind: 'cause', sub: 'Cause', title: e.to, detail: 'no machine to blame', depth: d, lostMin: e.minutes, from: e.first, to: e.last });
     }
     const spans = [...covered].map(([sid, w]) => ({ id: sid, from: w.from, to: w.to, depth: nodes.get(sid)?.depth ?? depth }));

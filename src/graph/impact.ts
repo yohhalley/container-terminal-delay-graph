@@ -14,6 +14,15 @@ const MAX_NODES = 45;
 const MAX_FANOUT = 8;
 /** How far ahead to look for vessels that need boxes from the stopped machine's blocks. */
 const AHEAD_S = 12 * 3600;
+/** Connecting vessels looked at: due within this long. */
+const CONNECT_AHEAD_S = 24 * 3600;
+const MAX_CONNECT = 4;
+/** How many vessel-to-vessel hops the knock-on follows. */
+const MAX_HOPS = 2;
+/** Time a transshipment box needs between discharge and loading (yard move and planning). */
+const TRANSFER_S = 2 * 3600;
+/** Planned QC moves per hour and QCs per vessel, for a vessel that has not started discharging. */
+const PLANNED_DISCHARGE_PER_H = 25 * 3;
 
 const Q_STOP = `MATCH (e:Equipment)-[:HAD]->(s:Stoppage {id: $id})
 RETURN e.id AS eq, labels(e) AS labels, s.kind AS kind, s.start AS start, s.end AS end, s.ongoing AS ongoing`;
@@ -48,6 +57,29 @@ const Q_QC_AHEAD = `MATCH (q:QC {id: $id})-[:AT_BERTH]->(:Berth)<-[:AT_BERTH]-(v
 WHERE v.state IN ['berthed', 'departing']
 RETURN v.id AS id, v.vessel AS vessel, v.cutoff AS cutoff, v.plannedDischarge - v.dischargeDone AS discharge, v.plannedLoad - v.loadDone AS load`;
 
+// Cross-vessel knock-on. Transshipment boxes a vessel brings for later vessels: how many, how many are
+// still aboard (not discharged yet), and the connecting vessel's state and cut-off.
+const Q_CONNECTIONS = `MATCH (v:VesselVisit {id: $id})<-[:ARRIVED_ON]-(c:Container)-[:DEPARTS_ON]->(w:VesselVisit)
+WHERE w.state <> 'gone' AND w.id <> v.id AND (w.state <> 'planned' OR w.plannedArrival < $now + ${CONNECT_AHEAD_S})
+WITH w, count(c) AS boxes, sum(CASE WHEN c.loc IN ['vessel', 'qc', 'truck'] THEN 1 ELSE 0 END) AS aboard
+RETURN w.id AS id, w.vessel AS vessel, w.state AS state, w.plannedArrival AS planned, w.cutoff AS cutoff, boxes, aboard
+ORDER BY aboard DESC, boxes DESC LIMIT ${MAX_CONNECT}`;
+
+// When a vessel will have discharged everything, at the rate of its last hour (or its planned rate if it
+// has not started), and the trucks of other vessels that waited for its boxes.
+const Q_DISCHARGE_FORECAST = `MATCH (v:VesselVisit {id: $id})
+OPTIONAL MATCH (v)<-[:FOR_VISIT]-(:WorkOrder)-[l:LEG {step: 'qc_discharge'}]->() WHERE l.end > $now - 3600
+RETURN v.state AS state, v.plannedArrival AS planned, v.plannedDischarge - v.dischargeDone AS left, count(l) AS lastHour`;
+
+const Q_CARGO_WAITS = `MATCH (t:Truck)-[x:WAITED_FOR|WAITING_FOR]->(v:VesselVisit {id: $id})
+WHERE coalesce(x.end, $now) > $from
+MATCH (t)-[:WORKS_FOR]->(q:QC)
+WITH q, x, coalesce(x.start, x.since) AS a, coalesce(x.end, $now) AS b
+RETURN q.id AS qc, count(x) AS waits, sum((CASE WHEN b < $now THEN b ELSE $now END) - (CASE WHEN a > $from THEN a ELSE $from END)) / 60.0 AS minutes`;
+
+const Q_QC_BERTHED = `MATCH (q:QC {id: $id})-[:AT_BERTH]->(:Berth)<-[:AT_BERTH]-(v:VesselVisit)
+WHERE v.state IN ['berthed', 'departing'] RETURN v.id AS id`;
+
 const fmtMin = (m: number) => (m >= 90 ? `${(m / 60).toFixed(1)} h` : `${Math.max(1, Math.round(m))} min`);
 const subOf = (labels: string[]) => labels.find((l) => l !== 'Equipment') ?? 'Equipment';
 
@@ -61,6 +93,8 @@ export interface ImpactTotals {
   waitingNow: string[];
   expectedBack: number | null;
   ongoing: boolean;
+  /** Connecting vessels reached through transshipment boxes, hop 1 from the vessels slowed, hop 2 onward. */
+  knockOn: { from: string; visit: string; vessel: string; hop: number; boxes: number; aboard: number; dischargeDone: number | null; cutoff: number; risk: boolean; truckMin: number }[];
 }
 
 export async function buildImpact(relate: RelateClient, target: ImpactTarget, now: number): Promise<Trace & { totals: ImpactTotals }> {
@@ -121,10 +155,13 @@ export async function buildImpact(relate: RelateClient, target: ImpactTarget, no
   addNode({ id: eq, kind: 'equipment', sub, title: eq, detail: `${ongoing ? 'stopped' : 'was stopped'} ${fmtMin((end - start) / 60)}`, state: ongoing ? 'broken' : undefined, depth: 1, lostMin: (end - start) / 60, from: start, to: end });
   edges.push({ from: stopId, to: eq, label: ongoing ? 'stopped now' : 'stopped', minutes: (end - start) / 60, kind: 'stopped' });
 
+  // A QC's own stoppage slows the vessel it works directly.
+  const qcs = new Set<string>();
+  if (sub === 'QC') qcs.add(eq);
+
   // Who it held up, and who they held up in turn, each over the stretch of time they were held: the
   // delay-chain path query read the other way (paths.ts).
   const waitingNow: string[] = [];
-  const qcs = new Set<string>();
   const rows = await run(`held up by ${eq} (path query)`, chainCypher('impact', MAX_DEPTH), { id: eq, from: start, to: end });
   for (const e of pruneChains(foldChains(rows), eq, MAX_FANOUT, MAX_NODES)) {
     const osub = subOf(e.labels);
@@ -161,6 +198,71 @@ export async function buildImpact(relate: RelateClient, target: ImpactTarget, no
       addNode({ id: vid, kind: 'visit', sub: 'VesselVisit', title: vid, detail: `${v.vessel} · ${v.state} · cut-off ${simClock(Number(v.cutoff)).slice(7)}`, depth: q.depth + 1, lostMin: q.lostMin, future: q.future, from: q.from, to: q.to });
       edges.push({ from: qid, to: vid, label: q.future ? 'at risk' : `slowed ${fmtMin(q.lostMin)}`, minutes: q.lostMin, kind: q.future ? 'future' : 'waited' });
     }
+  }
+
+  // Knock-on across vessels: the boxes the slowed vessels bring for connecting vessels. A connecting vessel
+  // is at risk when the boxes it needs are still aboard and the slowed vessel's discharge, at its current
+  // rate, ends too close to its cut-off; trucks already waiting for those boxes are the observed part.
+  // An at-risk vessel's own connections are followed one hop further.
+  const knockOn: ImpactTotals['knockOn'] = [];
+  const forecastDone = async (vid: string) => {
+    const [f] = await run(`${vid}: discharge forecast`, Q_DISCHARGE_FORECAST, { id: vid });
+    if (!f) return null;
+    const left = Math.max(0, Number(f.left ?? 0));
+    if (!left) return now;
+    const rate = Number(f.lastHour) > 0 ? Number(f.lastHour) : PLANNED_DISCHARGE_PER_H;
+    const startAt = f.state === 'planned' || f.state === 'anchorage' || f.state === 'approaching' ? Math.max(now, Number(f.planned ?? now)) : now;
+    // A vessel still held up by the stoppage starts again once it is back.
+    const resume = ongoing && expectedBack != null && f.state === 'berthed' && slowedNow.has(vid) ? Math.max(startAt, expectedBack) : startAt;
+    return resume + (left / rate) * 3600;
+  };
+  const slowedNow = new Set([...visits].filter((v) => !nodes.get(v)?.future));
+  let frontier = [...visits].filter((v) => nodes.has(v));
+  const seenVisits = new Set(frontier);
+  for (let hop = 1; hop <= MAX_HOPS && frontier.length; hop++) {
+    const next: string[] = [];
+    for (const vid of frontier) {
+      const src = nodes.get(vid)!;
+      const conns = await run(`${vid}: connecting vessels (transshipment)`, Q_CONNECTIONS, { id: vid });
+      if (!conns.length) continue;
+      const done = await forecastDone(vid);
+      const waits = await run(`${vid}: trucks waiting for its boxes`, Q_CARGO_WAITS, { id: vid, from: start });
+      for (const c of conns) {
+        const wid = String(c.id);
+        const aboard = Number(c.aboard);
+        // Further out, only vessels not reached yet; a connection whose boxes are all ashore cannot be held up.
+        if (hop > 1 && seenVisits.has(wid)) continue;
+        // Trucks of the connecting vessel's QCs that waited for this vessel's boxes.
+        let truckMin = 0;
+        for (const w of waits) {
+          const [b] = await run(`${w.qc}: vessel alongside`, Q_QC_BERTHED, { id: String(w.qc) });
+          if (b && String(b.id) === wid) truckMin += Number(w.minutes);
+        }
+        if (!aboard && !truckMin) continue;
+        const risk = (aboard > 0 && done != null && done + TRANSFER_S > Number(c.cutoff)) || truckMin >= 5;
+        const nid = seenVisits.has(wid) ? `${wid}:via:${vid}` : wid;
+        knockOn.push({ from: vid, visit: wid, vessel: String(c.vessel), hop, boxes: Number(c.boxes), aboard, dischargeDone: done, cutoff: Number(c.cutoff), risk, truckMin });
+        const when = c.state === 'planned' ? `due ${simClock(Number(c.planned)).slice(7)}` : String(c.state);
+        addNode({
+          id: nid,
+          kind: 'visit',
+          sub: 'VesselVisit',
+          title: `${wid} · ${c.boxes} boxes from ${vid}`,
+          detail: `${c.vessel} ${when} · ${aboard} still aboard ${vid}${done != null && aboard ? `, discharged by ~${simClock(done).slice(7)}` : ''} · cut-off ${simClock(Number(c.cutoff)).slice(7)}${truckMin ? ` · its trucks waited ${fmtMin(truckMin)} for them since ${simClock(start).slice(7)}` : ''}`,
+          depth: src.depth + 1,
+          lostMin: truckMin,
+          future: !truckMin,
+          risk,
+          from: start,
+          to: Math.max(now, done ?? now),
+        });
+        edges.push({ from: vid, to: nid, label: truckMin ? `trucks waited ${fmtMin(truckMin)}` : `${aboard} of ${c.boxes} boxes aboard`, minutes: truckMin, kind: truckMin ? 'waited' : 'future' });
+        visits.add(wid);
+        if (risk && !seenVisits.has(wid)) next.push(wid);
+        seenVisits.add(wid);
+      }
+    }
+    frontier = next;
   }
 
   // Looking ahead while it is still stopped: what it was due to serve.
@@ -218,6 +320,7 @@ export async function buildImpact(relate: RelateClient, target: ImpactTarget, no
     waitingNow,
     expectedBack,
     ongoing,
+    knockOn,
   };
   const back = ongoing ? (expectedBack != null ? `typically back about ${simClock(expectedBack).slice(7)} (avg ${fmtMin((avgS ?? 0) / 60)} over ${typ?.n} ${kind}s)` : 'no past repairs to estimate from') : `back at ${simClock(end).slice(7)}`;
   return {
@@ -248,7 +351,17 @@ export function impactSummary(tr: Trace & { totals: ImpactTotals }): string {
   const ahead = tr.nodes.filter((n) => n.future && n.kind === 'visit');
   const slowed = tr.nodes.filter((n) => !n.future && n.kind === 'visit');
   if (slowed.length) items.push(`<b>Vessel visits slowed:</b> ${esc(slowed.map((n) => n.id).join(', '))}`);
+  const conn = new Set(t.knockOn.map((k) => k.visit));
+  for (const k of t.knockOn) {
+    const tail = k.truckMin
+      ? `${k.aboard} still aboard; its trucks have spent ${fmtMin(k.truckMin)} in all waiting for ${esc(k.from)}'s boxes since the stoppage began`
+      : k.aboard
+        ? `${k.aboard} still aboard${k.dischargeDone != null ? `, ${esc(k.from)} done discharging ~${esc(simClock(k.dischargeDone).slice(7))}` : ''}, cut-off ${esc(simClock(k.cutoff).slice(7))}`
+        : '';
+    items.push(`<b>Knock-on${k.hop > 1 ? ' (next hop)' : ''}:</b> ${esc(k.visit)} (${esc(k.vessel)}) needs ${k.boxes} boxes from ${esc(k.from)}; ${tail}${k.risk ? ' · <b class="risk">at risk</b>' : ''}`);
+  }
   for (const n of ahead) {
+    if (conn.has(n.id.split(':')[0]) && n.title.includes(' from ')) continue;
     const [vid, boxes] = n.title.split(' · ');
     const d = n.detail.split(' · ');
     items.push(
