@@ -1,6 +1,17 @@
 # Container terminal delay graph
 
-A transshipment hub simulator with a live terminal map, built for the [Relate by Neo4j hackathon](https://relate.devpost.com/). Vessels arrive and leave, quay cranes (QCs), terminal trucks and RTGs move boxes between ships and the yard, and every piece of equipment can break down, run out of fuel or stop for a shift handover. Delays spread from machine to machine. The goal is to trace an alarm back to the disruption that started the chain, the way contact tracing finds patient zero.
+A transshipment hub simulator with a live terminal map, built for the [Relate by Neo4j hackathon](https://relate.devpost.com/). Vessels arrive and leave, quay cranes (QCs), terminal trucks and RTGs move boxes between ships and the yard, and every piece of equipment can break down, run out of fuel or stop for a shift handover. Delays spread from machine to machine. The goal is to trace an alarm back to the disruption that started the chain, and forward to what it will hold up next.
+
+### Who it is for and what it changes
+
+| | |
+|---|---|
+| **User** | The terminal duty manager (shift manager) in the control room, and the operations analyst who reviews a shift afterwards. |
+| **Moment** | An alarm fires: a vessel is forecast to finish late, a quay crane is starved of trucks, or trucks pile up at a yard block. |
+| **Question** | *Why is this happening, which machine started it, and what will it hit next?* The cause is usually two or three machines away from the alarm. |
+| **Today** | Equipment dashboards show states (working, idle, fault) per machine. Finding the cause means radioing drivers and scrolling event logs, and by the time it is found the delay has usually spread further. |
+| **With this** | One click on the alarm traces the chain of waits back to its root (a broken RTG, a refuel at the wrong moment, a late feeder) in under a second, shows which vessels and boxes are at risk downstream, recalls similar past incidents and what was done about them, and an agent proposes the next action. |
+| **Value** | Minutes saved per alarm are crane minutes on the quay: the decision to send a spare RTG or resequence a load happens while it still protects the vessel's departure. After the shift, the same graph answers "which incidents cost us the most" and settles delay disputes with a shipping line. |
 
 As the simulation runs, everything it does is written into **relate**, an embedded graph database running in the browser (WebAssembly). The app uses relate's graph, retrieval and agent sides together:
 
@@ -128,7 +139,7 @@ A Claude agent (Claude Agent SDK) that reads the graph with read-only Cypher (`g
 - `(:VesselVisit)-[:OF_SERVICE]->(:Service)-[:TRANSSHIPS_TO {boxesPerCall}]->(:Service)`, `(:VesselVisit)-[:AT_BERTH]->(:Berth)`
 - `(:Equipment:QC|Truck|RTG)` with its state now; `(:Truck)-[:WORKS_FOR]->(:QC)`, `(:RTG)-[:ASSIGNED_TO]->(:YardBlock)`
 - `(:Container)-[:ARRIVED_ON|DEPARTS_ON|ROLLED_FROM]->(:VesselVisit)`, `-[:IN_BLOCK]->(:YardBlock)`
-- `(:WorkOrder)-[:MOVES]->(:Container)`, `-[:FOR_VISIT]->(:VesselVisit)`, and one `-[:LEG {seq, step, start, end}]->(:Equipment)` per finished step: QC → truck → RTG for discharge, RTG → truck → QC for load
+- `(:WorkOrder)-[:MOVES]->(:Container)`, `-[:FOR_VISIT]->(:VesselVisit)`, and one `-[:LEG {seq, step, start, end}]->(:Equipment)` per finished step: QC → truck → RTG for discharge, truck → RTG → QC for load (the truck's leg starts first, when it is sent to the box's block)
 - `(:Equipment)-[:WAITED_FOR {start, end, durationS, reason}]->(:Equipment|:VesselVisit|:Cause)` for every wait of 30 s or more, plus `WAITING_FOR` and `WORKING_ON` for right now
 - `(:Equipment)-[:HAD]->(:Stoppage:Breakdown|Refuel|Handover)`
 - `(:Alarm {kind: vessel_at_risk|qc_starved|equipment_idle|yard_hotspot|order_overdue})-[:RAISED_ON]->(...)`, `-[:CHAIN {pos}]->(...)` and `-[:ROOT]->(...)`: the chain found when the alarm fired

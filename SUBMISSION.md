@@ -16,9 +16,13 @@ First draft of the Devpost entry, kept in the repository so it can be reviewed l
 
 ## Title
 
-**Terminal Delay Graph: patient zero for container terminal delays**
+**Terminal Delay Graph: why is my vessel late?**
 
 Tagline (Devpost "elevator pitch", 200 characters): *A live transshipment terminal simulator that writes every wait into an in-browser relate graph, so any alarm can be traced back to the breakdown, refuel or late vessel that started it.*
+
+## Who it is for
+
+**The terminal duty manager**, in the control room, when an alarm fires: a vessel is forecast to finish late, a quay crane is starved of trucks, or trucks pile up at a yard block. Their question is *why is this happening, which machine started it, and what will it hit next?* The cause is usually two or three machines away from the alarm, and equipment dashboards only show each machine's state. This app answers it in one click: the chain of waits back to its root, the vessels and boxes at risk downstream, similar past incidents and what was done about them, and a recommended next action. The value is time: the decision to send a spare RTG or resequence a load is made while it can still protect the vessel's departure. Afterwards, **the operations analyst** uses the same graph to rank which incidents cost the most and to back up a delay claim with a shipping line.
 
 ## What it does
 
@@ -109,7 +113,7 @@ Record at 1920×1080, browser full screen, Seed 7, 2 blocks per RTG. Pre-run to 
 | 0:50–1:05 | Scroll to **Like this before**; then click the breakdown to open **Impact** | "Vector search over past incidents finds the same kind of breakdown last week, and what we advised then. Turn it around, and the impact view shows everyone this breakdown is holding up right now." |
 | 1:05–1:15 | Open *Cypher run on relate*, open the path query in **Graph query** and run it | "Every step is plain Cypher on relate, and you can open and rerun it." |
 | 1:15–1:45 | **Agent** tab: ask a suggested question about the vessel. Show queries streaming, the recommendations, and "Saved to the graph as EX…" | "For the shift manager, an agent reads the same graph, checks whether this happened before, explains the delay with numbers, and recommends what to do now: cover the broken RTG, load from other blocks. Its answer is saved back into the graph, so the next trace can find it." |
-| 1:45–1:55 | Back to the map, wide shot, title card with repo URL | "Terminal Delay Graph. Patient zero for container terminal delays, built on relate." |
+| 1:45–1:55 | Back to the map, wide shot, title card with repo URL | "Terminal Delay Graph. Why is my vessel late, answered by a graph, built on relate." |
 
 ## Screenshots to upload
 
