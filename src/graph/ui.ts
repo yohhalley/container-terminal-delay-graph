@@ -7,6 +7,8 @@ import { EXAMPLES } from './queries.ts';
 import { GRAPH_MODEL } from './model-doc.ts';
 import { buildTrace, traceSummary, traceSvg, type TraceTarget } from './trace.ts';
 import { buildImpact, impactSummary, type ImpactTarget } from './impact.ts';
+import { Q_SIMILAR, explanationStatements, type ExplanationRecord } from './memory.ts';
+import type { TraceQuery } from './trace.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -19,6 +21,25 @@ export interface GraphUiContext {
   select: (id: string) => void;
   pause: () => void;
   showPane: (p: string) => void;
+}
+
+// ------------------------------------------------------------ the agent's memory
+
+/** Write explanations the agent saved into the browser's graph (MERGE, so replaying is harmless). */
+async function writeExplanations(ctx: GraphUiContext, recs: ExplanationRecord[]) {
+  for (const st of explanationStatements(recs, simClock)) await ctx.graph.relate.exec(st.cypher, st.params);
+}
+
+/** Fetch what the agent saved for this run up to now and write it into the graph. No sidecar: nothing to do. */
+export async function replayMemory(ctx: GraphUiContext) {
+  const sim = ctx.sim();
+  try {
+    const r = await fetch(`/api/agent/memory?seed=${sim.cfg.seed}&bpr=${sim.cfg.blocksPerRtg}&t=${sim.now}`);
+    if (!r.ok) return;
+    await writeExplanations(ctx, (await r.json()) as ExplanationRecord[]);
+  } catch {
+    /* static demo: no sidecar */
+  }
 }
 
 // ------------------------------------------------------------ result tables
@@ -141,6 +162,30 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
   fillEq();
   let lastQueries: { cypher: string; params: Record<string, unknown> }[] = [];
 
+  // "Like this before": the incidents most similar to a stoppage, by vector search over their signatures,
+  // with what the agent concluded about them. Appended to the trace's queries.
+  const similar = async (stopId: string | undefined, queries: TraceQuery[]) => {
+    const box = $('tr-similar');
+    box.hidden = true;
+    if (!stopId || stopId.startsWith('HO')) return;
+    await replayMemory(ctx);
+    const now = ctx.sim().now;
+    const t = performance.now();
+    const env = await ctx.graph.relate.exec(Q_SIMILAR, { id: stopId, now });
+    const rows = env.rows ?? [];
+    queries.push({ label: `like ${stopId} before (vector search + graph)`, cypher: Q_SIMILAR, params: { id: stopId, now }, rows: rows.length, ms: performance.now() - t, error: errorText(env.error) });
+    if (env.error || !rows.length) return;
+    box.innerHTML = `<b>Like this before</b> <span class="muted">most similar past incidents on the same kind of machine (vector search on relate)</span><ol>${rows
+      .map(
+        (r) =>
+          `<li>${esc(r.summary)} <span class="sim">· ${esc(simClock(Number(r.start)).slice(7))} · similarity ${Number(r.similarity).toFixed(2)}</span>${
+            r.advice ? `<span class="advice">Agent advised then: ${esc((r.advice as string[]).join(' · '))}</span>` : ''
+          }</li>`,
+      )
+      .join('')}</ol>`;
+    box.hidden = false;
+  };
+
   const show = async (target: TraceTarget | { kind: 'impact'; of: ImpactTarget }) => {
     ctx.showPane('trace');
     $('tr-graph').innerHTML = '<p class="muted">Tracing in relate…</p>';
@@ -151,6 +196,7 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         $('tr-title').innerHTML = `<b>${esc(tr.title)}</b><span class="muted">${esc(tr.subtitle)}</span><p class="muted" style="margin:8px 0 0">Who it holds up, and what comes next while it is down:</p>`;
         $('tr-summary').innerHTML = impactSummary(tr);
         $('tr-summary').classList.add('impact');
+        await similar(tr.roots[0]?.id, tr.queries);
         lastQueries = tr.queries;
         $('tr-qlist').innerHTML = tr.queries
           .map((q, i) => `<div><b>${esc(q.label)}</b> <span class="muted">${q.rows} rows · ${q.ms.toFixed(0)} ms</span> <a href="#" data-q="${i}">open</a><pre>${esc(q.cypher)}</pre></div>`)
@@ -162,6 +208,7 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
       const tr = await buildTrace(ctx.graph.relate, target, ctx.sim().now);
       $('tr-title').innerHTML = `<b>${esc(tr.title)}</b><span class="muted">${esc(tr.subtitle)}</span><p class="muted" style="margin:8px 0 0">Root causes, by the minutes of delay each explains:</p>`;
       $('tr-summary').innerHTML = traceSummary(tr);
+      await similar(tr.roots.find((r) => r.kind === 'stoppage')?.id, tr.queries);
       lastQueries = tr.queries;
       $('tr-qlist').innerHTML = tr.queries
         .map((q, i) => `<div><b>${esc(q.label)}</b> <span class="muted">${q.rows} rows · ${q.ms.toFixed(0)} ms</span> <a href="#" data-q="${i}">open</a><pre>${esc(q.cypher)}</pre></div>`)
@@ -298,7 +345,8 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
     .then((s) => {
       available = true;
-      $('agent-status').textContent = `Claude Agent SDK · reads its own relate copy of the graph with read-only Cypher · model: ${s.model}${s.hasKey ? '' : ' · no ANTHROPIC_API_KEY in .env (a Claude Code login also works)'}`;
+      replayMemory(ctx);
+      $('agent-status').textContent = `Claude Agent SDK · reads its own relate copy of the graph through ${s.tools ?? 'read-only Cypher'}, saves its conclusions as Explanation nodes · model: ${s.model}${s.hasKey ? '' : ' · no ANTHROPIC_API_KEY in .env (a Claude Code login also works)'}`;
     })
     .catch(() => {
       $('agent-status').innerHTML =
@@ -398,7 +446,7 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         textEl = null;
         status.textContent = 'Querying relate…';
       } else if (ev.type === 'tool_result') {
-        const i = tools.findIndex((x) => x.name === ev.name);
+        const i = tools.findIndex((x) => (ev.id ? x.id === ev.id : x.name === ev.name));
         const t = i >= 0 ? tools.splice(i, 1)[0].el : null;
         const env = ev.env || {};
         const meta = env.error ? 'error' : `${env.rowCount ?? env.rows?.length ?? 0} rows${env.truncated ? ' (first 200 sent)' : ''}${env.elapsed_ms != null ? ` · ${env.elapsed_ms.toFixed(1)} ms` : ''}`;
@@ -419,6 +467,9 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         sessionId = ev.sessionId || sessionId;
         status.className = 'sub';
         status.textContent = [ev.turns && `${ev.turns} turns`, ev.durationMs && `${(ev.durationMs / 1000).toFixed(1)} s`, ev.costUsd != null && `$${ev.costUsd.toFixed(3)}`].filter(Boolean).join(' · ');
+      } else if (ev.type === 'explanation') {
+        writeExplanations(ctx, [ev.record]);
+        turn.insertAdjacentHTML('beforeend', `<div class="sub">Saved to the graph as <b>${esc(ev.record.id)}</b> (Explanation), linked to ${esc(ev.record.about)}${ev.record.blames?.length ? ` and ${ev.record.blames.length} root cause${ev.record.blames.length > 1 ? 's' : ''}` : ''}. Find it again under Graph query → Retrieval and memory.</div>`);
       } else if (ev.type === 'error') {
         status.className = 'error';
         status.textContent = ev.message;

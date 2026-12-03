@@ -1,0 +1,159 @@
+// Retrieval and agent memory on relate.
+//
+// Incidents. Every breakdown and refuel gets an (:Incident) node, kept up to date while it lasts and
+// finished when it ends. It carries a one-line summary (full-text index) and a numeric signature (vector
+// index): what stopped, for how long, at what hour, and how much it held up (trucks, QCs, minutes of
+// waiting, vessels slowed). The signature is plain features, not a text embedding, so it needs no model
+// and works offline in the browser. "Has this happened before?" is then one hybrid statement: vector
+// search over the signatures, filtered through the graph (same block, same kind of machine) and joined to
+// what the agent concluded about those incidents.
+//
+// Explanations. When the agent explains a delay it records an (:Explanation) node: its text and
+// recommendations (full-text index), linked to the alarm, machine or vessel it explains (EXPLAINS) and to
+// the root causes it blames (BLAMES). The sidecar keeps them in a relate file (data/agent-memory.rl), so they
+// survive restarts, and the browser writes the same nodes into its own graph.
+
+import type { Statement } from './export.ts';
+
+export const SIG_DIMS = 12;
+
+/** Fault causes, chosen from the stoppage id so the simulation's random stream is untouched. */
+const CAUSES: Record<string, string[]> = {
+  breakdown: ['spreader fault', 'hydraulic leak', 'engine fault', 'electrical fault', 'tyre puncture', 'hoist brake fault', 'twistlock jam', 'sensor fault'],
+  refuel: ['low fuel'],
+  handover: ['shift change'],
+};
+export function stoppageCause(id: string, kind: string): string {
+  const list = CAUSES[kind] ?? ['unknown'];
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return list[h % list.length];
+}
+
+export function memoryIndexes(): Statement[] {
+  return [
+    { label: 'index Incident.id', cypher: 'CREATE INDEX incident_id IF NOT EXISTS FOR (n:Incident) ON (n.id)', params: {} },
+    { label: 'index Explanation.id', cypher: 'CREATE INDEX explanation_id IF NOT EXISTS FOR (n:Explanation) ON (n.id)', params: {} },
+    {
+      label: 'vector index on incident signatures',
+      cypher: `CREATE VECTOR INDEX incident_sig IF NOT EXISTS FOR (n:Incident) ON n.sig OPTIONS {indexConfig: {\`vector.dimensions\`: ${SIG_DIMS}, \`vector.similarity_function\`: 'cosine'}}`,
+      params: {},
+    },
+    {
+      label: 'full-text index on incidents, explanations and alarms',
+      cypher: 'CREATE FULLTEXT INDEX memory_text IF NOT EXISTS FOR (n:Incident|Explanation|Alarm) ON EACH [n.summary, n.text]',
+      params: {},
+    },
+  ];
+}
+
+const clipStart = 'CASE WHEN coalesce(w.start, w.since) > a THEN coalesce(w.start, w.since) ELSE a END';
+const clipEnd = 'CASE WHEN coalesce(w.end, $now) < b THEN coalesce(w.end, $now) ELSE b END';
+
+/**
+ * Create or refresh the Incident of each stoppage in $rows ({id}). What it held up is read from the graph
+ * itself: the direct waits on the machine (minutes), and who waited within two hops (the same path pattern
+ * as the impact view), the QCs among them and the vessels those QCs worked meanwhile.
+ */
+export function incidentStatement(ids: string[], now: number): Statement {
+  return {
+    label: 'incidents (retrieval)',
+    params: { rows: ids.map((id) => ({ id })), now },
+    cypher: `UNWIND $rows AS r
+MATCH (e:Equipment)-[:HAD]->(s:Stoppage {id: r.id})
+WITH e, s, s.start AS a, coalesce(s.end, $now) AS b
+OPTIONAL MATCH (h:Equipment)-[w:WAITED_FOR|WAITING_FOR]->(e) WHERE coalesce(w.end, $now) > a AND coalesce(w.start, w.since) < b
+WITH e, s, a, b, sum(CASE WHEN w IS NULL THEN 0 ELSE ${clipEnd} - ${clipStart} END) AS heldS
+OPTIONAL MATCH (e) (()<-[w:WAITED_FOR|WAITING_FOR]-() WHERE coalesce(w.end, $now) > a AND coalesce(w.start, w.since) < b){1,2} (x:Equipment)
+WITH e, s, a, b, heldS, collect(DISTINCT x) AS held
+WITH e, s, a, b, heldS, [x IN held WHERE x:Truck] AS trucks, [x IN held WHERE x:QC] AS qcs
+OPTIONAL MATCH (o:WorkOrder)-[l:LEG]->(q:QC) WHERE q IN qcs AND l.end > a AND l.start < b
+OPTIONAL MATCH (o)-[:FOR_VISIT]->(v:VesselVisit)
+WITH e, s, a, b, heldS, trucks, qcs, collect(DISTINCT v.id) AS vessels
+OPTIONAL MATCH (e:RTG)-[:ASSIGNED_TO]->(blk:YardBlock)
+WITH e, s, a, b, heldS, trucks, qcs, vessels, collect(DISTINCT blk) AS blocks,
+     (b - a) / 60.0 AS durMin, ((a % 86400) / 3600.0) AS hour
+MERGE (i:Incident {id: s.id})
+SET i.kind = s.kind, i.cause = s.cause, i.machine = e.id, i.machineKind = e.kind, i.start = a, i.end = b, i.ongoing = s.ongoing,
+    i.durationMin = toInteger(round(durMin)), i.trucksHeld = size(trucks), i.qcsHeld = size(qcs), i.minutesHeld = toInteger(round(heldS / 60.0)),
+    i.vessels = vessels, i.blocks = [x IN blocks | x.id],
+    i.summary = e.id + ' ' + s.kind + ' (' + s.cause + ')' +
+      CASE WHEN size(blocks) > 0 THEN ' in ' + reduce(t = '', x IN blocks | t + CASE WHEN t = '' THEN '' ELSE ', ' END + x.id) ELSE '' END +
+      ', ' + toString(toInteger(round(durMin))) + ' min' + CASE WHEN s.ongoing THEN ' so far' ELSE '' END +
+      ', held ' + toString(size(trucks)) + ' trucks and ' + toString(size(qcs)) + ' QCs, ' + toString(toInteger(round(heldS / 60.0))) + ' machine-min of waiting' +
+      CASE WHEN size(vessels) > 0 THEN ', slowing ' + reduce(t = '', x IN vessels | t + CASE WHEN t = '' THEN '' ELSE ', ' END + x) ELSE '' END,
+    i.sig = vector([
+      CASE WHEN s.kind = 'breakdown' THEN 1.0 ELSE 0.0 END,
+      CASE WHEN s.kind = 'refuel' THEN 1.0 ELSE 0.0 END,
+      CASE WHEN e:QC THEN 1.0 ELSE 0.0 END,
+      CASE WHEN e:Truck THEN 1.0 ELSE 0.0 END,
+      CASE WHEN e:RTG THEN 1.0 ELSE 0.0 END,
+      durMin / 120.0,
+      0.5 * sin(2 * pi() * hour / 24),
+      0.5 * cos(2 * pi() * hour / 24),
+      toFloat(size(trucks)) / 10.0,
+      toFloat(size(qcs)) / 3.0,
+      heldS / 60.0 / 300.0,
+      toFloat(size(vessels)) / 2.0
+    ], ${SIG_DIMS}, FLOAT32)
+MERGE (i)-[:OF]->(s)
+MERGE (i)-[:ON]->(e)
+FOREACH (x IN blocks | MERGE (i)-[:AT_BLOCK]->(x))
+WITH i, vessels
+UNWIND (CASE WHEN size(vessels) = 0 THEN [null] ELSE vessels END) AS vid
+OPTIONAL MATCH (v:VesselVisit {id: vid})
+FOREACH (x IN CASE WHEN v IS NULL THEN [] ELSE [v] END | MERGE (i)-[:DELAYED]->(x))`,
+  };
+}
+
+/** What the agent records when it explains a delay. Kept as plain data so it can be replayed into any graph. */
+export interface ExplanationRecord {
+  id: string;
+  /** Simulation time it was written at, and the run it belongs to (seed/blocksPerRtg). */
+  at: number;
+  run: string;
+  about: string;
+  text: string;
+  recommendations: string[];
+  /** Ids of what it blames: stoppages, machines, vessel visits or causes. */
+  blames: { id: string; minutes: number }[];
+  question: string;
+}
+
+/** Write (or rewrite) explanations into a terminal graph and link them to what they explain and blame. */
+export function explanationStatements(rows: ExplanationRecord[], time: (t: number) => string): Statement[] {
+  if (!rows.length) return [];
+  const data = rows.map((r) => ({ ...r, time: time(r.at), recText: r.recommendations.join(' · ') }));
+  return [
+    {
+      label: 'agent explanations (memory)',
+      params: { rows: data },
+      cypher: `UNWIND $rows AS r
+MERGE (x:Explanation {id: r.id})
+SET x.at = r.at, x.time = r.time, x.run = r.run, x.about = r.about, x.question = r.question,
+    x.text = r.text, x.recommendations = r.recommendations,
+    x.summary = r.about + ': ' + r.text + CASE WHEN r.recText = '' THEN '' ELSE ' Recommended: ' + r.recText END
+WITH x, r
+OPTIONAL MATCH (t {id: r.about}) WHERE t:Alarm OR t:Equipment OR t:VesselVisit OR t:Stoppage
+FOREACH (y IN CASE WHEN t IS NULL THEN [] ELSE [t] END | MERGE (x)-[:EXPLAINS]->(y))
+WITH x, r
+UNWIND (CASE WHEN size(r.blames) = 0 THEN [null] ELSE r.blames END) AS bl
+OPTIONAL MATCH (c {id: bl.id}) WHERE c:Stoppage OR c:Equipment OR c:VesselVisit OR c:Cause
+FOREACH (y IN CASE WHEN c IS NULL THEN [] ELSE [c] END | MERGE (x)-[k:BLAMES]->(y) SET k.minutes = bl.minutes)`,
+    },
+  ];
+}
+
+/**
+ * Hybrid retrieval: the incidents most like this one (vector search over signatures), only finished ones
+ * before it, on the same kind of machine, with what the agent concluded about each (through BLAMES).
+ */
+export const Q_SIMILAR = `MATCH (me:Incident {id: $id})
+MATCH (i:Incident)
+SEARCH i IN (VECTOR INDEX incident_sig FOR me.sig LIMIT 25) SCORE AS score
+WHERE i.id <> me.id AND i.ongoing = false AND i.end <= $now AND i.machineKind = me.machineKind
+OPTIONAL MATCH (x:Explanation)-[:BLAMES]->(:Stoppage {id: i.id})
+WITH i, score, collect(DISTINCT x.recommendations)[0] AS advice, count(DISTINCT x) AS explained
+RETURN i.id AS id, i.summary AS summary, i.start AS start, round(score * 1000) / 1000.0 AS similarity,
+       i.minutesHeld AS minutesHeld, explained, advice
+ORDER BY score DESC LIMIT 5`;

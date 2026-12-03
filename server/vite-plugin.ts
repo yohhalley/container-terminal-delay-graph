@@ -1,5 +1,6 @@
 // Vite plugin: mounts the agent sidecar on the dev and preview servers, so `npm run dev` is all you start.
 //   GET  /api/agent/status  -> {hasKey, model, syncedTo}
+//   GET  /api/agent/memory?seed=&bpr=&t=  -> the explanations the agent saved for that run, up to t
 //   POST /api/agent/ask     {prompt, t, seed, blocksPerRtg, selected, sessionId} -> text/event-stream
 import { loadEnv, type Plugin, type ViteDevServer, type PreviewServer } from 'vite';
 import { readFileSync } from 'node:fs';
@@ -34,7 +35,15 @@ export default function agentPlugin(): Plugin {
       if (!req.url?.startsWith('/api/agent/')) return next();
       const sc = get();
       if (req.url === '/api/agent/status') {
-        return json(res, 200, { model: sc.model || 'Agent SDK default', hasKey: !!(env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY), syncedTo: sc.syncedTo });
+        return json(res, 200, { model: sc.model || 'Agent SDK default', tools: sc.mcpCommand ? `relate MCP server (${sc.mcpCommand} serve --mcp stdio)` : 'built-in read tools', hasKey: !!(env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY), syncedTo: sc.syncedTo });
+      }
+      if (req.url.startsWith('/api/agent/memory')) {
+        const q = new URL(req.url, 'http://x').searchParams;
+        try {
+          return json(res, 200, sc.savedExplanations(`${Number(q.get('seed'))}/${Number(q.get('bpr'))}`, Number(q.get('t'))));
+        } catch (e) {
+          return json(res, 500, { error: (e as Error).message });
+        }
       }
       if (req.url === '/api/agent/ask' && req.method === 'POST') {
         let a: any;

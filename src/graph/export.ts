@@ -14,12 +14,15 @@
 //   (:Equipment)-[:WAITED_FOR {start, end, durationS, reason, shift, block}]->(:Equipment|:VesselVisit|:Cause)
 //   (:Equipment)-[:WAITING_FOR {since, reason}]->(...)   now, replaced at every sync
 //   (:Equipment)-[:WORKING_ON]->(:WorkOrder)             now, replaced at every sync
-//   (:Equipment)-[:HAD]->(:Stoppage:Breakdown|:Refuel|:Handover {id, start, end, durationS, ongoing})
+//   (:Equipment)-[:HAD]->(:Stoppage:Breakdown|:Refuel|:Handover {id, kind, cause, start, end, durationS, ongoing})
+//   (:Incident {summary, sig})-[:OF]->(:Stoppage), -[:ON]->(:Equipment), -[:AT_BLOCK]->(:YardBlock), -[:DELAYED]->(:VesselVisit)   see memory.ts
+//   (:Explanation {text, recommendations})-[:EXPLAINS]->(...), -[:BLAMES {minutes}]->(...)   written by the agent, see memory.ts
 //   (:Alarm)-[:RAISED_ON]->(:Equipment|:WorkOrder), (:Alarm)-[:CHAIN {pos, state, reason, since}]->(...), (:Alarm)-[:ROOT]->(...)
 //   (:Clock {id: 'sim', t, shift, day, time})
 
 import type { Terminal } from '../sim/terminal.ts';
 import type { Equipment, QC, RTG, Truck, Visit, WorkOrder } from '../sim/model.ts';
+import { incidentStatement, memoryIndexes, stoppageCause } from './memory.ts';
 
 export interface Statement {
   label: string;
@@ -74,6 +77,7 @@ export class GraphExporter {
     for (const l of ['Service', 'VesselVisit', 'Berth', 'YardBlock', 'Equipment', 'Container', 'WorkOrder', 'Alarm', 'Stoppage', 'Cause', 'Clock']) {
       out.push({ label: `index ${l}.id`, cypher: `CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`, params: {} });
     }
+    out.push(...memoryIndexes());
     out.push({
       label: 'services',
       cypher: 'UNWIND $rows AS r CREATE (:Service {id: r.id, name: r.name, windowStart: r.windowStart, windowOpens: r.opens, windowH: r.windowH})',
@@ -272,8 +276,8 @@ CREATE (e)-[:WAITED_FOR {start: r.start, end: r.end, durationS: r.dur, reason: r
     for (const k of ['breakdown', 'refuel', 'handover'] as const) {
       push(
         `${k}s started`,
-        `UNWIND $rows AS r MATCH (e:Equipment {id: r.eq}) CREATE (e)-[:HAD]->(:Stoppage:${kindLabel[k]} {id: r.id, kind: r.kind, start: r.start, shift: r.shift, ongoing: true})`,
-        evs.filter((e) => e.kind === k).map((e) => ({ id: e.id, eq: e.eq.id, kind: k, start: e.start, shift: Math.floor(e.start / shiftS) })),
+        `UNWIND $rows AS r MATCH (e:Equipment {id: r.eq}) CREATE (e)-[:HAD]->(:Stoppage:${kindLabel[k]} {id: r.id, kind: r.kind, cause: r.cause, start: r.start, shift: r.shift, ongoing: true})`,
+        evs.filter((e) => e.kind === k).map((e) => ({ id: e.id, eq: e.eq.id, kind: k, cause: stoppageCause(e.id, k), start: e.start, shift: Math.floor(e.start / shiftS) })),
       );
     }
     for (const e of evs) this.openEvents.add(e.id);
@@ -350,6 +354,9 @@ SET e.state = r.state, e.reason = r.reason, e.waitingFor = r.wf, e.since = r.sin
         return o ? [{ id: e.id, order: o.id }] : [];
       }),
     );
+    // Incidents for retrieval: every breakdown and refuel still going, and those that ended since the last sync.
+    const incidents = [...this.openEvents, ...ended.map((e) => e.id)].filter((id) => !id.startsWith('HO'));
+    if (incidents.length) out.push(incidentStatement(incidents, now));
     out.push({ label: 'clock', cypher: "MATCH (k:Clock {id: 'sim'}) SET k.t = $t, k.shift = $shift, k.time = $time", params: { t: now, shift: sim.shift, time: simClock(now) } });
     this.synced = now;
     return out;

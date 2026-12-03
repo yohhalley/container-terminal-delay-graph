@@ -1,14 +1,21 @@
 // Node sidecar for the Agent tab. It keeps its own copy of the graph in @relate/relate (the Node library):
 // the simulation is deterministic for a seed and settings, so it re-runs it headless to the app's clock and
-// writes the same Cypher the browser writes. A Claude agent (Claude Agent SDK) reads that copy through two
-// read-only tools, get_schema and read_cypher, and has no other tools (no shell, no files, no web).
+// writes the same Cypher the browser writes. A Claude agent (Claude Agent SDK) reads that copy with
+// read-only Cypher and has no other tools (no shell, no files, no web), except one that writes: it records
+// each explanation it reaches as an (:Explanation) node (memory.ts). Explanations are also kept in a relate
+// file, data/agent-memory.rl, so they survive restarts and are replayed into the graph as the clock passes
+// them. With RELATE_MCP set, the graph is written to a relate store on disk and the agent reads it through
+// relate's own MCP server (`relate serve --mcp stdio`) instead of the built-in read tools.
 
 import { createRequire } from 'node:module';
+import { mkdirSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { Terminal } from '../src/sim/terminal.ts';
 import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts';
 import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
+import { explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
 
 const require = createRequire(import.meta.url);
 const { Database } = require('@relate/relate');
@@ -27,6 +34,9 @@ export interface AskInput {
 
 export type AgentEvent = Record<string, unknown> & { type: string };
 
+/** Where the sidecar keeps what must outlive it: the agent's memory, and the graph store for relate's MCP server. */
+const DATA = resolve(process.cwd(), 'data');
+
 interface Conn {
   query(statement: string, params?: Record<string, unknown>): { rows: Record<string, unknown>[]; columns: string[]; consume(): { queryType: string } };
 }
@@ -36,7 +46,11 @@ export class AgentSidecar {
   env: Record<string, string | undefined>;
   private sim: Terminal | null = null;
   private exporter: GraphExporter | null = null;
+  private db: { connect(): Conn; checkpoint(): void; close?(): void } | null = null;
   private conn: Conn | null = null;
+  private memory: Conn | null = null;
+  private applied = new Set<string>();
+  private question = '';
   private key = '';
   private listener: ((ev: AgentEvent) => void) | null = null;
   private queue: Promise<unknown> = Promise.resolve();
@@ -44,6 +58,56 @@ export class AgentSidecar {
   constructor({ model, env }: { model?: string; env: Record<string, string | undefined> }) {
     this.model = model || undefined;
     this.env = env;
+  }
+
+  /** relate's MCP server command, when RELATE_MCP is set ('1' means `relate` on the PATH). */
+  get mcpCommand(): string | null {
+    const v = this.env.RELATE_MCP;
+    if (!v || v === '0' || v === 'false') return null;
+    return v === '1' || v === 'true' ? 'relate' : v;
+  }
+
+  private get graphDir(): string {
+    return resolve(DATA, 'terminal-graph');
+  }
+
+  // ------------------------------------------------------------ the agent's memory
+
+  /** data/agent-memory.rl: one (:SavedExplanation {id, run, at, json}) per explanation the agent recorded. */
+  private mem(): Conn {
+    if (!this.memory) {
+      mkdirSync(DATA, { recursive: true });
+      const m: Conn = Database.open(resolve(DATA, 'agent-memory.rl')).connect();
+      m.query('CREATE INDEX saved_run IF NOT EXISTS FOR (n:SavedExplanation) ON (n.run)');
+      this.memory = m;
+    }
+    return this.memory;
+  }
+
+  /** Saved explanations of the run with these settings, written up to time t. */
+  savedExplanations(run: string, t: number): ExplanationRecord[] {
+    return this.mem()
+      .query('MATCH (n:SavedExplanation {run: $run}) WHERE n.at <= $t RETURN n.json AS json ORDER BY n.at', { run, t })
+      .rows.map((r) => JSON.parse(String(r.json)) as ExplanationRecord);
+  }
+
+  private recordExplanation(input: { about: string; text: string; recommendations?: string[]; blames?: { id: string; minutes: number }[] }): ExplanationRecord {
+    const n = Number(this.mem().query('MATCH (n:SavedExplanation) RETURN count(n) AS n').rows[0].n) + 1;
+    const rec: ExplanationRecord = {
+      id: `EX${String(n).padStart(4, '0')}`,
+      at: this.sim!.now,
+      run: this.key,
+      about: input.about,
+      text: input.text,
+      recommendations: input.recommendations ?? [],
+      blames: (input.blames ?? []).map((b) => ({ id: b.id, minutes: Math.round(Number(b.minutes) || 0) })),
+      question: this.question,
+    };
+    this.mem().query('CREATE (:SavedExplanation {id: $id, run: $run, at: $at, json: $json})', { id: rec.id, run: rec.run, at: rec.at, json: JSON.stringify(rec) });
+    this.run(explanationStatements([rec], simClock));
+    this.applied.add(rec.id);
+    if (this.db && this.mcpCommand) this.db.checkpoint();
+    return rec;
   }
 
   get syncedTo(): number {
@@ -64,8 +128,16 @@ export class AgentSidecar {
     if (!this.sim || key !== this.key || t < this.sim.now) {
       this.sim = new Terminal({ seed, blocksPerRtg });
       this.exporter = new GraphExporter(this.sim);
-      this.conn = Database.open(':memory:').connect();
+      this.db?.close?.();
+      if (this.mcpCommand) {
+        // On disk, so relate's MCP server can open the same store read-only.
+        rmSync(this.graphDir, { recursive: true, force: true });
+        mkdirSync(DATA, { recursive: true });
+        this.db = Database.open(this.graphDir);
+      } else this.db = Database.open(':memory:');
+      this.conn = this.db!.connect();
       this.key = key;
+      this.applied.clear();
       this.run(this.exporter.init());
       rebuilt = true;
     }
@@ -73,6 +145,13 @@ export class AgentSidecar {
       this.sim.advanceTo(t);
       this.run(this.exporter!.delta());
     }
+    // Replay what the agent concluded earlier in this run, once the clock has passed it.
+    const due = this.savedExplanations(key, this.sim.now).filter((r) => !this.applied.has(r.id));
+    if (due.length) {
+      this.run(explanationStatements(due, simClock));
+      for (const r of due) this.applied.add(r.id);
+    }
+    if (this.mcpCommand) this.db!.checkpoint();
     return { ms: Date.now() - t0, rebuilt };
   }
 
@@ -125,7 +204,37 @@ export class AgentSidecar {
     const asText = (obj: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(obj) }], isError: !!(obj as { error?: unknown }).error });
     const emit = (ev: AgentEvent) => this.listener?.(ev);
     const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
+    const memory = createSdkMcpServer({
+      name: 'memory',
+      version: '1.0.0',
+      tools: [
+        tool(
+          'record_explanation',
+          'Save your conclusion as an (:Explanation) node in the graph, linked to what it explains and to the root causes it blames, so it can be found again by full-text search and through similar incidents. Call it once per question, after you have reached the answer.',
+          {
+            about: z.string().describe('Id of what you explained: an alarm (AL…), a machine (QC05, T21, RTG01), a vessel visit (AE5-W1) or a stoppage (BD…, RF…)'),
+            text: z.string().max(800).describe('Your explanation in two or three sentences, with the chain as A → B → root cause and the minutes'),
+            recommendations: z.array(z.string().max(200)).max(5).optional().describe('What the shift manager should do, most useful first'),
+            blames: z.array(z.object({ id: z.string(), minutes: z.number() })).max(6).optional().describe('Root causes by id (stoppage BD…/RF…/HO…, machine, vessel visit or cause) with the minutes of delay each explains'),
+          },
+          async (input) => {
+            const rec = this.recordExplanation(input);
+            emit({ type: 'explanation', record: rec });
+            emit({ type: 'tool_result', name: 'record_explanation', env: { rows: [{ id: rec.id }], rowCount: 1 } });
+            return asText({ saved: rec.id });
+          },
+        ),
+      ],
+    });
+    // relate's own MCP server over the store on disk, read-only.
+    if (this.mcpCommand) {
+      return {
+        relate: { type: 'stdio' as const, command: this.mcpCommand, args: ['serve', '--mcp', 'stdio', '--database', this.graphDir, '--read-only'] },
+        memory,
+      };
+    }
     return {
+      memory,
       relate: createSdkMcpServer({
         name: 'relate',
         version: '1.2.0',
@@ -163,7 +272,7 @@ export class AgentSidecar {
     const c = sim.cfg;
     return `You are an operations analyst for a container transshipment terminal. The terminal is a simulation. You explain what is happening now, and you explain or justify the delays of vessel visits, quay cranes (QC), trucks and RTG yard cranes, tracing each delay back to its root cause the way contact tracing finds patient zero.
 
-You can only read a relate graph database (openCypher) through two tools: get_schema and read_cypher. You cannot change it.
+You can read a relate graph database (openCypher) with read-only Cypher. You cannot change it, except for one tool, record_explanation, which saves your conclusion as an Explanation node.
 
 The graph holds what the terminal knows up to now, ${simClock(sim.now)} (t = ${Math.round(sim.now)} s, shift ${sim.shift + 1}). Nothing after now exists: a vessel's final delay is only known once it has arrived.
 
@@ -185,6 +294,7 @@ How to work:
 - For a vessel visit, compare planned and actual arrival (delayH or overdueH), time at anchorage (berthedAt - arrivedAt), productivity of its QCs (LEG counts per hour), the waits of its QCs and their trucks, and boxes rolled.
 - Quantify: minutes lost per cause, number of alarms, moves per hour. Prefer aggregates and LIMIT; one statement per call; use parameters.
 - For the impact of a stoppage (forward, from the root cause): find who is WAITING_FOR the stopped machine now and who WAITED_FOR it since the stoppage started, then who waited for those, up to the QCs and the vessel visits they work. A truck held up means its QC (WORKS_FOR) is next. For an RTG, count the boxes still in its blocks (loc 'yard', IN_BLOCK) per departing vessel and compare each vessel's cut-off with when the RTG is likely back: the average durationS of finished stoppages of the same kind for that machine type is the estimate. Say which boxes are at risk of rolling.
+- Memory: when the root is a breakdown or refuel, look up similar past incidents with the incident_sig vector index (from the Incident with the stoppage's id) and any Explanation that BLAMES them, and say whether this happened before and what was advised then. Use the memory_text full-text index to find what was concluded earlier about a machine or vessel. When you have your answer, call record_explanation once: about = the id asked about, a two or three sentence explanation with the chain, your recommendations, and the root causes it blames by id (stoppage ids like BD… where there is one) with minutes.
 - After the cause, recommend what the shift manager can do now, ranked by how much waiting it saves, and back each one with numbers from the graph. Typical actions:
   - Broken or refuelling RTG: send another RTG to cover its block(s): find RTGs that are idle or have little queued work (state, WAITING_FOR and recent LEG counts, (:RTG)-[:ASSIGNED_TO]->(:YardBlock)), and say what it would leave uncovered; or bring a spare crane in if none can be spared.
   - Resequence the vessel: load first from blocks whose RTG is working, while the broken one is repaired. Find the vessel's boxes still in the yard and their blocks ((:Container {loc: 'yard'})-[:DEPARTS_ON]->(:VesselVisit), -[:IN_BLOCK]->(:YardBlock)) and count how many could be loaded meanwhile.
@@ -205,7 +315,8 @@ How to work:
   private async doAsk({ prompt, t, seed, blocksPerRtg, selected, sessionId, signal }: AskInput, onEvent: (ev: AgentEvent) => void) {
     onEvent({ type: 'syncing', t });
     const { ms, rebuilt } = this.syncTo(seed, blocksPerRtg, t);
-    onEvent({ type: 'sync', t, ms, rebuilt, time: simClock(t) });
+    onEvent({ type: 'sync', t, ms, rebuilt, time: simClock(t), via: this.mcpCommand ? 'relate MCP server' : 'built-in read tools' });
+    this.question = prompt;
     this.listener = onEvent;
     const abortController = new AbortController();
     signal?.addEventListener('abort', () => abortController.abort());
@@ -218,7 +329,7 @@ How to work:
         options: {
           mcpServers: this.mcpServers(),
           tools: [],
-          allowedTools: ['mcp__relate__get_schema', 'mcp__relate__read_cypher'],
+          allowedTools: this.mcpCommand ? ['mcp__relate', 'mcp__memory__record_explanation'] : ['mcp__relate__get_schema', 'mcp__relate__read_cypher', 'mcp__memory__record_explanation'],
           permissionMode: 'dontAsk',
           strictMcpConfig: true,
           settingSources: [],
@@ -235,8 +346,11 @@ How to work:
         if (msg.session_id) session = msg.session_id;
         if (msg.type === 'stream_event' && msg.event?.type === 'content_block_delta' && msg.event.delta?.type === 'text_delta') onEvent({ type: 'text', delta: msg.event.delta.text });
         else if (msg.type === 'assistant') {
-          for (const b of msg.message?.content || []) if (b.type === 'tool_use') onEvent({ type: 'tool', id: b.id, name: String(b.name).replace(/^mcp__relate__/, ''), input: b.input });
+          for (const b of msg.message?.content || []) if (b.type === 'tool_use') onEvent({ type: 'tool', id: b.id, name: String(b.name).replace(/^mcp__(relate|memory)__/, ''), input: b.input });
           onEvent({ type: 'turn_end' });
+        } else if (msg.type === 'user' && this.mcpCommand) {
+          // Results from relate's MCP server do not pass through our handlers: report them here.
+          for (const b of msg.message?.content || []) if (b.type === 'tool_result') onEvent({ type: 'tool_result', id: b.tool_use_id, env: b.is_error ? { error: 'error' } : {} });
         } else if (msg.type === 'result') {
           onEvent({ type: 'result', ok: msg.subtype === 'success' && !msg.is_error, subtype: msg.subtype, text: msg.result, turns: msg.num_turns, costUsd: msg.total_cost_usd, durationMs: msg.duration_ms, sessionId: msg.session_id });
         }
