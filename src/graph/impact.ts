@@ -6,6 +6,7 @@
 import { errorText, type Envelope, type RelateClient } from './client.ts';
 import { simClock } from './export.ts';
 import type { Trace, TraceEdge, TraceNode, TraceQuery } from './trace.ts';
+import { chainCypher, foldChains, pruneChains } from './paths.ts';
 
 const MAX_DEPTH = 4;
 const MAX_NODES = 45;
@@ -24,17 +25,6 @@ ORDER BY ongoing DESC, start DESC LIMIT 1`;
 const Q_TYPICAL = `MATCH (x:Equipment)-[:HAD]->(s:Stoppage {kind: $kind})
 WHERE s.end IS NOT NULL AND $sub IN labels(x)
 RETURN count(s) AS n, avg(s.durationS) AS avgS, max(s.durationS) AS maxS`;
-
-const Q_HELD = `MATCH (o:Equipment)-[w:WAITED_FOR]->(x:Equipment {id: $id})
-WHERE w.end > $from AND w.start < $to
-RETURN o.id AS id, labels(o) AS labels, w.reason AS reason, count(*) AS times,
-       sum(CASE WHEN w.end < $to THEN w.end ELSE $to END - CASE WHEN w.start > $from THEN w.start ELSE $from END) AS totalS,
-       min(w.start) AS first, max(w.end) AS last
-ORDER BY totalS DESC LIMIT ${MAX_FANOUT}`;
-
-const Q_HELD_NOW = `MATCH (o:Equipment)-[w:WAITING_FOR]->(x:Equipment {id: $id})
-WHERE w.since < $to
-RETURN o.id AS id, labels(o) AS labels, w.reason AS reason, w.since AS since`;
 
 const Q_QC_VISIT = `MATCH (o:WorkOrder)-[l:LEG]->(q:QC {id: $id})
 WHERE l.end > $from AND l.start < $to
@@ -130,43 +120,19 @@ export async function buildImpact(relate: RelateClient, target: ImpactTarget, no
   addNode({ id: eq, kind: 'equipment', sub, title: eq, detail: `${ongoing ? 'stopped' : 'was stopped'} ${fmtMin((end - start) / 60)}`, state: ongoing ? 'broken' : undefined, depth: 1, lostMin: (end - start) / 60, from: start, to: end });
   edges.push({ from: stopId, to: eq, label: ongoing ? 'stopped now' : 'stopped', minutes: (end - start) / 60, kind: 'stopped' });
 
-  // Who it held up, and who they held up in turn, each over the stretch of time they were held.
-  const seen = new Set<string>([eq]);
+  // Who it held up, and who they held up in turn, each over the stretch of time they were held: the
+  // delay-chain path query read the other way (paths.ts).
   const waitingNow: string[] = [];
   const qcs = new Set<string>();
-  const expand = async (id: string, from: number, to: number, depth: number) => {
-    const next = new Map<string, { from: number; to: number }>();
-    const reach = (o: Record<string, unknown>, min: number, a: number, b: number, kindE: TraceEdge['kind'], reason: string) => {
-      const oid = String(o.id);
-      const osub = subOf(o.labels as string[]);
-      const have = edges.find((e) => e.from === id && e.to === oid);
-      if (have) {
-        have.minutes += min;
-        have.label = `held up ${fmtMin(have.minutes)}${kindE === 'waiting' || have.kind === 'waiting' ? ', still' : ''}`;
-        if (kindE === 'waiting') have.kind = 'waiting';
-      } else edges.push({ from: id, to: oid, label: `held up ${fmtMin(min)}${kindE === 'waiting' ? ', still' : ''}`, minutes: min, kind: kindE, reason });
-      addNode({ id: oid, kind: 'equipment', sub: osub, title: oid, detail: '', depth: depth + 1, lostMin: min, from: a, to: b });
-      if (osub === 'QC') qcs.add(oid);
-      const n = next.get(oid);
-      next.set(oid, n ? { from: Math.min(n.from, a), to: Math.max(n.to, b) } : { from: a, to: b });
-    };
-    for (const o of await run(`held up by ${id}`, Q_HELD, { id, from, to })) {
-      reach(o, Number(o.totalS) / 60, Number(o.first), Number(o.last), 'waited', String(o.reason));
-    }
-    for (const o of await run(`waiting for ${id} now`, Q_HELD_NOW, { id, to })) {
-      const since = Number(o.since);
-      const min = Math.max(0, Math.min(to, now) - Math.max(from, since)) / 60;
-      if (!waitingNow.includes(String(o.id))) waitingNow.push(String(o.id));
-      reach(o, min, since, now, 'waiting', String(o.reason));
-    }
-    if (depth + 1 >= MAX_DEPTH) return;
-    for (const [nid, w] of next) {
-      if (seen.has(nid) || nodes.size >= MAX_NODES) continue;
-      seen.add(nid);
-      await expand(nid, w.from, w.to, depth + 1);
-    }
-  };
-  await expand(eq, start, end, 1);
+  const rows = await run(`held up by ${eq} (path query)`, chainCypher('impact', MAX_DEPTH), { id: eq, from: start, to: end });
+  for (const e of pruneChains(foldChains(rows), eq, MAX_FANOUT, MAX_NODES)) {
+    const osub = subOf(e.labels);
+    const kindE: TraceEdge['kind'] = e.open ? 'waiting' : 'waited';
+    edges.push({ from: e.from, to: e.to, label: `held up ${fmtMin(e.minutes)}${e.open ? ', still' : ''}`, minutes: e.minutes, kind: kindE, reason: e.reason });
+    addNode({ id: e.to, kind: 'equipment', sub: osub, title: e.to, detail: '', depth: 1 + e.depth, lostMin: e.minutes, from: e.first, to: e.last });
+    if (osub === 'QC') qcs.add(e.to);
+    if (e.open && !waitingNow.includes(e.to)) waitingNow.push(e.to);
+  }
 
   // A truck held up that works for a QC not held up yet: that QC (and its vessel) is next in line.
   for (const n of [...nodes.values()]) {
