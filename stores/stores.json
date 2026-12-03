@@ -1,0 +1,43 @@
+{
+  "days": 3,
+  "seed": 7,
+  "blocksPerRtg": 2,
+  "stores": [
+    {
+      "scenario": "grounded",
+      "name": "Grounded",
+      "file": "stores/grounded",
+      "until": "Week 1 Thu 00:00",
+      "nodes": 51308,
+      "relationships": 159462,
+      "inferredWaits": 13655,
+      "alarms": 547,
+      "breakdowns": 92,
+      "sizeMB": 5.9
+    },
+    {
+      "scenario": "overlap",
+      "name": "Stress: berth overlap",
+      "file": "stores/overlap",
+      "until": "Week 1 Thu 00:00",
+      "nodes": 85585,
+      "relationships": 262496,
+      "inferredWaits": 22327,
+      "alarms": 776,
+      "breakdowns": 111,
+      "sizeMB": 9.4
+    },
+    {
+      "scenario": "heavy",
+      "name": "Stress: heavy disruption",
+      "file": "stores/heavy",
+      "until": "Week 1 Thu 00:00",
+      "nodes": 51723,
+      "relationships": 156931,
+      "inferredWaits": 12790,
+      "alarms": 636,
+      "breakdowns": 186,
+      "sizeMB": 5.8
+    }
+  ]
+}

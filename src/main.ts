@@ -1,6 +1,7 @@
 // App shell: runs the simulation against the wall clock, draws the map and keeps the side panels current.
 
 import { Terminal } from './sim/terminal.ts';
+import { scenarioConfig } from './sim/scenarios.ts';
 import { MapRenderer, STATE_COLORS } from './render/map.ts';
 import { Timeline, type TimelineMode } from './render/timeline.ts';
 import { historyHtml } from './render/history.ts';
@@ -85,7 +86,7 @@ setInterval(() => graph.sync(), 1500);
 function makeSim(): Terminal {
   const seed = Number($<HTMLInputElement>('seed').value) || 7;
   const blocksPerRtg = Number($<HTMLSelectElement>('bpr').value) || 2;
-  return new Terminal({ seed, blocksPerRtg });
+  return new Terminal(scenarioConfig($<HTMLSelectElement>('scenario').value, seed, blocksPerRtg));
 }
 
 // ------------------------------------------------------------ time

@@ -34,7 +34,7 @@ npm install
 npm run dev        # open http://localhost:5173 (copies the relate engine to public/relate first)
 ```
 
-Optional checks: `npm test` (headless two-week run with invariant checks, then the graph export into relate on Node, the example queries and traces; about 10 s) and `npm run build` (type check and static build in `dist/`, which runs from any static file server).
+Optional checks: `npm test` (headless two-week run with invariant checks, then the graph export into relate on Node with the inferred waits checked against the simulator, the example queries and traces, and the committed stores; under a minute) and `npm run build` (type check and static build in `dist/`, which runs from any static file server).
 
 **The Agent tab** needs a Claude credential for the Node sidecar: `cp .env.example .env`, set `ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY_FILE`), and restart `npm run dev`. Being logged in to Claude Code on the same machine also works. Optionally set `AGENT_MODEL`. Without a credential the agent says so and everything else works.
 
@@ -45,7 +45,7 @@ Optional checks: `npm test` (headless two-week run with invariant checks, then t
 4. Open **Graph query**, pick an example (try *Breakdowns ranked by the waiting they caused*, or anything under *Retrieval and memory*) and press Run. Every query the trace ran is listed under *Cypher run on relate* and opens here.
 5. With a key set, open **Agent** and pick a suggested question. The answer ends with recommendations and is saved to the graph as an `Explanation`.
 
-Controls: play or pause (space), speed from 1× to 1200×, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
+Controls: play or pause (space), speed from 1× to 1200×, scenario, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
 
 Under the map, the **quay timeline** puts place across and time going down, with three quarters of the window in the past and one quarter ahead:
 - **Berth view**: berths across. Each vessel stay is a rectangle from berthing to departure, with its planned window dashed, so a late or overrunning call stands out. Each QC is a line moving across the bays of its vessel, coloured by state (red while broken, pink during a handover).
@@ -66,6 +66,27 @@ Under the map, the **quay timeline** puts place across and time going down, with
 ![Weekly schedule](docs/schedule.png)
 
 ![Transshipment matrix](docs/matrix.png)
+
+### Scenarios
+Pick one in the header, then **Restart**:
+
+| Scenario | What changes | 3 days, seed 7 |
+|---|---|---|
+| **Grounded** (default) | 12 weekly services, about half the vessels on time, breakdowns every 30 to 60 operating hours per machine | 92 breakdowns, 547 alarms |
+| **Stress: berth overlap** | all 14 services, bigger exchanges and more late arrivals, so all three berths work at once for long stretches | 111 breakdowns, 776 alarms, a graph two thirds larger |
+| **Stress: heavy disruption** | machines break down twice as often and take longer to repair, trucks and RTGs refuel more often, a third of the vessels very late | 186 breakdowns, 636 alarms |
+
+The presets are in `src/sim/scenarios.ts`.
+
+### Where the data lives
+- **Mode.** In the app, relate runs **in memory** (WebAssembly, in a worker), because the graph is rebuilt from a deterministic simulation as the clock runs and nothing has to outlive the tab. The agent sidecar does the same on Node.
+- **Committed stores.** So the graph can be inspected without running anything, `stores/` holds one relate **directory store** per scenario: `stores/grounded`, `stores/overlap` and `stores/heavy`, each the graph after three simulated days with seed 7 (51k to 86k nodes, 157k to 262k relationships, 6 to 9 MB). A directory store is a manifest plus Parquet files, ten times smaller than the single-file `.rl` format for the same graph, and it opens read-only. `stores/stores.json` lists what is in each. Rebuild them with `npm run stores`; `npm test` opens them, checks the counts and runs a trace and a similar-incident search on each.
+  ```bash
+  relate serve --mcp stdio --database stores/grounded --read-only     # any MCP client, e.g. Claude Desktop
+  node -e "const {Database}=require('@relate/relate'); const c=Database.open('stores/grounded', true).connect(); console.log(c.query('MATCH ()-[w:WAITED_FOR]->() RETURN w.rule AS rule, count(*) AS n').rows)"
+  ```
+- **Agent memory.** The agent's explanations are kept in a **single-file** store, `data/agent-memory.rl`, written by the sidecar so they survive restarts (not committed: it is per machine).
+- **MCP mode.** With `RELATE_MCP=1`, the sidecar also writes its graph to a directory store at `data/terminal-graph/` for relate's MCP server.
 
 ## What is simulated
 
@@ -176,6 +197,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/sim/engine.ts` | discrete-event clock and queue |
 | `src/sim/model.ts` | types: equipment, blocks, containers, visits, work orders, tasks, waits, alarms (TIC 4.0 names where they exist) |
 | `src/sim/terminal.ts` | the simulation |
+| `src/sim/scenarios.ts` | the three scenarios |
 | `src/render/map.ts` | canvas map |
 | `src/main.ts` | app shell, panels and controls |
 | `src/render/timeline.ts` | quay timeline, berth and yard views |
@@ -189,7 +211,8 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/graph/queries.ts`, `ui.ts` | example queries; the trace, console and agent tabs |
 | `server/agent.ts`, `vite-plugin.ts` | agent sidecar (Claude Agent SDK, read-only relate tools) mounted on the Vite dev and preview servers |
 | `test/sim.test.ts` | headless run with checks |
-| `test/graph.test.ts` | graph export into relate (Node), example queries and traces |
+| `test/graph.test.ts` | graph export into relate (Node), inferred waits against the simulator's ground truth, example queries and traces |
+| `test/stores.test.ts`, `scripts/build-stores.ts` | the committed relate stores: built by `npm run stores`, opened and queried by the test |
 
 The simulation runs on the main thread: two simulated weeks take well under a second in Node.
 

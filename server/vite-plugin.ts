@@ -1,12 +1,13 @@
 // Vite plugin: mounts the agent sidecar on the dev and preview servers, so `npm run dev` is all you start.
 //   GET  /api/agent/status  -> {hasKey, model, syncedTo}
-//   GET  /api/agent/memory?seed=&bpr=&t=  -> the explanations the agent saved for that run, up to t
-//   POST /api/agent/ask     {prompt, t, seed, blocksPerRtg, selected, sessionId} -> text/event-stream
+//   GET  /api/agent/memory?scenario=&seed=&bpr=&t=  -> the explanations the agent saved for that run, up to t
+//   POST /api/agent/ask     {prompt, t, scenario, seed, blocksPerRtg, selected, sessionId} -> text/event-stream
 import { loadEnv, type Plugin, type ViteDevServer, type PreviewServer } from 'vite';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentSidecar } from './agent.ts';
+import { runKey } from '../src/sim/scenarios.ts';
 
 export default function agentPlugin(): Plugin {
   let sidecar: AgentSidecar | null = null;
@@ -40,7 +41,7 @@ export default function agentPlugin(): Plugin {
       if (req.url.startsWith('/api/agent/memory')) {
         const q = new URL(req.url, 'http://x').searchParams;
         try {
-          return json(res, 200, sc.savedExplanations(`${Number(q.get('seed'))}/${Number(q.get('bpr'))}`, Number(q.get('t'))));
+          return json(res, 200, sc.savedExplanations(runKey(q.get('scenario') ?? 'grounded', Number(q.get('seed')), Number(q.get('bpr'))), Number(q.get('t'))));
         } catch (e) {
           return json(res, 500, { error: (e as Error).message });
         }

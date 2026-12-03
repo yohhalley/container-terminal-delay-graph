@@ -1,0 +1,363 @@
+{
+  "format_version": 5,
+  "next_node_id": 51308,
+  "next_rel_id": 170259,
+  "checkpoint_lsn": 2951,
+  "commit_ts": 3491,
+  "node_parts": [
+    {
+      "path": "nodes/0-262144-201c3deb155be97f3f6ced15ac9fa723.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 51308,
+      "bytes": 1256291
+    }
+  ],
+  "rel_parts": [
+    {
+      "path": "relationships/0-262144-d1fe7208df107c1adcdd47d3286cfddb.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 159462,
+      "bytes": 4682338
+    }
+  ],
+  "bytes_per_node": 24.485284945817416,
+  "bytes_per_rel": 29.363346753458504,
+  "codec": "parquet",
+  "indexes": [
+    {
+      "name": "alarm_id",
+      "label": "Alarm",
+      "property": "id"
+    },
+    {
+      "name": "berth_id",
+      "label": "Berth",
+      "property": "id"
+    },
+    {
+      "name": "cause_id",
+      "label": "Cause",
+      "property": "id"
+    },
+    {
+      "name": "clock_id",
+      "label": "Clock",
+      "property": "id"
+    },
+    {
+      "name": "container_id",
+      "label": "Container",
+      "property": "id"
+    },
+    {
+      "name": "equipment_id",
+      "label": "Equipment",
+      "property": "id"
+    },
+    {
+      "name": "explanation_id",
+      "label": "Explanation",
+      "property": "id"
+    },
+    {
+      "name": "incident_id",
+      "label": "Incident",
+      "property": "id"
+    },
+    {
+      "name": "incident_sig",
+      "label": "Incident",
+      "property": "sig#VECTOR#incident_sig"
+    },
+    {
+      "name": "memory_text",
+      "label": "Incident",
+      "property": "summary,text#FULLTEXT#memory_text"
+    },
+    {
+      "name": "service_id",
+      "label": "Service",
+      "property": "id"
+    },
+    {
+      "name": "stoppage_id",
+      "label": "Stoppage",
+      "property": "id"
+    },
+    {
+      "name": "vesselvisit_id",
+      "label": "VesselVisit",
+      "property": "id"
+    },
+    {
+      "name": "workorder_id",
+      "label": "WorkOrder",
+      "property": "id"
+    },
+    {
+      "name": "yardblock_id",
+      "label": "YardBlock",
+      "property": "id"
+    }
+  ],
+  "constraints": [],
+  "theater": {
+    "databases": {
+      "neo4j": [
+        25,
+        false
+      ],
+      "system": [
+        25,
+        false
+      ],
+      "system_ontologies": [
+        25,
+        false
+      ]
+    },
+    "index_details": {
+      "alarm_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Alarm"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "berth_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Berth"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "cause_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Cause"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "clock_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Clock"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "container_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Container"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "equipment_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Equipment"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "explanation_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Explanation"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "incident_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Incident"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "incident_sig": {
+        "kind": "Vector",
+        "relationship": false,
+        "labels": [
+          "Incident"
+        ],
+        "properties": [
+          "sig"
+        ],
+        "with_properties": []
+      },
+      "memory_text": {
+        "kind": "Fulltext",
+        "relationship": false,
+        "labels": [
+          "Incident",
+          "Explanation",
+          "Alarm"
+        ],
+        "properties": [
+          "summary",
+          "text"
+        ],
+        "with_properties": []
+      },
+      "service_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Service"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "stoppage_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Stoppage"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "vesselvisit_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "VesselVisit"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "workorder_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "WorkOrder"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "yardblock_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "YardBlock"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      }
+    },
+    "index_options": {
+      "alarm_id": {},
+      "berth_id": {},
+      "cause_id": {},
+      "clock_id": {},
+      "container_id": {},
+      "equipment_id": {},
+      "explanation_id": {},
+      "incident_id": {},
+      "incident_sig": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "vector.default_search_expansion_factor": {
+              "t": "float",
+              "v": 3.0
+            },
+            "vector.dimensions": {
+              "t": "int",
+              "v": 12
+            },
+            "vector.hnsw.ef_construction": {
+              "t": "int",
+              "v": 100
+            },
+            "vector.hnsw.m": {
+              "t": "int",
+              "v": 16
+            },
+            "vector.quantization.type": {
+              "t": "string",
+              "v": "BINARY"
+            },
+            "vector.similarity_function": {
+              "t": "string",
+              "v": "COSINE"
+            }
+          }
+        }
+      },
+      "memory_text": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "fulltext.analyzer": {
+              "t": "string",
+              "v": "standard-no-stop-words"
+            },
+            "fulltext.eventually_consistent": {
+              "t": "bool",
+              "v": false
+            }
+          }
+        }
+      },
+      "service_id": {},
+      "stoppage_id": {},
+      "vesselvisit_id": {},
+      "workorder_id": {},
+      "yardblock_id": {}
+    },
+    "graph_types": {},
+    "current_graph_type": {
+      "node_types": [],
+      "edge_types": [],
+      "constraints": [],
+      "drop_constraint_names": []
+    },
+    "derived_constraints": {}
+  },
+  "query_engine": "in-memory",
+  "write_engine": "local"
+}

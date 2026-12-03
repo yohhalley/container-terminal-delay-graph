@@ -27,6 +27,8 @@ export interface BreakdownSpec {
 
 export interface SimConfig {
   seed: number;
+  /** Scenario id (scenarios.ts), kept so a run knows which one it is. */
+  scenario: string;
 
   // Quay
   berths: number;
@@ -88,6 +90,7 @@ export interface SimConfig {
 
 export const DEFAULT_CONFIG: SimConfig = {
   seed: 7,
+  scenario: 'grounded',
 
   berths: 3,
   berthLength: 380,

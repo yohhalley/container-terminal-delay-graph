@@ -11,6 +11,7 @@ First draft of the Devpost entry, kept in the repository so it can be reviewed l
 | Setup instructions that let a judge install and run it | Done in the README (*Try it*), checked from a clean clone on Node 22: `npm install`, `npm run dev`, `npm test`, `npm run build` all pass |
 | Demo: video of up to 2 minutes or a link to a working demo, plus screenshots | Script and shot list below. **TODO (owner)**: record and upload the video (YouTube unlisted or Vimeo, viewable without login). **TODO (owner)**: enable GitHub Pages (Settings → Pages → Source: GitHub Actions) so the hosted demo link in the README works |
 | Statement of Product capabilities, third-party tools and AI tools used | Drafted below |
+| Persistent Relate store judges can inspect, and the storage mode in the README (overview page checklist, not the rules) | Done: `stores/` holds one directory store per scenario; README *Where the data lives* states the modes (in memory in the app, directory stores committed, single file for agent memory) |
 
 ---
 
@@ -62,7 +63,7 @@ The model is TIC 4.0 flavoured (equipment, carrier visits, job orders, tasks) so
 
 **relate (the Product)**
 - `@relate/relate-wasm` 1.2.0: the embedded graph engine in the browser, in a Web Worker, holding the whole terminal graph in memory and synced incrementally from the simulation.
-- `@relate/relate` 1.2.0: the same engine on Node.js for the agent sidecar and the tests, so the browser and the agent query identical graphs; also a single-file store (`data/agent-memory.rl`) for the agent's memory, and a directory store for the MCP mode.
+- `@relate/relate` 1.2.0: the same engine on Node.js for the agent sidecar and the tests, so the browser and the agent query identical graphs; also a single-file store (`data/agent-memory.rl`) for the agent's memory, a directory store for the MCP mode, and three committed directory stores (`stores/grounded`, `stores/overlap`, `stores/heavy`: the graph after three days of each scenario) that judges can open read-only.
 - **Graph**: parameterised Cypher for the sync; quantified path patterns with inline predicates and `allReduce()` for the delay trace and impact; `EXISTS` subqueries, `OPTIONAL MATCH`, aggregation, `EXPLAIN`/`PROFILE` for the 23 example queries. Observed wait facts (`WAITED_ON` / `WAITING_ON` to the work order or place) and causal `WAITED_FOR` / `WAITING_FOR` edges inferred from them by Cypher rules, including a two-hop rule through the boxes to the inbound vessel; `LEG` edges for each step of a work order.
 - **Retrieval**: `CREATE VECTOR INDEX` (cosine, 12 dimensions) over incident signatures and `CREATE FULLTEXT INDEX` over incidents, alarms and explanations, queried with the `SEARCH` clause, alone and combined with graph patterns in one statement (hybrid retrieval).
 - **Agent**: the agent reads the graph schema and runs read-only Cypher, checked by relate's plan-time query type; it writes `Explanation` nodes (`EXPLAINS`, `BLAMES`) as its memory. Optionally it connects to relate's own MCP server (`relate serve --mcp stdio --read-only`) on the sidecar's store.
