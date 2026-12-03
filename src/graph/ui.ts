@@ -6,6 +6,7 @@ import { simClock } from './export.ts';
 import { EXAMPLES } from './queries.ts';
 import { GRAPH_MODEL } from './model-doc.ts';
 import { buildTrace, traceSummary, traceSvg, type TraceTarget } from './trace.ts';
+import { buildImpact, impactSummary, type ImpactTarget } from './impact.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -140,11 +141,24 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
   fillEq();
   let lastQueries: { cypher: string; params: Record<string, unknown> }[] = [];
 
-  const show = async (target: TraceTarget) => {
+  const show = async (target: TraceTarget | { kind: 'impact'; of: ImpactTarget }) => {
     ctx.showPane('trace');
     $('tr-graph').innerHTML = '<p class="muted">Tracing in relate…</p>';
     await ctx.graph.sync();
     try {
+      if (target.kind === 'impact') {
+        const tr = await buildImpact(ctx.graph.relate, target.of, ctx.sim().now);
+        $('tr-title').innerHTML = `<b>${esc(tr.title)}</b><span class="muted">${esc(tr.subtitle)}</span><p class="muted" style="margin:8px 0 0">Who it holds up, and what comes next while it is down:</p>`;
+        $('tr-summary').innerHTML = impactSummary(tr);
+        $('tr-summary').classList.add('impact');
+        lastQueries = tr.queries;
+        $('tr-qlist').innerHTML = tr.queries
+          .map((q, i) => `<div><b>${esc(q.label)}</b> <span class="muted">${q.rows} rows · ${q.ms.toFixed(0)} ms</span> <a href="#" data-q="${i}">open</a><pre>${esc(q.cypher)}</pre></div>`)
+          .join('');
+        $('tr-graph').innerHTML = traceSvg(tr, $('tr-graph').clientWidth - 4);
+        return;
+      }
+      $('tr-summary').classList.remove('impact');
       const tr = await buildTrace(ctx.graph.relate, target, ctx.sim().now);
       $('tr-title').innerHTML = `<b>${esc(tr.title)}</b><span class="muted">${esc(tr.subtitle)}</span><p class="muted" style="margin:8px 0 0">Root causes, by the minutes of delay each explains:</p>`;
       $('tr-summary').innerHTML = traceSummary(tr);
@@ -169,7 +183,17 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
     return show({ kind: 'equipment', id, ...windowFor() });
   };
   $('tr-run').addEventListener('click', () => traceEq(eqSel.value));
+  const impactEq = (id: string) => {
+    if ([...eqSel.options].some((o) => o.value === id)) eqSel.value = id;
+    return show({ kind: 'impact', of: { kind: 'equipment', id } });
+  };
+  $('tr-impact').addEventListener('click', () => impactEq(eqSel.value));
   $('tr-graph').addEventListener('click', (e) => {
+    const st = (e.target as Element).closest('[data-stop]') as SVGGElement | null;
+    if (st) {
+      show({ kind: 'impact', of: { kind: 'stoppage', id: st.dataset.stop! } });
+      return;
+    }
     const g = (e.target as Element).closest('[data-eq]') as SVGGElement | null;
     if (g) {
       const id = g.dataset.eq!;
@@ -191,6 +215,8 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
   return {
     traceEquipment: traceEq,
     traceAlarm: (id: string) => show({ kind: 'alarm', id }),
+    impactEquipment: impactEq,
+    impactStoppage: (id: string) => show({ kind: 'impact', of: { kind: 'stoppage', id } }),
     reset: fillEq,
   };
 }

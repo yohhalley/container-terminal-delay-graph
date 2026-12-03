@@ -251,8 +251,11 @@ function renderSelected(): void {
   const chain = sim.explain(eq);
   if (chain.length > 1) rows.push(['Delay chain', chain.map((c) => `${c.id} (${c.reason})`).join(' → ')]);
   rows.push(['Moves/h', `${Math.round(sim.movesPerHour(eq))}`]);
+  const stopped = eq.state === 'broken' || eq.state === 'refuel' || eq.state === 'handover';
   $('selected').innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-    <div class="sel-actions"><button data-act="trace">Trace its delays</button><button data-act="ask">Ask the agent why</button><button data-act="query">Query it</button></div>`;
+    <div class="sel-actions"><button data-act="trace">Trace its delays</button><button data-act="ask">Ask the agent why</button><button data-act="query">Query it</button>${
+      stopped ? `<button data-act="impact">Show its impact</button><button data-act="ask-impact">Ask the agent what it affects</button>` : ''
+    }</div>`;
   // The history list keeps its scroll position between refreshes.
   const now = performance.now();
   if (historyFor !== eq.id || now - historyAt > 1000) {
@@ -350,6 +353,11 @@ $('selected').addEventListener('click', (e) => {
   if (act && selected) {
     if (playing) togglePlay();
     if (act.dataset.act === 'trace') trace.traceEquipment(selected);
+    else if (act.dataset.act === 'impact') trace.impactEquipment(selected);
+    else if (act.dataset.act === 'ask-impact') {
+      showPane('agent');
+      agent.ask(`${selected} is stopped. Which trucks, QCs and vessel visits does this affect now and over the coming hours, and what should we do about it?`);
+    }
     else if (act.dataset.act === 'ask') {
       showPane('agent');
       agent.ask(`Why is ${selected} delayed? Trace it back to the root cause.`);

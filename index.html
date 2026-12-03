@@ -92,8 +92,9 @@
                 <option value="shift">this shift</option>
               </select>
             </label>
-            <button id="tr-run" class="primary">Trace</button>
-            <span class="tl-note">Or click an alarm on the right, or a box in the trace to follow it. Thicker lines: more minutes lost.</span>
+            <button id="tr-run" class="primary" title="Follow what held it up back to the root cause">Why delayed</button>
+            <button id="tr-impact" title="Start from its breakdown, refuel or handover and follow who it holds up, the QCs and vessels">Impact</button>
+            <span class="tl-note">Or click an alarm on the right. Click a breakdown in a trace to see its impact, or a machine to trace it.</span>
           </div>
           <div class="trace-body">
             <div class="trace-side">

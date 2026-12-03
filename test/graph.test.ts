@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { Terminal } from '../src/sim/terminal.ts';
 import { GraphExporter } from '../src/graph/export.ts';
 import { buildTrace } from '../src/graph/trace.ts';
+import { buildImpact } from '../src/graph/impact.ts';
 import { EXAMPLES } from '../src/graph/queries.ts';
 
 const require = createRequire(import.meta.url);
@@ -62,5 +63,14 @@ if (sim.now <= T_QC05) {
   assert.ok(!tq.nodes.some((n) => n.id === 'T21:busy'), 'T21 is waiting, not busy');
   assert.equal(tq.roots[0].sub, 'breakdown', 'top root cause is the RTG01 breakdown');
   console.log('trace QC05 at Day 2 15:16:', tq.roots.map((r) => r.id).join(', '));
+  // And the other way: from RTG01's breakdown forward to T21, QC05 and its vessel.
+  const im = await buildImpact(relate, { kind: 'equipment', id: 'RTG01' }, T_QC05);
+  const imHas = (a: string, b: string) => im.edges.some((e) => e.from === a && e.to === b);
+  assert.ok(im.queries.every((q) => !q.error));
+  assert.equal(im.roots[0].sub, 'breakdown');
+  assert.ok(imHas('RTG01', 'T21') && imHas('T21', 'QC05'), 'RTG01 → T21 → QC05');
+  assert.ok(im.nodes.some((n) => n.kind === 'visit' && !n.future), 'reaches the vessel QC05 works');
+  assert.ok(im.totals.waitingNow.includes('T21'));
+  console.log('impact RTG01:', im.totals.machines, 'machines held,', Math.round(im.totals.machineMin), 'min; vessels', im.totals.visits.join(', '));
 }
 console.log('graph ok');

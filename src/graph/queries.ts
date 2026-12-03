@@ -94,6 +94,29 @@ ORDER BY minutes DESC LIMIT 20`,
   },
   {
     group: 'Equipment',
+    title: 'Equipment: impact of its stoppage (who it holds up, two steps out)',
+    params: ['eq'],
+    cypher: `MATCH (e:Equipment {id: $eq})-[:HAD]->(s:Stoppage)
+WITH e, s ORDER BY s.start DESC LIMIT 1
+MATCH (a:Equipment)-[w:WAITED_FOR|WAITING_FOR]->(e)
+WHERE coalesce(w.end, $now) > s.start
+OPTIONAL MATCH (b:Equipment)-[w2:WAITED_FOR|WAITING_FOR]->(a)
+WHERE coalesce(w2.end, $now) > s.start
+RETURN s.id AS stoppage, s.kind AS kind, a.id AS heldUp, a.state AS nowState, type(w) AS how,
+       round(sum(DISTINCT coalesce(w.durationS, $now - w.since)) / 60.0) AS minutes, collect(DISTINCT b.id) AS heldUpInTurn
+ORDER BY minutes DESC`,
+  },
+  {
+    group: 'Equipment',
+    title: 'RTG: boxes still to load from its blocks, by vessel',
+    params: ['eq'],
+    cypher: `MATCH (g:RTG {id: $eq})-[:ASSIGNED_TO]->(b:YardBlock)<-[:IN_BLOCK]-(c:Container {loc: 'yard'})-[:DEPARTS_ON]->(v:VesselVisit)
+WHERE v.state <> 'gone'
+RETURN v.id AS visit, v.vessel AS vessel, v.state AS state, v.cutoff AS cutoff, count(c) AS boxes, collect(DISTINCT b.id) AS blocks
+ORDER BY cutoff`,
+  },
+  {
+    group: 'Equipment',
     title: 'Equipment: alarms on it and their root causes',
     params: ['eq'],
     cypher: `MATCH (a:Alarm)-[:RAISED_ON|CHAIN]->(:Equipment {id: $eq})
