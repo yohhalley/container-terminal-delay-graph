@@ -1,0 +1,9942 @@
+{
+ "summary": {
+  "seeds": 1,
+  "days": 2,
+  "scenarios": [
+   "grounded",
+   "overlap",
+   "heavy"
+  ],
+  "alarms": 1253,
+  "withKnownRoot": 434,
+  "contentionOnly": 819,
+  "scored": 434,
+  "traceMsMedian": 6,
+  "traceMsP95": 19,
+  "table": [
+   "| | Alarms scored | Graph, live: top root cause | Graph, live: among root causes | Graph, after the shift: among root causes | Baseline: nearest stopped machine | Baseline: most recent stoppage |",
+   "|---|---|---|---|---|---|---|",
+   "| grounded | 115 | 64% | 93% | 89% | 55% | 17% |",
+   "| overlap | 148 | 72% | 93% | 91% | 55% | 11% |",
+   "| heavy | 171 | 77% | 94% | 89% | 68% | 6% |",
+   "| **All** | 434 | 72% | 93% | 90% | 60% | 11% |",
+   "| Alarm machine itself stopped (1 hop) | 104 | 98% | 98% | 100% | 97% | 13% |",
+   "| Cause 2 hops away | 302 | 67% | 94% | 93% | 53% | 9% |",
+   "| Cause 3 or more hops away | 28 | 29% | 71% | 21% | 4% | 14% |",
+   "| Cause: breakdown | 296 | 80% | 96% | 91% | 65% | 9% |",
+   "| Cause: handover | 77 | 29% | 82% | 82% | 36% | 10% |",
+   "| Cause: nocrew | 8 | 75% | 100% | 100% | 75% | 0% |",
+   "| Cause: refuel | 43 | 93% | 98% | 95% | 63% | 16% |",
+   "| Cause: twistlock | 10 | 80% | 80% | 100% | 80% | 50% |",
+   "| Alarm: equipment_idle | 55 | 87% | 96% | 89% | 67% | 20% |",
+   "| Alarm: order_overdue | 253 | 67% | 93% | 93% | 53% | 10% |",
+   "| Alarm: qc_starved | 48 | 46% | 81% | 56% | 33% | 6% |",
+   "| Alarm: vessel_at_risk | 40 | 90% | 100% | 100% | 98% | 3% |",
+   "| Alarm: yard_hotspot | 35 | 100% | 100% | 100% | 97% | 14% |",
+   "| Alarm: yard_productivity | 3 | 100% | 100% | 100% | 100% | 0% |"
+  ]
+ },
+ "runs": [
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarms": 389,
+   "contention": 274,
+   "knownRoot": 115,
+   "scored": 115,
+   "ms": 22120.8635
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarms": 475,
+   "contention": 327,
+   "knownRoot": 148,
+   "scored": 148,
+   "ms": 29451.838802
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarms": 389,
+   "contention": 218,
+   "knownRoot": 171,
+   "scored": 171,
+   "ms": 23730.229944000006
+  }
+ ],
+ "cases": [
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1774",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO1756",
+   "truthKind": "handover",
+   "graphTop": "HO1739",
+   "graphRoots": [
+    "HO1739",
+    "HO1756"
+   ],
+   "laterTop": "HO1739",
+   "laterRoots": [
+    "HO1739",
+    "HO1756"
+   ],
+   "nearest": "BD1735",
+   "latest": "HO1775",
+   "traceMs": 8.828730000000178
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1780",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO1763",
+   "truthKind": "handover",
+   "graphTop": "HO1743",
+   "graphRoots": [
+    "HO1743",
+    "HO1763",
+    "QC03:busy"
+   ],
+   "laterTop": "HO1743",
+   "laterRoots": [
+    "HO1743",
+    "HO1763",
+    "QC03:busy"
+   ],
+   "nearest": "NC6",
+   "latest": "HO1775",
+   "traceMs": 9.08511500000077
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1782",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD1764",
+   "truthKind": "breakdown",
+   "graphTop": "HO1734",
+   "graphRoots": [
+    "HO1734",
+    "BD1764",
+    "HO1732"
+   ],
+   "laterTop": "HO1734",
+   "laterRoots": [
+    "HO1734",
+    "BD1764",
+    "HO1732"
+   ],
+   "nearest": "BD1740",
+   "latest": "HO1775",
+   "traceMs": 5.710066000000552
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1783",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO1765",
+   "truthKind": "handover",
+   "graphTop": "HO1727",
+   "graphRoots": [
+    "HO1727",
+    "HO1765",
+    "HO1726"
+   ],
+   "laterTop": "HO1727",
+   "laterRoots": [
+    "HO1727",
+    "HO1765",
+    "HO1726"
+   ],
+   "nearest": "HO1765",
+   "latest": "HO1775",
+   "traceMs": 5.4979190000003655
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1789",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD1740",
+   "truthKind": "breakdown",
+   "graphTop": "HO1738",
+   "graphRoots": [
+    "HO1738",
+    "BD1740",
+    "BD1741"
+   ],
+   "laterTop": "HO1743",
+   "laterRoots": [
+    "HO1743",
+    "HO1738",
+    "BD1740"
+   ],
+   "nearest": "BD1735",
+   "latest": "HO1775",
+   "traceMs": 7.433726000000206
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1792",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO1771",
+   "truthKind": "handover",
+   "graphTop": "HO1736",
+   "graphRoots": [
+    "HO1736",
+    "HO1771",
+    "RS1760"
+   ],
+   "laterTop": "HO1736",
+   "laterRoots": [
+    "HO1736",
+    "HO1771",
+    "RS1760"
+   ],
+   "nearest": "HO1771",
+   "latest": "HO1775",
+   "traceMs": 4.155393000000004
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1793",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO1771",
+   "truthKind": "handover",
+   "graphTop": "HO1729",
+   "graphRoots": [
+    "HO1729",
+    "HO1771"
+   ],
+   "laterTop": "HO1729",
+   "laterRoots": [
+    "HO1729",
+    "HO1771"
+   ],
+   "nearest": "HO1771",
+   "latest": "HO1775",
+   "traceMs": 3.2963760000002367
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1798",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO1775",
+   "truthKind": "handover",
+   "graphTop": "HO1731",
+   "graphRoots": [
+    "HO1731",
+    "HO1775",
+    "QC01:busy"
+   ],
+   "laterTop": "HO1731",
+   "laterRoots": [
+    "HO1731",
+    "HO1775",
+    "QC01:busy"
+   ],
+   "nearest": "HO1771",
+   "latest": "HO1771",
+   "traceMs": 5.48250999999982
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1804",
+   "kind": "vessel_at_risk",
+   "hops": 2,
+   "truth": "BD1740",
+   "truthKind": "breakdown",
+   "graphTop": "HO1726",
+   "graphRoots": [
+    "HO1726",
+    "BD1740",
+    "BD1741"
+   ],
+   "laterTop": "HO1726",
+   "laterRoots": [
+    "HO1726",
+    "BD1740",
+    "BD1741"
+   ],
+   "nearest": "BD1735",
+   "latest": "HO1771",
+   "traceMs": 22.64940099999967
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1805",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "NC4",
+   "truthKind": "nocrew",
+   "graphTop": "HO1726",
+   "graphRoots": [
+    "HO1726",
+    "NC4",
+    "BD1730"
+   ],
+   "laterTop": "HO1726",
+   "laterRoots": [
+    "HO1726",
+    "NC4",
+    "BD1730"
+   ],
+   "nearest": "NC4",
+   "latest": "HO1771",
+   "traceMs": 6.013606000000436
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1806",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD1735",
+   "truthKind": "breakdown",
+   "graphTop": "HO1732",
+   "graphRoots": [
+    "HO1732",
+    "BD1735",
+    "RS1760"
+   ],
+   "laterTop": "HO1732",
+   "laterRoots": [
+    "HO1732",
+    "BD1735",
+    "HO1756"
+   ],
+   "nearest": "BD1735",
+   "latest": "HO1771",
+   "traceMs": 6.43478899999991
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1807",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD1740",
+   "truthKind": "breakdown",
+   "graphTop": "BD1740",
+   "graphRoots": [
+    "BD1740",
+    "BD1741",
+    "BD1742"
+   ],
+   "laterTop": "BD1740",
+   "laterRoots": [
+    "BD1740",
+    "BD1741",
+    "BD1742"
+   ],
+   "nearest": "BD1735",
+   "latest": "HO1771",
+   "traceMs": 3.1666070000001127
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL1858",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO1841",
+   "truthKind": "handover",
+   "graphTop": "BD1735",
+   "graphRoots": [
+    "BD1735",
+    "HO1771",
+    "HO1841"
+   ],
+   "laterTop": "BD1735",
+   "laterRoots": [
+    "BD1735",
+    "HO1771",
+    "HO1841"
+   ],
+   "nearest": "HO1841",
+   "latest": "HO1862",
+   "traceMs": 10.787414000000354
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL2180",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2105",
+   "truthKind": "breakdown",
+   "graphTop": "BD2105",
+   "graphRoots": [
+    "BD2105",
+    "RTG01:busy",
+    "QC03:busy"
+   ],
+   "laterTop": "BD2105",
+   "laterRoots": [
+    "BD2105",
+    "RTG01:busy",
+    "QC03:busy"
+   ],
+   "nearest": "NC5",
+   "latest": "BD2160",
+   "traceMs": 5.654982999999447
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3017",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3011",
+   "truthKind": "handover",
+   "graphTop": "RTG07:busy",
+   "graphRoots": [
+    "RTG07:busy",
+    "NC4",
+    "HO3006"
+   ],
+   "laterTop": "RTG07:busy",
+   "laterRoots": [
+    "RTG07:busy",
+    "NC4",
+    "HO3006"
+   ],
+   "nearest": "HO3010",
+   "latest": "HO3016",
+   "traceMs": 11.540525999999772
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3019",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3011",
+   "truthKind": "handover",
+   "graphTop": "HO3009",
+   "graphRoots": [
+    "HO3009",
+    "HO3011",
+    "BD2837"
+   ],
+   "laterTop": "HO3009",
+   "laterRoots": [
+    "HO3009",
+    "HO3011",
+    "BD2837"
+   ],
+   "nearest": "BD2837",
+   "latest": "HO3015",
+   "traceMs": 7.431340000000091
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3020",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3011",
+   "truthKind": "handover",
+   "graphTop": "HO3011",
+   "graphRoots": [
+    "HO3011",
+    "RTG04:busy",
+    "RTG07:busy"
+   ],
+   "laterTop": "HO3011",
+   "laterRoots": [
+    "HO3011",
+    "RTG04:busy",
+    "RTG07:busy"
+   ],
+   "nearest": "BD2837",
+   "latest": "HO3015",
+   "traceMs": 5.7096980000005715
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3023",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3014",
+   "truthKind": "handover",
+   "graphTop": "HO3014",
+   "graphRoots": [
+    "HO3014"
+   ],
+   "laterTop": "HO3014",
+   "laterRoots": [
+    "HO3014"
+   ],
+   "nearest": "BD2998",
+   "latest": "HO3029",
+   "traceMs": 4.869673999999577
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3026",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3012",
+   "truthKind": "handover",
+   "graphTop": "BD2927",
+   "graphRoots": [
+    "BD2927",
+    "HO3012",
+    "RTG01:busy"
+   ],
+   "laterTop": "BD2927",
+   "laterRoots": [
+    "BD2927",
+    "HO3012",
+    "RTG01:busy"
+   ],
+   "nearest": "HO3004",
+   "latest": "HO3029",
+   "traceMs": 11.417978999999832
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3033",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3015",
+   "truthKind": "handover",
+   "graphTop": "HO3015",
+   "graphRoots": [
+    "HO3015",
+    "HO3009",
+    "BD2837"
+   ],
+   "laterTop": "HO3015",
+   "laterRoots": [
+    "HO3015",
+    "HO3009",
+    "BD2837"
+   ],
+   "nearest": "BD3036",
+   "latest": "HO3037",
+   "traceMs": 12.898188000000118
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3085",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD2927",
+   "truthKind": "breakdown",
+   "graphTop": "BD2927",
+   "graphRoots": [
+    "BD2927",
+    "HO3000",
+    "HO3047"
+   ],
+   "laterTop": "BD2927",
+   "laterRoots": [
+    "BD2927",
+    "HO3000",
+    "HO3047"
+   ],
+   "nearest": "HO3052",
+   "latest": "HO3063",
+   "traceMs": 9.86776699999973
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3086",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "NC3050",
+   "truthKind": "nocrew",
+   "graphTop": "HO3009",
+   "graphRoots": [
+    "HO3009",
+    "BD2837",
+    "NC3050"
+   ],
+   "laterTop": "HO3009",
+   "laterRoots": [
+    "HO3009",
+    "BD2837",
+    "NC3050"
+   ],
+   "nearest": "HO3047",
+   "latest": "HO3063",
+   "traceMs": 8.680989000000409
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3211",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3181",
+   "truthKind": "handover",
+   "graphTop": "HO3181",
+   "graphRoots": [
+    "HO3181",
+    "RTG04:busy",
+    "RTG07:busy"
+   ],
+   "laterTop": "HO3181",
+   "laterRoots": [
+    "HO3181",
+    "RTG04:busy",
+    "RTG07:busy"
+   ],
+   "nearest": "HO3181",
+   "latest": "HO3181",
+   "traceMs": 11.529829999999492
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3224",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3181",
+   "truthKind": "handover",
+   "graphTop": "RTG10:busy",
+   "graphRoots": [
+    "RTG10:busy",
+    "HO3181",
+    "RTG02:busy"
+   ],
+   "laterTop": "RTG10:busy",
+   "laterRoots": [
+    "RTG10:busy",
+    "HO3120",
+    "HO3181"
+   ],
+   "nearest": "BD3036",
+   "latest": "NC3050",
+   "traceMs": 6.811463000000003
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3275",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3236",
+   "truthKind": "handover",
+   "graphTop": "HO3236",
+   "graphRoots": [
+    "HO3236",
+    "RTG05:busy",
+    "RTG07:busy"
+   ],
+   "laterTop": "HO3120",
+   "laterRoots": [
+    "HO3120",
+    "HO3236",
+    "RTG05:busy"
+   ],
+   "nearest": "HO3236",
+   "latest": "BD3281",
+   "traceMs": 7.696711999999934
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3294",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3269",
+   "truthKind": "handover",
+   "graphTop": "RTG01:busy",
+   "graphRoots": [
+    "RTG01:busy",
+    "HO3269",
+    "HO3120"
+   ],
+   "laterTop": "RTG01:busy",
+   "laterRoots": [
+    "RTG01:busy",
+    "RF3259",
+    "HO3269"
+   ],
+   "nearest": "HO3269",
+   "latest": "BD3281",
+   "traceMs": 6.78459600000042
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3339",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3309",
+   "truthKind": "handover",
+   "graphTop": "RTG10:busy",
+   "graphRoots": [
+    "RTG10:busy",
+    "HO3309",
+    "QC02:busy"
+   ],
+   "laterTop": "RTG10:busy",
+   "laterRoots": [
+    "RTG10:busy",
+    "RF3259",
+    "HO3309"
+   ],
+   "nearest": "HO3309",
+   "latest": "HO3331",
+   "traceMs": 6.235419000000547
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3370",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3331",
+   "truthKind": "handover",
+   "graphTop": "HO3236",
+   "graphRoots": [
+    "HO3236",
+    "HO3331"
+   ],
+   "laterTop": "HO3236",
+   "laterRoots": [
+    "HO3236",
+    "HO3331"
+   ],
+   "nearest": "HO3331",
+   "latest": "HO3331",
+   "traceMs": 4.190784000000349
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3715",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD3630",
+   "truthKind": "breakdown",
+   "graphTop": "BD3630",
+   "graphRoots": [
+    "BD3630",
+    "QC01:busy"
+   ],
+   "laterTop": "BD3630",
+   "laterRoots": [
+    "BD3630",
+    "QC01:busy"
+   ],
+   "nearest": "BD3630",
+   "latest": "RF3688",
+   "traceMs": 7.0262659999998505
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3738",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD3686",
+   "truthKind": "breakdown",
+   "graphTop": "BD3686",
+   "graphRoots": [
+    "BD3686",
+    "RTG10:busy",
+    "RTG01:busy"
+   ],
+   "laterTop": "BD3686",
+   "laterRoots": [
+    "BD3686",
+    "RTG10:busy",
+    "RTG01:busy"
+   ],
+   "nearest": "BD3686",
+   "latest": "BD3686",
+   "traceMs": 7.392576999999619
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3745",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD3686",
+   "truthKind": "breakdown",
+   "graphTop": "BD3686",
+   "graphRoots": [
+    "BD3686",
+    "RTG04:busy"
+   ],
+   "laterTop": "BD3686",
+   "laterRoots": [
+    "BD3686",
+    "RTG04:busy"
+   ],
+   "nearest": "BD3686",
+   "latest": "BD3686",
+   "traceMs": 6.577976999999919
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3773",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD3686",
+   "truthKind": "breakdown",
+   "graphTop": "BD3686",
+   "graphRoots": [
+    "BD3686",
+    "RTG01:busy"
+   ],
+   "laterTop": "BD3686",
+   "laterRoots": [
+    "BD3686",
+    "RTG01:busy"
+   ],
+   "nearest": "BD3686",
+   "latest": "BD3686",
+   "traceMs": 5.05518099999972
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3774",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD3686",
+   "truthKind": "breakdown",
+   "graphTop": "BD3686",
+   "graphRoots": [
+    "BD3686",
+    "RTG01:busy",
+    "RTG08:busy"
+   ],
+   "laterTop": "BD3686",
+   "laterRoots": [
+    "BD3686",
+    "RTG01:busy",
+    "RTG08:busy"
+   ],
+   "nearest": "BD3686",
+   "latest": "BD3686",
+   "traceMs": 5.219062000000122
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3815",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD3686",
+   "truthKind": "breakdown",
+   "graphTop": "RTG04:busy",
+   "graphRoots": [
+    "RTG04:busy",
+    "BD3686",
+    "RF3688"
+   ],
+   "laterTop": "RTG04:busy",
+   "laterRoots": [
+    "RTG04:busy",
+    "BD3686",
+    "RF3688"
+   ],
+   "nearest": "BD3686",
+   "latest": "BD3686",
+   "traceMs": 5.853613000000223
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL3890",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD3630",
+   "truthKind": "breakdown",
+   "graphTop": "BD3630",
+   "graphRoots": [
+    "BD3630"
+   ],
+   "laterTop": "BD3630",
+   "laterRoots": [
+    "BD3630"
+   ],
+   "nearest": "BD3630",
+   "latest": "BD3686",
+   "traceMs": 2.768184000000474
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL4524",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO4502",
+   "truthKind": "handover",
+   "graphTop": "HO4502",
+   "graphRoots": [
+    "HO4502",
+    "RTG09:busy"
+   ],
+   "laterTop": "HO4502",
+   "laterRoots": [
+    "HO4502",
+    "RTG09:busy"
+   ],
+   "nearest": "HO4498",
+   "latest": "HO4523",
+   "traceMs": 8.506239999999707
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL6870",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD6785",
+   "truthKind": "breakdown",
+   "graphTop": "BD6785",
+   "graphRoots": [
+    "BD6785"
+   ],
+   "laterTop": "BD6785",
+   "laterRoots": [
+    "BD6785"
+   ],
+   "nearest": "BD6785",
+   "latest": "RF6812",
+   "traceMs": 1.898030999999719
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL6924",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6884",
+   "truthKind": "breakdown",
+   "graphTop": "HO6778",
+   "graphRoots": [
+    "HO6778",
+    "BD6884",
+    "BD6775"
+   ],
+   "laterTop": "HO6778",
+   "laterRoots": [
+    "HO6778",
+    "BD6884",
+    "BD6775"
+   ],
+   "nearest": "BD6884",
+   "latest": "BD6919",
+   "traceMs": 9.763768999999229
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL6931",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6884",
+   "truthKind": "breakdown",
+   "graphTop": "HO6784",
+   "graphRoots": [
+    "HO6784",
+    "BD6884",
+    "RTG11:busy"
+   ],
+   "laterTop": "HO6784",
+   "laterRoots": [
+    "HO6784",
+    "BD6884",
+    "RTG11:busy"
+   ],
+   "nearest": "BD6884",
+   "latest": "BD6919",
+   "traceMs": 5.171518999999535
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL6955",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6785",
+   "truthKind": "breakdown",
+   "graphTop": "BD6785",
+   "graphRoots": [
+    "BD6785",
+    "HO6773",
+    "BD6782"
+   ],
+   "laterTop": "BD6785",
+   "laterRoots": [
+    "BD6785",
+    "HO6773",
+    "BD6782"
+   ],
+   "nearest": "BD6785",
+   "latest": "BD6919",
+   "traceMs": 21.157568999999967
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL6956",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD6775",
+   "truthKind": "breakdown",
+   "graphTop": "HO6773",
+   "graphRoots": [
+    "HO6773",
+    "BD6775",
+    "BD6776"
+   ],
+   "laterTop": "HO6773",
+   "laterRoots": [
+    "HO6773",
+    "BD6776",
+    "BD6775"
+   ],
+   "nearest": "BD6777",
+   "latest": "BD6919",
+   "traceMs": 6.22781600000053
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL6960",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6785",
+   "truthKind": "breakdown",
+   "graphTop": "BD6785",
+   "graphRoots": [
+    "BD6785",
+    "BD6782",
+    "BD6783"
+   ],
+   "laterTop": "BD6785",
+   "laterRoots": [
+    "BD6785",
+    "BD6782",
+    "BD6783"
+   ],
+   "nearest": "BD6785",
+   "latest": "HO6963",
+   "traceMs": 27.39403299999958
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL6966",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6785",
+   "truthKind": "breakdown",
+   "graphTop": "BD6785",
+   "graphRoots": [
+    "BD6785",
+    "BD6782",
+    "BD6783"
+   ],
+   "laterTop": "BD6785",
+   "laterRoots": [
+    "BD6785",
+    "BD6782",
+    "BD6783"
+   ],
+   "nearest": "BD6785",
+   "latest": "HO6963",
+   "traceMs": 22.313601000000745
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL6968",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6785",
+   "truthKind": "breakdown",
+   "graphTop": "BD6785",
+   "graphRoots": [
+    "BD6785",
+    "BD6782",
+    "BD6783"
+   ],
+   "laterTop": "BD6785",
+   "laterRoots": [
+    "BD6785",
+    "BD6782",
+    "BD6783"
+   ],
+   "nearest": "BD6785",
+   "latest": "HO6963",
+   "traceMs": 32.342005999999856
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL6977",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6785",
+   "truthKind": "breakdown",
+   "graphTop": "BD6785",
+   "graphRoots": [
+    "BD6785",
+    "BD6782",
+    "BD6783"
+   ],
+   "laterTop": "BD6785",
+   "laterRoots": [
+    "BD6785",
+    "BD6782",
+    "BD6783"
+   ],
+   "nearest": "BD6785",
+   "latest": "HO6963",
+   "traceMs": 28.10594199999923
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL6994",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6775",
+   "truthKind": "breakdown",
+   "graphTop": "BD6775",
+   "graphRoots": [
+    "BD6775",
+    "BD6776",
+    "BD6777"
+   ],
+   "laterTop": "BD6776",
+   "laterRoots": [
+    "BD6776",
+    "RTG11:busy",
+    "BD6775"
+   ],
+   "nearest": "BD6777",
+   "latest": "HO6988",
+   "traceMs": 8.547053999999662
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL7089",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD6884",
+   "truthKind": "breakdown",
+   "graphTop": "BD6884",
+   "graphRoots": [
+    "BD6884"
+   ],
+   "laterTop": "BD6884",
+   "laterRoots": [
+    "BD6884"
+   ],
+   "nearest": "BD6884",
+   "latest": "HO7037",
+   "traceMs": 3.0717469999999594
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL7116",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6884",
+   "truthKind": "breakdown",
+   "graphTop": "BD6884",
+   "graphRoots": [
+    "BD6884"
+   ],
+   "laterTop": "BD6884",
+   "laterRoots": [
+    "BD6884",
+    "RTG02:busy",
+    "NC4496"
+   ],
+   "nearest": "BD6884",
+   "latest": "BD6884",
+   "traceMs": 6.641975000000457
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL7176",
+   "kind": "equipment_idle",
+   "hops": 3,
+   "truth": "BD6884",
+   "truthKind": "breakdown",
+   "graphTop": "BD6884",
+   "graphRoots": [
+    "BD6884",
+    "RTG08:busy",
+    "RTG02:busy"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC4496"
+   ],
+   "nearest": "RF7169",
+   "latest": "RF7169",
+   "traceMs": 23.38379899999927
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL7211",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6884",
+   "truthKind": "breakdown",
+   "graphTop": "BD6884",
+   "graphRoots": [
+    "BD6884"
+   ],
+   "laterTop": "BD6884",
+   "laterRoots": [
+    "BD6884"
+   ],
+   "nearest": "BD6884",
+   "latest": "RF7169",
+   "traceMs": 4.225370000000112
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL7260",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF7169",
+   "truthKind": "refuel",
+   "graphTop": "RF7169",
+   "graphRoots": [
+    "RF7169",
+    "HO7037",
+    "T21:busy"
+   ],
+   "laterTop": "RF7169",
+   "laterRoots": [
+    "RF7169",
+    "RTG02:busy",
+    "HO7037"
+   ],
+   "nearest": "RF7169",
+   "latest": "RF7243",
+   "traceMs": 11.178743999998915
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL7576",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO7549",
+   "truthKind": "handover",
+   "graphTop": "RTG08:busy",
+   "graphRoots": [
+    "RTG08:busy",
+    "NC7540",
+    "NC4481"
+   ],
+   "laterTop": "RTG08:busy",
+   "laterRoots": [
+    "RTG08:busy",
+    "NC7540",
+    "NC4481"
+   ],
+   "nearest": "HO7549",
+   "latest": "HO7581",
+   "traceMs": 6.140255999998772
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL7691",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "RF7641",
+   "truthKind": "refuel",
+   "graphTop": "HO7621",
+   "graphRoots": [
+    "HO7621",
+    "RF7641",
+    "HO7572"
+   ],
+   "laterTop": "HO7572",
+   "laterRoots": [
+    "HO7572",
+    "HO7552",
+    "HO7635"
+   ],
+   "nearest": "HO7621",
+   "latest": "RS7675",
+   "traceMs": 11.136772999998357
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL7694",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "HO7649",
+   "truthKind": "handover",
+   "graphTop": "HO7546",
+   "graphRoots": [
+    "HO7546",
+    "HO7649",
+    "HO7658"
+   ],
+   "laterTop": "HO7546",
+   "laterRoots": [
+    "HO7546",
+    "HO7649"
+   ],
+   "nearest": "HO7659",
+   "latest": "RS7675",
+   "traceMs": 12.155462000000625
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL8250",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "TL8125",
+   "truthKind": "twistlock",
+   "graphTop": "TL8125",
+   "graphRoots": [
+    "TL8125",
+    "RTG11:busy",
+    "RTG07:busy"
+   ],
+   "laterTop": "TL8125",
+   "laterRoots": [
+    "TL8125",
+    "RTG11:busy",
+    "RTG07:busy"
+   ],
+   "nearest": "TL8125",
+   "latest": "TL8125",
+   "traceMs": 9.992343999998411
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9379",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD9271",
+   "truthKind": "breakdown",
+   "graphTop": "BD9271",
+   "graphRoots": [
+    "BD9271",
+    "RF9114",
+    "T01:busy"
+   ],
+   "laterTop": "BD9271",
+   "laterRoots": [
+    "BD9271",
+    "RF9114",
+    "T01:busy"
+   ],
+   "nearest": "BD9271",
+   "latest": "BD9328",
+   "traceMs": 9.212980999998763
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9399",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9271",
+   "truthKind": "breakdown",
+   "graphTop": "BD9271",
+   "graphRoots": [
+    "BD9271",
+    "RTG05:busy"
+   ],
+   "laterTop": "BD9271",
+   "laterRoots": [
+    "BD9271",
+    "RTG05:busy"
+   ],
+   "nearest": "BD9271",
+   "latest": "BD9328",
+   "traceMs": 7.940552000000025
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9410",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9271",
+   "truthKind": "breakdown",
+   "graphTop": "BD9271",
+   "graphRoots": [
+    "BD9271",
+    "RTG06:busy"
+   ],
+   "laterTop": "BD9271",
+   "laterRoots": [
+    "BD9271",
+    "RTG06:busy"
+   ],
+   "nearest": "BD9271",
+   "latest": "BD9328",
+   "traceMs": 4.910058999999819
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9426",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9271",
+   "truthKind": "breakdown",
+   "graphTop": "BD9271",
+   "graphRoots": [
+    "BD9271",
+    "RTG08:busy",
+    "NC7540"
+   ],
+   "laterTop": "BD9271",
+   "laterRoots": [
+    "BD9271",
+    "RTG08:busy",
+    "NC7540"
+   ],
+   "nearest": "BD9271",
+   "latest": "BD9328",
+   "traceMs": 7.1678869999996095
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9439",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9271",
+   "truthKind": "breakdown",
+   "graphTop": "BD9271",
+   "graphRoots": [
+    "BD9271",
+    "RTG06:busy",
+    "RF9114"
+   ],
+   "laterTop": "BD9271",
+   "laterRoots": [
+    "BD9271",
+    "RTG06:busy",
+    "RF9114"
+   ],
+   "nearest": "BD9271",
+   "latest": "BD9328",
+   "traceMs": 4.911466999999902
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9454",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9271",
+   "truthKind": "breakdown",
+   "graphTop": "BD9271",
+   "graphRoots": [
+    "BD9271",
+    "RTG10:busy"
+   ],
+   "laterTop": "BD9271",
+   "laterRoots": [
+    "BD9271",
+    "RTG10:busy"
+   ],
+   "nearest": "BD9271",
+   "latest": "BD9461",
+   "traceMs": 7.4783860000006825
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9569",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9501",
+   "truthKind": "breakdown",
+   "graphTop": "RTG08:busy",
+   "graphRoots": [
+    "RTG08:busy",
+    "NC7540",
+    "BD9501"
+   ],
+   "laterTop": "RTG08:busy",
+   "laterRoots": [
+    "RTG08:busy",
+    "NC7540",
+    "BD9501"
+   ],
+   "nearest": "BD9328",
+   "latest": "RF9575",
+   "traceMs": 8.15912600000047
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9598",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD9501",
+   "truthKind": "breakdown",
+   "graphTop": "BD9501",
+   "graphRoots": [
+    "BD9501",
+    "RTG08:busy",
+    "NC7540"
+   ],
+   "laterTop": "BD9501",
+   "laterRoots": [
+    "BD9501",
+    "RTG08:busy",
+    "NC7540"
+   ],
+   "nearest": "BD9501",
+   "latest": "RF9575",
+   "traceMs": 12.058714000000691
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9612",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9501",
+   "truthKind": "breakdown",
+   "graphTop": "BD9501",
+   "graphRoots": [
+    "BD9501",
+    "RTG12:busy"
+   ],
+   "laterTop": "BD9501",
+   "laterRoots": [
+    "BD9501",
+    "RTG12:busy"
+   ],
+   "nearest": "BD9501",
+   "latest": "RF9575",
+   "traceMs": 7.606502000000546
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9621",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9501",
+   "truthKind": "breakdown",
+   "graphTop": "BD9501",
+   "graphRoots": [
+    "BD9501",
+    "RTG07:busy"
+   ],
+   "laterTop": "BD9501",
+   "laterRoots": [
+    "BD9501",
+    "RTG07:busy"
+   ],
+   "nearest": "BD9328",
+   "latest": "RF9575",
+   "traceMs": 7.635428999999931
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9628",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9501",
+   "truthKind": "breakdown",
+   "graphTop": "BD9501",
+   "graphRoots": [
+    "BD9501",
+    "RTG06:busy"
+   ],
+   "laterTop": "BD9501",
+   "laterRoots": [
+    "BD9501",
+    "RTG06:busy"
+   ],
+   "nearest": "BD9501",
+   "latest": "RF9575",
+   "traceMs": 6.489368000000468
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL9875",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF9823",
+   "truthKind": "refuel",
+   "graphTop": "RF9823",
+   "graphRoots": [
+    "RF9823"
+   ],
+   "laterTop": "RF9823",
+   "laterRoots": [
+    "RF9823"
+   ],
+   "nearest": "RF9823",
+   "latest": "RF9823",
+   "traceMs": 3.9349099999999453
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL10219",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO10196",
+   "truthKind": "handover",
+   "graphTop": "HO10196",
+   "graphRoots": [
+    "HO10196",
+    "QC06:busy"
+   ],
+   "laterTop": "HO10196",
+   "laterRoots": [
+    "HO10196",
+    "QC06:busy"
+   ],
+   "nearest": "HO10214",
+   "latest": "HO10218",
+   "traceMs": 7.024315999999089
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL10758",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD10573",
+   "truthKind": "breakdown",
+   "graphTop": "BD10573",
+   "graphRoots": [
+    "BD10573",
+    "BD10708",
+    "RTG04:busy"
+   ],
+   "laterTop": "BD10573",
+   "laterRoots": [
+    "BD10573",
+    "BD10708",
+    "RTG04:busy"
+   ],
+   "nearest": "BD10708",
+   "latest": "RF10748",
+   "traceMs": 15.205980999999156
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL11731",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF11666",
+   "truthKind": "refuel",
+   "graphTop": "RF11666",
+   "graphRoots": [
+    "RF11666"
+   ],
+   "laterTop": "RF11666",
+   "laterRoots": [
+    "RF11666"
+   ],
+   "nearest": "RF11666",
+   "latest": "RF11700",
+   "traceMs": 3.7866350000003877
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12033",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO12024",
+   "truthKind": "handover",
+   "graphTop": "RTG08:busy",
+   "graphRoots": [
+    "RTG08:busy",
+    "NC10175",
+    "RTG04:busy"
+   ],
+   "laterTop": "RTG08:busy",
+   "laterRoots": [
+    "RTG08:busy",
+    "NC10175",
+    "RTG04:busy"
+   ],
+   "nearest": "HO12019",
+   "latest": "HO12034",
+   "traceMs": 11.282891999999265
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12045",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11970",
+   "truthKind": "breakdown",
+   "graphTop": "BD11970",
+   "graphRoots": [
+    "BD11970",
+    "RTG04:busy"
+   ],
+   "laterTop": "BD11970",
+   "laterRoots": [
+    "BD11970",
+    "HO12026",
+    "RTG04:busy"
+   ],
+   "nearest": "BD11970",
+   "latest": "HO12053",
+   "traceMs": 7.6460450000013225
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12069",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11970",
+   "truthKind": "breakdown",
+   "graphTop": "BD11970",
+   "graphRoots": [
+    "BD11970",
+    "RTG12:busy"
+   ],
+   "laterTop": "BD11970",
+   "laterRoots": [
+    "BD11970",
+    "RTG12:busy"
+   ],
+   "nearest": "NC12018",
+   "latest": "HO12068",
+   "traceMs": 7.018769000000248
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12090",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD11970",
+   "truthKind": "breakdown",
+   "graphTop": "BD12065",
+   "graphRoots": [
+    "BD12065",
+    "HO12024",
+    "HO12075"
+   ],
+   "laterTop": "BD12065",
+   "laterRoots": [
+    "BD12065",
+    "HO12024",
+    "HO12075"
+   ],
+   "nearest": "BD12065",
+   "latest": "HO12083",
+   "traceMs": 12.391305999999531
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12091",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD11970",
+   "truthKind": "breakdown",
+   "graphTop": "HO12026",
+   "graphRoots": [
+    "HO12026",
+    "HO12053",
+    "HO12022"
+   ],
+   "laterTop": "HO12026",
+   "laterRoots": [
+    "HO12026",
+    "HO12053",
+    "RTG02:busy"
+   ],
+   "nearest": "BD12065",
+   "latest": "HO12083",
+   "traceMs": 19.148463999999876
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12115",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD11970",
+   "truthKind": "breakdown",
+   "graphTop": "BD11970",
+   "graphRoots": [
+    "BD11970"
+   ],
+   "laterTop": "BD11970",
+   "laterRoots": [
+    "BD11970"
+   ],
+   "nearest": "BD11970",
+   "latest": "BD12065",
+   "traceMs": 4.641568000000916
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12116",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11970",
+   "truthKind": "breakdown",
+   "graphTop": "BD11970",
+   "graphRoots": [
+    "BD11970",
+    "HO12039"
+   ],
+   "laterTop": "BD11970",
+   "laterRoots": [
+    "BD11970",
+    "HO12039"
+   ],
+   "nearest": "NC12018",
+   "latest": "BD12065",
+   "traceMs": 5.885714000000007
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12162",
+   "kind": "yard_productivity",
+   "hops": 1,
+   "truth": "BD11970",
+   "truthKind": "breakdown",
+   "graphTop": "BD11970",
+   "graphRoots": [
+    "BD11970",
+    "HO12083",
+    "HO12076"
+   ],
+   "laterTop": "BD11970",
+   "laterRoots": [
+    "BD11970",
+    "HO12083",
+    "HO12076"
+   ],
+   "nearest": "BD11970",
+   "latest": "BD12136",
+   "traceMs": 16.4745640000001
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12167",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11970",
+   "truthKind": "breakdown",
+   "graphTop": "BD11970",
+   "graphRoots": [
+    "BD11970",
+    "HO12075"
+   ],
+   "laterTop": "BD11970",
+   "laterRoots": [
+    "BD11970",
+    "BD12065",
+    "HO12083"
+   ],
+   "nearest": "BD11970",
+   "latest": "BD12136",
+   "traceMs": 6.4190660000003845
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12190",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12136",
+   "truthKind": "breakdown",
+   "graphTop": "BD12136",
+   "graphRoots": [
+    "BD12136"
+   ],
+   "laterTop": "BD12136",
+   "laterRoots": [
+    "BD12136"
+   ],
+   "nearest": "BD12136",
+   "latest": "BD12183",
+   "traceMs": 4.9185209999996005
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12195",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12136",
+   "truthKind": "breakdown",
+   "graphTop": "BD12136",
+   "graphRoots": [
+    "BD12136",
+    "QC04:busy"
+   ],
+   "laterTop": "BD12136",
+   "laterRoots": [
+    "BD12136",
+    "NC12047",
+    "HO12179"
+   ],
+   "nearest": "BD12136",
+   "latest": "HO12192",
+   "traceMs": 6.91944500000136
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12208",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "NC12047",
+   "truthKind": "nocrew",
+   "graphTop": "NC12047",
+   "graphRoots": [
+    "NC12047",
+    "BD12136",
+    "HO12179"
+   ],
+   "laterTop": "NC12047",
+   "laterRoots": [
+    "NC12047",
+    "HO12179",
+    "RTG09:busy"
+   ],
+   "nearest": "NC12047",
+   "latest": "RF12202",
+   "traceMs": 10.605915000000095
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12213",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12136",
+   "truthKind": "breakdown",
+   "graphTop": "BD12136",
+   "graphRoots": [
+    "BD12136"
+   ],
+   "laterTop": "BD12136",
+   "laterRoots": [
+    "BD12136"
+   ],
+   "nearest": "BD12136",
+   "latest": "RF12202",
+   "traceMs": 6.572512999999162
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL12243",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD12136",
+   "truthKind": "breakdown",
+   "graphTop": "BD12136",
+   "graphRoots": [
+    "BD12136"
+   ],
+   "laterTop": "BD12136",
+   "laterRoots": [
+    "BD12136"
+   ],
+   "nearest": "BD12136",
+   "latest": "HO12230",
+   "traceMs": 3.7473709999994753
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL14110",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD12422",
+   "truthKind": "breakdown",
+   "graphTop": "BD12422",
+   "graphRoots": [
+    "BD12422"
+   ],
+   "laterTop": "BD12422",
+   "laterRoots": [
+    "BD12422"
+   ],
+   "nearest": "BD12422",
+   "latest": "BD14088",
+   "traceMs": 3.8401169999997364
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL14180",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD14088",
+   "truthKind": "breakdown",
+   "graphTop": "BD14088",
+   "graphRoots": [
+    "BD14088"
+   ],
+   "laterTop": "BD14088",
+   "laterRoots": [
+    "BD14088"
+   ],
+   "nearest": "BD14088",
+   "latest": "RS14174",
+   "traceMs": 2.5045239999999467
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL14260",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD14088",
+   "truthKind": "breakdown",
+   "graphTop": "BD14088",
+   "graphRoots": [
+    "BD14088",
+    "HO14094",
+    "TL14191"
+   ],
+   "laterTop": "BD14088",
+   "laterRoots": [
+    "BD14088",
+    "HO14094",
+    "TL14191"
+   ],
+   "nearest": "BD14088",
+   "latest": "RS14255",
+   "traceMs": 20.775327000001198
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL14325",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12422",
+   "truthKind": "breakdown",
+   "graphTop": "BD12422",
+   "graphRoots": [
+    "BD12422"
+   ],
+   "laterTop": "BD12422",
+   "laterRoots": [
+    "BD12422",
+    "RTG04:busy",
+    "RTG11:busy"
+   ],
+   "nearest": "BD12422",
+   "latest": "BD12422",
+   "traceMs": 4.9392100000004575
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL14373",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12422",
+   "truthKind": "breakdown",
+   "graphTop": "BD12422",
+   "graphRoots": [
+    "BD12422"
+   ],
+   "laterTop": "BD12422",
+   "laterRoots": [
+    "BD12422",
+    "NC12047",
+    "RTG08:busy"
+   ],
+   "nearest": "NC12047",
+   "latest": "NC12047",
+   "traceMs": 5.1829129999987344
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL15494",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF15416",
+   "truthKind": "refuel",
+   "graphTop": "RF15416",
+   "graphRoots": [
+    "RF15416"
+   ],
+   "laterTop": "RF15416",
+   "laterRoots": [
+    "RF15416"
+   ],
+   "nearest": "RF15416",
+   "latest": "RF15416",
+   "traceMs": 3.489689999998518
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL15534",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF15416",
+   "truthKind": "refuel",
+   "graphTop": "RF15416",
+   "graphRoots": [
+    "RF15416"
+   ],
+   "laterTop": "RF15416",
+   "laterRoots": [
+    "RF15416"
+   ],
+   "nearest": "NC12018",
+   "latest": "RF15416",
+   "traceMs": 8.510209000000032
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL15543",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF15416",
+   "truthKind": "refuel",
+   "graphTop": "RF15416",
+   "graphRoots": [
+    "RF15416",
+    "QC01:busy"
+   ],
+   "laterTop": "RF15416",
+   "laterRoots": [
+    "RF15416",
+    "QC01:busy"
+   ],
+   "nearest": "NC15547",
+   "latest": "NC15547",
+   "traceMs": 10.021763000000647
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL15566",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO15554",
+   "truthKind": "handover",
+   "graphTop": "RTG11:busy",
+   "graphRoots": [
+    "RTG11:busy",
+    "NC12018",
+    "RTG05:busy"
+   ],
+   "laterTop": "RTG11:busy",
+   "laterRoots": [
+    "RTG11:busy",
+    "NC12018",
+    "RTG05:busy"
+   ],
+   "nearest": "HO15554",
+   "latest": "HO15569",
+   "traceMs": 11.240852999999333
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL15571",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO15549",
+   "truthKind": "handover",
+   "graphTop": "NC12018",
+   "graphRoots": [
+    "NC12018",
+    "RTG05:busy"
+   ],
+   "laterTop": "NC12018",
+   "laterRoots": [
+    "NC12018",
+    "HO15549",
+    "T15:busy"
+   ],
+   "nearest": "NC15547",
+   "latest": "HO15569",
+   "traceMs": 8.380574999999226
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL15572",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO15559",
+   "truthKind": "handover",
+   "graphTop": "RF15416",
+   "graphRoots": [
+    "RF15416",
+    "HO15559"
+   ],
+   "laterTop": "RF15416",
+   "laterRoots": [
+    "RF15416",
+    "HO15559"
+   ],
+   "nearest": "HO15549",
+   "latest": "HO15573",
+   "traceMs": 10.932709000000614
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL15574",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO15559",
+   "truthKind": "handover",
+   "graphTop": "RF15416",
+   "graphRoots": [
+    "RF15416",
+    "HO15559",
+    "RTG02:busy"
+   ],
+   "laterTop": "RF15416",
+   "laterRoots": [
+    "RF15416",
+    "NC12047",
+    "HO15557"
+   ],
+   "nearest": "NC15547",
+   "latest": "HO15581",
+   "traceMs": 10.440282999999908
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL15577",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO15549",
+   "truthKind": "handover",
+   "graphTop": "NC12018",
+   "graphRoots": [
+    "NC12018",
+    "RTG09:busy"
+   ],
+   "laterTop": "NC12018",
+   "laterRoots": [
+    "NC12018",
+    "HO15549",
+    "HO15563"
+   ],
+   "nearest": "NC15547",
+   "latest": "HO15581",
+   "traceMs": 4.940282000003208
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16523",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471"
+   ],
+   "nearest": "BD16471",
+   "latest": "RF16508",
+   "traceMs": 4.308650999999372
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16554",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471",
+    "NC15547",
+    "BD16434"
+   ],
+   "nearest": "NC15547",
+   "latest": "BD16482",
+   "traceMs": 6.467663999999786
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16561",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471",
+    "NC15547",
+    "BD16482"
+   ],
+   "nearest": "BD16482",
+   "latest": "BD16482",
+   "traceMs": 5.057339999999385
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16562",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471",
+    "NC15547",
+    "BD16434"
+   ],
+   "nearest": "NC15547",
+   "latest": "BD16482",
+   "traceMs": 7.267015000001265
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16579",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16356",
+   "graphRoots": [
+    "BD16356",
+    "BD16482",
+    "BD16471"
+   ],
+   "laterTop": "BD16482",
+   "laterRoots": [
+    "BD16482",
+    "BD16356",
+    "T06:busy"
+   ],
+   "nearest": "NC15547",
+   "latest": "BD16471",
+   "traceMs": 15.987927000001946
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16584",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16434",
+   "graphRoots": [
+    "BD16434",
+    "BD16471",
+    "RTG08:busy"
+   ],
+   "laterTop": "BD16434",
+   "laterRoots": [
+    "BD16434",
+    "RTG08:busy",
+    "T13:busy"
+   ],
+   "nearest": "NC15547",
+   "latest": "RS16581",
+   "traceMs": 19.165069000002404
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16587",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471",
+    "QC01:busy"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471",
+    "NC15547",
+    "QC01:busy"
+   ],
+   "nearest": "NC15547",
+   "latest": "BD16471",
+   "traceMs": 8.037958000000799
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16610",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471",
+    "NC15547"
+   ],
+   "nearest": "NC15547",
+   "latest": "RF16601",
+   "traceMs": 5.653172999998787
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16614",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471",
+    "NC15547"
+   ],
+   "nearest": "NC15547",
+   "latest": "RF16601",
+   "traceMs": 8.789373999999953
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16615",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471",
+    "BD16356"
+   ],
+   "laterTop": "NC15547",
+   "laterRoots": [
+    "NC15547",
+    "BD16482",
+    "BD16356"
+   ],
+   "nearest": "NC15547",
+   "latest": "RF16601",
+   "traceMs": 3.9837010000010196
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16616",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471",
+    "NC15547"
+   ],
+   "nearest": "NC15547",
+   "latest": "RF16601",
+   "traceMs": 5.396425999999337
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16618",
+   "kind": "yard_productivity",
+   "hops": 1,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471"
+   ],
+   "nearest": "BD16471",
+   "latest": "RF16601",
+   "traceMs": 19.297130999999354
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16623",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471",
+    "NC15547"
+   ],
+   "nearest": "NC15547",
+   "latest": "BD16471",
+   "traceMs": 8.319589999999152
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16626",
+   "kind": "equipment_idle",
+   "hops": 3,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471",
+    "RF16599",
+    "RTG08:busy"
+   ],
+   "laterTop": "RF16599",
+   "laterRoots": [
+    "RF16599",
+    "RTG08:busy"
+   ],
+   "nearest": "NC15547",
+   "latest": "BD16471",
+   "traceMs": 15.756786000001739
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL16629",
+   "kind": "equipment_idle",
+   "hops": 3,
+   "truth": "BD16471",
+   "truthKind": "breakdown",
+   "graphTop": "BD16471",
+   "graphRoots": [
+    "BD16471"
+   ],
+   "laterTop": "BD16471",
+   "laterRoots": [
+    "BD16471",
+    "NC15547"
+   ],
+   "nearest": "NC15547",
+   "latest": "BD16471",
+   "traceMs": 13.087992000000668
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL19783",
+   "kind": "vessel_at_risk",
+   "hops": 2,
+   "truth": "HO19749",
+   "truthKind": "handover",
+   "graphTop": "BD19546",
+   "graphRoots": [
+    "BD19546",
+    "HO19542",
+    "HO19749"
+   ],
+   "laterTop": "BD19546",
+   "laterRoots": [
+    "BD19546",
+    "HO19542",
+    "HO19749"
+   ],
+   "nearest": "HO19749",
+   "latest": "HO19749",
+   "traceMs": 56.37712499999907
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL19796",
+   "kind": "vessel_at_risk",
+   "hops": 2,
+   "truth": "HO19749",
+   "truthKind": "handover",
+   "graphTop": "BD19546",
+   "graphRoots": [
+    "BD19546",
+    "HO19542",
+    "HO19749"
+   ],
+   "laterTop": "BD19546",
+   "laterRoots": [
+    "BD19546",
+    "HO19542",
+    "HO19749"
+   ],
+   "nearest": "HO19749",
+   "latest": "BD19794",
+   "traceMs": 55.65558999999848
+  },
+  {
+   "scenario": "grounded",
+   "seed": 1,
+   "alarm": "AL19809",
+   "kind": "vessel_at_risk",
+   "hops": 2,
+   "truth": "HO19749",
+   "truthKind": "handover",
+   "graphTop": "BD19546",
+   "graphRoots": [
+    "BD19546",
+    "HO19749",
+    "HO19542"
+   ],
+   "laterTop": "BD19546",
+   "laterRoots": [
+    "BD19546",
+    "HO19749",
+    "HO19542"
+   ],
+   "nearest": "HO19749",
+   "latest": "BD19794",
+   "traceMs": 57.88488399999915
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2030",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2016",
+   "truthKind": "handover",
+   "graphTop": "HO2000",
+   "graphRoots": [
+    "HO2000",
+    "HO2016"
+   ],
+   "laterTop": "HO2000",
+   "laterRoots": [
+    "HO2000",
+    "HO2016"
+   ],
+   "nearest": "BD2001",
+   "latest": "BD2027",
+   "traceMs": 3.8986330000007
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2031",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2011",
+   "truthKind": "handover",
+   "graphTop": "HO2011",
+   "graphRoots": [
+    "HO2011",
+    "HO1994",
+    "HO1993"
+   ],
+   "laterTop": "HO2011",
+   "laterRoots": [
+    "HO2011",
+    "HO1994",
+    "HO1993"
+   ],
+   "nearest": "BD1996",
+   "latest": "HO2034",
+   "traceMs": 3.937445999999909
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2035",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2034",
+   "truthKind": "handover",
+   "graphTop": "HO1998",
+   "graphRoots": [
+    "HO1998",
+    "HO2016",
+    "HO1993"
+   ],
+   "laterTop": "HO1998",
+   "laterRoots": [
+    "HO1998",
+    "HO2016",
+    "HO1993"
+   ],
+   "nearest": "BD2005",
+   "latest": "HO2034",
+   "traceMs": 3.474116999997932
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2036",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2021",
+   "truthKind": "handover",
+   "graphTop": "HO1988",
+   "graphRoots": [
+    "HO1988",
+    "HO2021",
+    "HO1987"
+   ],
+   "laterTop": "HO1988",
+   "laterRoots": [
+    "HO1988",
+    "HO2021",
+    "HO1987"
+   ],
+   "nearest": "HO2021",
+   "latest": "HO2034",
+   "traceMs": 2.812064999998256
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2037",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2026",
+   "truthKind": "breakdown",
+   "graphTop": "HO2004",
+   "graphRoots": [
+    "HO2004",
+    "BD2026",
+    "QC03:busy"
+   ],
+   "laterTop": "HO2004",
+   "laterRoots": [
+    "HO2004",
+    "BD2026",
+    "QC03:busy"
+   ],
+   "nearest": "BD1996",
+   "latest": "HO2034",
+   "traceMs": 3.4095049999996263
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2038",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2026",
+   "truthKind": "breakdown",
+   "graphTop": "HO1997",
+   "graphRoots": [
+    "HO1997",
+    "BD2026",
+    "HO1993"
+   ],
+   "laterTop": "HO1997",
+   "laterRoots": [
+    "HO1997",
+    "BD2026",
+    "HO1993"
+   ],
+   "nearest": "BD2026",
+   "latest": "HO2034",
+   "traceMs": 3.2570290000003297
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2039",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2027",
+   "truthKind": "breakdown",
+   "graphTop": "HO1990",
+   "graphRoots": [
+    "HO1990",
+    "BD2027"
+   ],
+   "laterTop": "HO1990",
+   "laterRoots": [
+    "HO1990",
+    "BD2027"
+   ],
+   "nearest": "BD2027",
+   "latest": "HO2034",
+   "traceMs": 3.355109000000084
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2040",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2001",
+   "truthKind": "breakdown",
+   "graphTop": "HO1999",
+   "graphRoots": [
+    "HO1999",
+    "BD2001",
+    "BD2002"
+   ],
+   "laterTop": "BD2002",
+   "laterRoots": [
+    "BD2002",
+    "HO1999",
+    "BD2001"
+   ],
+   "nearest": "BD2001",
+   "latest": "HO2034",
+   "traceMs": 5.972662000000128
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2041",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2005",
+   "truthKind": "breakdown",
+   "graphTop": "HO1993",
+   "graphRoots": [
+    "HO1993",
+    "BD1996",
+    "BD2005"
+   ],
+   "laterTop": "HO1993",
+   "laterRoots": [
+    "HO1993",
+    "BD2005",
+    "HO2033"
+   ],
+   "nearest": "BD2005",
+   "latest": "HO2034",
+   "traceMs": 4.798772999998619
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2042",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2033",
+   "truthKind": "handover",
+   "graphTop": "HO1992",
+   "graphRoots": [
+    "HO1992",
+    "HO2033",
+    "QC01:busy"
+   ],
+   "laterTop": "HO1992",
+   "laterRoots": [
+    "HO1992",
+    "HO2033",
+    "QC01:busy"
+   ],
+   "nearest": "HO2032",
+   "latest": "HO2034",
+   "traceMs": 2.5499610000006214
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2043",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2032",
+   "truthKind": "handover",
+   "graphTop": "HO1987",
+   "graphRoots": [
+    "HO1987",
+    "HO2021",
+    "BD2027"
+   ],
+   "laterTop": "BD1989",
+   "laterRoots": [
+    "BD1989",
+    "HO1987",
+    "BD1991"
+   ],
+   "nearest": "HO2032",
+   "latest": "HO2034",
+   "traceMs": 4.760949999999866
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2049",
+   "kind": "vessel_at_risk",
+   "hops": 2,
+   "truth": "BD2001",
+   "truthKind": "breakdown",
+   "graphTop": "BD2001",
+   "graphRoots": [
+    "BD2001",
+    "BD2002",
+    "BD2003"
+   ],
+   "laterTop": "BD2002",
+   "laterRoots": [
+    "BD2002",
+    "BD2001",
+    "BD2003"
+   ],
+   "nearest": "BD2001",
+   "latest": "HO2050",
+   "traceMs": 20.54696100000001
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2051",
+   "kind": "vessel_at_risk",
+   "hops": 2,
+   "truth": "BD2001",
+   "truthKind": "breakdown",
+   "graphTop": "BD2001",
+   "graphRoots": [
+    "BD2001",
+    "BD2002",
+    "BD2003"
+   ],
+   "laterTop": "BD2002",
+   "laterRoots": [
+    "BD2002",
+    "BD2001",
+    "BD2003"
+   ],
+   "nearest": "BD2001",
+   "latest": "HO2050",
+   "traceMs": 17.35289399999965
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2052",
+   "kind": "vessel_at_risk",
+   "hops": 2,
+   "truth": "BD2001",
+   "truthKind": "breakdown",
+   "graphTop": "BD2001",
+   "graphRoots": [
+    "BD2001",
+    "BD2002",
+    "BD2003"
+   ],
+   "laterTop": "BD2002",
+   "laterRoots": [
+    "BD2002",
+    "BD2001",
+    "BD2003"
+   ],
+   "nearest": "BD2001",
+   "latest": "HO2055",
+   "traceMs": 17.66729199999827
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2053",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "BD2005",
+   "truthKind": "breakdown",
+   "graphTop": "BD1996",
+   "graphRoots": [
+    "BD1996",
+    "BD2005",
+    "BD2026"
+   ],
+   "laterTop": "BD2005",
+   "laterRoots": [
+    "BD2005",
+    "HO2033",
+    "HO1993"
+   ],
+   "nearest": "BD2005",
+   "latest": "HO2055",
+   "traceMs": 5.475593999999546
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2054",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "BD2001",
+   "truthKind": "breakdown",
+   "graphTop": "BD2001",
+   "graphRoots": [
+    "BD2001",
+    "BD2002",
+    "BD2003"
+   ],
+   "laterTop": "BD2002",
+   "laterRoots": [
+    "BD2002",
+    "BD2001",
+    "BD2003"
+   ],
+   "nearest": "BD2001",
+   "latest": "HO2055",
+   "traceMs": 4.464245999999548
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2056",
+   "kind": "vessel_at_risk",
+   "hops": 2,
+   "truth": "BD2001",
+   "truthKind": "breakdown",
+   "graphTop": "BD2001",
+   "graphRoots": [
+    "BD2001",
+    "BD2003",
+    "BD2026"
+   ],
+   "laterTop": "BD2001",
+   "laterRoots": [
+    "BD2001",
+    "BD2003",
+    "BD2002"
+   ],
+   "nearest": "BD2001",
+   "latest": "HO2055",
+   "traceMs": 16.833154999996623
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2058",
+   "kind": "vessel_at_risk",
+   "hops": 2,
+   "truth": "BD2001",
+   "truthKind": "breakdown",
+   "graphTop": "BD2001",
+   "graphRoots": [
+    "BD2001",
+    "BD2003",
+    "BD2026"
+   ],
+   "laterTop": "BD2001",
+   "laterRoots": [
+    "BD2001",
+    "BD2003",
+    "BD2005"
+   ],
+   "nearest": "BD2001",
+   "latest": "HO2059",
+   "traceMs": 18.05004999999801
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2155",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2130",
+   "truthKind": "handover",
+   "graphTop": "BD1991",
+   "graphRoots": [
+    "BD1991",
+    "HO2130",
+    "HO2047"
+   ],
+   "laterTop": "BD1991",
+   "laterRoots": [
+    "BD1991",
+    "HO2104",
+    "HO2130"
+   ],
+   "nearest": "HO2130",
+   "latest": "HO2130",
+   "traceMs": 8.712883999996848
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2345",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2187",
+   "truthKind": "breakdown",
+   "graphTop": "BD2187",
+   "graphRoots": [
+    "BD2187",
+    "QC01:busy"
+   ],
+   "laterTop": "BD2187",
+   "laterRoots": [
+    "BD2187",
+    "QC01:busy"
+   ],
+   "nearest": "BD2246",
+   "latest": "BD2291",
+   "traceMs": 4.401077999998961
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2379",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD2291",
+   "truthKind": "breakdown",
+   "graphTop": "BD2246",
+   "graphRoots": [
+    "BD2246",
+    "BD2291",
+    "BD2187"
+   ],
+   "laterTop": "BD2246",
+   "laterRoots": [
+    "BD2246",
+    "BD2291",
+    "RTG01:busy"
+   ],
+   "nearest": "BD2291",
+   "latest": "BD2291",
+   "traceMs": 9.213747999998304
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL2712",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD2648",
+   "truthKind": "breakdown",
+   "graphTop": "BD2648",
+   "graphRoots": [
+    "BD2648",
+    "RTG10:busy"
+   ],
+   "laterTop": "BD2648",
+   "laterRoots": [
+    "BD2648",
+    "RTG10:busy"
+   ],
+   "nearest": "BD2648",
+   "latest": "BD2648",
+   "traceMs": 5.000723999997717
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL3505",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3489",
+   "truthKind": "handover",
+   "graphTop": "HO3489",
+   "graphRoots": [
+    "HO3489",
+    "RTG02:busy"
+   ],
+   "laterTop": "HO3489",
+   "laterRoots": [
+    "HO3489",
+    "RTG02:busy"
+   ],
+   "nearest": "HO3510",
+   "latest": "HO3512",
+   "traceMs": 7.473064999998314
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL3506",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3489",
+   "truthKind": "handover",
+   "graphTop": "HO3489",
+   "graphRoots": [
+    "HO3489",
+    "RTG04:busy"
+   ],
+   "laterTop": "HO3489",
+   "laterRoots": [
+    "HO3489",
+    "RTG04:busy"
+   ],
+   "nearest": "BD3480",
+   "latest": "HO3512",
+   "traceMs": 5.5500299999985145
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL3511",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO3497",
+   "truthKind": "handover",
+   "graphTop": "HO3497",
+   "graphRoots": [
+    "HO3497",
+    "QC03:busy",
+    "RTG05:busy"
+   ],
+   "laterTop": "HO3497",
+   "laterRoots": [
+    "HO3497",
+    "QC03:busy",
+    "RTG05:busy"
+   ],
+   "nearest": "HO3495",
+   "latest": "HO3512",
+   "traceMs": 5.563218999999663
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL4329",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF4267",
+   "truthKind": "refuel",
+   "graphTop": "NC3478",
+   "graphRoots": [
+    "NC3478",
+    "RF4267",
+    "RTG01:busy"
+   ],
+   "laterTop": "NC3478",
+   "laterRoots": [
+    "NC3478",
+    "RF4267",
+    "RTG01:busy"
+   ],
+   "nearest": "RF4267",
+   "latest": "RF4267",
+   "traceMs": 13.492497000002913
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL4767",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF4721",
+   "truthKind": "refuel",
+   "graphTop": "RF4721",
+   "graphRoots": [
+    "RF4721",
+    "RTG10:busy",
+    "QC02:busy"
+   ],
+   "laterTop": "RF4721",
+   "laterRoots": [
+    "RF4721",
+    "RTG10:busy",
+    "QC02:busy"
+   ],
+   "nearest": "RF4721",
+   "latest": "RF4770",
+   "traceMs": 7.523334000001341
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL4768",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF4721",
+   "truthKind": "refuel",
+   "graphTop": "RF4721",
+   "graphRoots": [
+    "RF4721",
+    "RTG05:busy",
+    "RS4646"
+   ],
+   "laterTop": "RF4721",
+   "laterRoots": [
+    "RF4721",
+    "RTG05:busy",
+    "RS4646"
+   ],
+   "nearest": "RF4721",
+   "latest": "RF4770",
+   "traceMs": 5.991251999999804
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL4769",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF4721",
+   "truthKind": "refuel",
+   "graphTop": "RF4721",
+   "graphRoots": [
+    "RF4721",
+    "QC01:busy"
+   ],
+   "laterTop": "RF4721",
+   "laterRoots": [
+    "RF4721",
+    "QC01:busy"
+   ],
+   "nearest": "RF4721",
+   "latest": "RF4770",
+   "traceMs": 4.456427999997686
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL4925",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO4888",
+   "truthKind": "handover",
+   "graphTop": "RTG01:busy",
+   "graphRoots": [
+    "RTG01:busy",
+    "HO4888",
+    "RF4721"
+   ],
+   "laterTop": "RTG01:busy",
+   "laterRoots": [
+    "RTG01:busy",
+    "HO4888",
+    "RF4721"
+   ],
+   "nearest": "HO4888",
+   "latest": "BD4904",
+   "traceMs": 8.580539000002318
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL4927",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD4652",
+   "truthKind": "breakdown",
+   "graphTop": "RTG02:busy",
+   "graphRoots": [
+    "RTG02:busy",
+    "BD4652",
+    "RTG10:busy"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "BD4652",
+    "RTG10:busy"
+   ],
+   "nearest": "NC3479",
+   "latest": "BD4904",
+   "traceMs": 9.07453799999712
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL4996",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO4966",
+   "truthKind": "handover",
+   "graphTop": "HO4966",
+   "graphRoots": [
+    "HO4966",
+    "RTG04:busy",
+    "RTG07:busy"
+   ],
+   "laterTop": "HO4966",
+   "laterRoots": [
+    "HO4966",
+    "NC3478",
+    "RTG04:busy"
+   ],
+   "nearest": "NC3478",
+   "latest": "HO4966",
+   "traceMs": 9.59328800000003
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL5019",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD4652",
+   "truthKind": "breakdown",
+   "graphTop": "RTG10:busy",
+   "graphRoots": [
+    "RTG10:busy",
+    "NC3478",
+    "BD4652"
+   ],
+   "laterTop": "RTG10:busy",
+   "laterRoots": [
+    "RTG10:busy",
+    "NC3478",
+    "BD4652"
+   ],
+   "nearest": "NC3478",
+   "latest": "BD4904",
+   "traceMs": 8.019050999999308
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7023",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF5094",
+   "truthKind": "refuel",
+   "graphTop": "RF5094",
+   "graphRoots": [
+    "RF5094"
+   ],
+   "laterTop": "RF5094",
+   "laterRoots": [
+    "RF5094"
+   ],
+   "nearest": "RF5094",
+   "latest": "HO6977",
+   "traceMs": 6.540745000002062
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7037",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF5094",
+   "truthKind": "refuel",
+   "graphTop": "RF5094",
+   "graphRoots": [
+    "RF5094",
+    "RTG08:busy",
+    "RTG10:busy"
+   ],
+   "laterTop": "RF5094",
+   "laterRoots": [
+    "RF5094",
+    "RTG08:busy",
+    "RTG10:busy"
+   ],
+   "nearest": "RF5094",
+   "latest": "HO6977",
+   "traceMs": 8.505692999999155
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7089",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD7042",
+   "truthKind": "breakdown",
+   "graphTop": "RTG02:busy",
+   "graphRoots": [
+    "RTG02:busy",
+    "NC3477",
+    "BD7042"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC3477",
+    "BD7042"
+   ],
+   "nearest": "BD7042",
+   "latest": "HO7101",
+   "traceMs": 6.800237999999808
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7121",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO7109",
+   "truthKind": "handover",
+   "graphTop": "HO7107",
+   "graphRoots": [
+    "HO7107",
+    "HO7109",
+    "RS7083"
+   ],
+   "laterTop": "HO7107",
+   "laterRoots": [
+    "HO7107",
+    "HO7109",
+    "RS7083"
+   ],
+   "nearest": "HO7118",
+   "latest": "HO7120",
+   "traceMs": 10.254847000000154
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7123",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO7102",
+   "truthKind": "handover",
+   "graphTop": "HO6985",
+   "graphRoots": [
+    "HO6985",
+    "BD6986",
+    "BD6987"
+   ],
+   "laterTop": "HO6985",
+   "laterRoots": [
+    "HO6985",
+    "BD6986",
+    "BD6987"
+   ],
+   "nearest": "HO7120",
+   "latest": "HO7128",
+   "traceMs": 6.845625999998447
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7136",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6986",
+   "truthKind": "breakdown",
+   "graphTop": "BD6986",
+   "graphRoots": [
+    "BD6986",
+    "BD6987",
+    "HO7101"
+   ],
+   "laterTop": "BD6986",
+   "laterRoots": [
+    "BD6986",
+    "BD6987",
+    "HO7101"
+   ],
+   "nearest": "HO7150",
+   "latest": "HO7150",
+   "traceMs": 9.393240000001242
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7137",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO7097",
+   "truthKind": "handover",
+   "graphTop": "HO7097",
+   "graphRoots": [
+    "HO7097",
+    "RTG05:busy",
+    "QC03:busy"
+   ],
+   "laterTop": "HO7097",
+   "laterRoots": [
+    "HO7097",
+    "RTG05:busy",
+    "QC03:busy"
+   ],
+   "nearest": "HO7135",
+   "latest": "HO7150",
+   "traceMs": 11.989707000000635
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7138",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6979",
+   "truthKind": "breakdown",
+   "graphTop": "BD6979",
+   "graphRoots": [
+    "BD6979",
+    "BD6980",
+    "BD6981"
+   ],
+   "laterTop": "BD6979",
+   "laterRoots": [
+    "BD6979",
+    "BD6980",
+    "BD6981"
+   ],
+   "nearest": "BD6981",
+   "latest": "HO7150",
+   "traceMs": 6.612879000000248
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7139",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6989",
+   "truthKind": "breakdown",
+   "graphTop": "BD6989",
+   "graphRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "laterTop": "BD6989",
+   "laterRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "nearest": "BD6989",
+   "latest": "HO7150",
+   "traceMs": 18.92285599999741
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7140",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "BD6979",
+   "truthKind": "breakdown",
+   "graphTop": "BD6979",
+   "graphRoots": [
+    "BD6979",
+    "BD6980",
+    "BD6981"
+   ],
+   "laterTop": "BD6979",
+   "laterRoots": [
+    "BD6979",
+    "BD6980",
+    "BD6981"
+   ],
+   "nearest": "BD6981",
+   "latest": "HO7150",
+   "traceMs": 5.396565999999439
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7141",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "BD6986",
+   "truthKind": "breakdown",
+   "graphTop": "BD6986",
+   "graphRoots": [
+    "BD6986",
+    "BD6987",
+    "HO6983"
+   ],
+   "laterTop": "BD6986",
+   "laterRoots": [
+    "BD6986",
+    "BD6987",
+    "HO7101"
+   ],
+   "nearest": "HO7150",
+   "latest": "HO7150",
+   "traceMs": 3.516834000001836
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7142",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD6989",
+   "truthKind": "breakdown",
+   "graphTop": "BD6989",
+   "graphRoots": [
+    "BD6989"
+   ],
+   "laterTop": "BD6989",
+   "laterRoots": [
+    "BD6989"
+   ],
+   "nearest": "BD6989",
+   "latest": "HO7150",
+   "traceMs": 1.2282709999999497
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7151",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6989",
+   "truthKind": "breakdown",
+   "graphTop": "BD6989",
+   "graphRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "laterTop": "BD6989",
+   "laterRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "nearest": "BD6989",
+   "latest": "HO7150",
+   "traceMs": 15.896647999998095
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7157",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6989",
+   "truthKind": "breakdown",
+   "graphTop": "BD6989",
+   "graphRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "laterTop": "BD6989",
+   "laterRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "nearest": "BD6989",
+   "latest": "HO7161",
+   "traceMs": 17.2866240000003
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7162",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6989",
+   "truthKind": "breakdown",
+   "graphTop": "BD6989",
+   "graphRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "laterTop": "BD6989",
+   "laterRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "nearest": "BD6989",
+   "latest": "HO7161",
+   "traceMs": 16.240333000001556
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7166",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6989",
+   "truthKind": "breakdown",
+   "graphTop": "BD6989",
+   "graphRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "laterTop": "BD6989",
+   "laterRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "nearest": "BD6989",
+   "latest": "HO7161",
+   "traceMs": 18.07695800000147
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7170",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD6989",
+   "truthKind": "breakdown",
+   "graphTop": "BD6989",
+   "graphRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "laterTop": "BD6989",
+   "laterRoots": [
+    "BD6989",
+    "BD6979",
+    "BD6980"
+   ],
+   "nearest": "BD6989",
+   "latest": "HO7161",
+   "traceMs": 15.593575999999302
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7219",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD7042",
+   "truthKind": "breakdown",
+   "graphTop": "HO7178",
+   "graphRoots": [
+    "HO7178",
+    "HO7098",
+    "HO7130"
+   ],
+   "laterTop": "HO7098",
+   "laterRoots": [
+    "HO7098",
+    "HO7130",
+    "RTG04:busy"
+   ],
+   "nearest": "HO7178",
+   "latest": "HO7212",
+   "traceMs": 14.33105500000238
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL7414",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO7378",
+   "truthKind": "handover",
+   "graphTop": "BD7042",
+   "graphRoots": [
+    "BD7042",
+    "HO7378"
+   ],
+   "laterTop": "BD7042",
+   "laterRoots": [
+    "BD7042",
+    "HO7378"
+   ],
+   "nearest": "HO7378",
+   "latest": "BD7393",
+   "traceMs": 2.8792880000000878
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL10030",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD9885",
+   "truthKind": "breakdown",
+   "graphTop": "BD9885",
+   "graphRoots": [
+    "BD9885"
+   ],
+   "laterTop": "BD9885",
+   "laterRoots": [
+    "BD9885"
+   ],
+   "nearest": "BD9885",
+   "latest": "BD9880",
+   "traceMs": 1.4674070000000938
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL10138",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD9885",
+   "truthKind": "breakdown",
+   "graphTop": "BD9885",
+   "graphRoots": [
+    "BD9885",
+    "BD9880",
+    "BD9881"
+   ],
+   "laterTop": "BD9885",
+   "laterRoots": [
+    "BD9885",
+    "BD9880",
+    "BD9881"
+   ],
+   "nearest": "BD9885",
+   "latest": "HO10146",
+   "traceMs": 15.852666999999201
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL10139",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD9880",
+   "truthKind": "breakdown",
+   "graphTop": "BD9880",
+   "graphRoots": [
+    "BD9880",
+    "BD9881",
+    "BD9883"
+   ],
+   "laterTop": "BD9880",
+   "laterRoots": [
+    "BD9880",
+    "BD9881",
+    "BD9883"
+   ],
+   "nearest": "BD9881",
+   "latest": "HO10146",
+   "traceMs": 3.510248999999021
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL10140",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD9892",
+   "truthKind": "breakdown",
+   "graphTop": "BD9892",
+   "graphRoots": [
+    "BD9892",
+    "BD9893",
+    "BD9895"
+   ],
+   "laterTop": "BD9892",
+   "laterRoots": [
+    "BD9892",
+    "BD9893",
+    "BD9895"
+   ],
+   "nearest": "BD9892",
+   "latest": "HO10146",
+   "traceMs": 3.4221679999973276
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL10154",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD9885",
+   "truthKind": "breakdown",
+   "graphTop": "BD9885",
+   "graphRoots": [
+    "BD9885",
+    "BD9880",
+    "BD9881"
+   ],
+   "laterTop": "BD9885",
+   "laterRoots": [
+    "BD9885",
+    "BD9880",
+    "BD9881"
+   ],
+   "nearest": "BD9885",
+   "latest": "HO10146",
+   "traceMs": 14.096875999999611
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL10793",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "TL10627",
+   "truthKind": "twistlock",
+   "graphTop": "TL10627",
+   "graphRoots": [
+    "TL10627",
+    "RS10481",
+    "T31:busy"
+   ],
+   "laterTop": "TL10627",
+   "laterRoots": [
+    "TL10627",
+    "RS10481",
+    "T31:busy"
+   ],
+   "nearest": "TL10627",
+   "latest": "TL10795",
+   "traceMs": 2.403686999998172
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL10815",
+   "kind": "order_overdue",
+   "hops": 1,
+   "truth": "TL10627",
+   "truthKind": "twistlock",
+   "graphTop": "WD7789",
+   "graphRoots": [
+    "WD7789"
+   ],
+   "laterTop": "TL10627",
+   "laterRoots": [
+    "TL10627",
+    "RTG05:busy",
+    "RS10481"
+   ],
+   "nearest": "NC7084",
+   "latest": "TL10795",
+   "traceMs": 0.670775999999023
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL11418",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11350",
+   "truthKind": "breakdown",
+   "graphTop": "RTG12:busy",
+   "graphRoots": [
+    "RTG12:busy",
+    "NC7085",
+    "RTG10:busy"
+   ],
+   "laterTop": "RTG12:busy",
+   "laterRoots": [
+    "RTG12:busy",
+    "NC7085",
+    "RTG10:busy"
+   ],
+   "nearest": "BD11350",
+   "latest": "RS11402",
+   "traceMs": 11.350382000000536
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL11455",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11350",
+   "truthKind": "breakdown",
+   "graphTop": "RTG06:busy",
+   "graphRoots": [
+    "RTG06:busy",
+    "RTG08:busy",
+    "BD11350"
+   ],
+   "laterTop": "RTG06:busy",
+   "laterRoots": [
+    "RTG06:busy",
+    "RTG08:busy",
+    "BD11350"
+   ],
+   "nearest": "BD11350",
+   "latest": "RF11446",
+   "traceMs": 8.255804000000353
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL11510",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD11350",
+   "truthKind": "breakdown",
+   "graphTop": "BD11350",
+   "graphRoots": [
+    "BD11350",
+    "T04:busy",
+    "T05:busy"
+   ],
+   "laterTop": "BD11350",
+   "laterRoots": [
+    "BD11350",
+    "T04:busy",
+    "T05:busy"
+   ],
+   "nearest": "BD11350",
+   "latest": "RF11446",
+   "traceMs": 5.866536000001361
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL11537",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11350",
+   "truthKind": "breakdown",
+   "graphTop": "RTG09:busy",
+   "graphRoots": [
+    "RTG09:busy",
+    "BD11350",
+    "RTG10:busy"
+   ],
+   "laterTop": "RTG09:busy",
+   "laterRoots": [
+    "RTG09:busy",
+    "BD11350",
+    "RTG10:busy"
+   ],
+   "nearest": "BD11350",
+   "latest": "RS11517",
+   "traceMs": 6.687494000001607
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL11585",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11350",
+   "truthKind": "breakdown",
+   "graphTop": "BD11350",
+   "graphRoots": [
+    "BD11350",
+    "RTG10:busy",
+    "NC7085"
+   ],
+   "laterTop": "BD11350",
+   "laterRoots": [
+    "BD11350",
+    "RTG10:busy",
+    "NC7085"
+   ],
+   "nearest": "BD11350",
+   "latest": "RF11446",
+   "traceMs": 7.897569000000658
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL11611",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF11446",
+   "truthKind": "refuel",
+   "graphTop": "RF11446",
+   "graphRoots": [
+    "RF11446",
+    "RTG01:busy"
+   ],
+   "laterTop": "RF11446",
+   "laterRoots": [
+    "RF11446",
+    "RTG01:busy"
+   ],
+   "nearest": "BD11350",
+   "latest": "BD11350",
+   "traceMs": 7.493517000002612
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL11771",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11667",
+   "truthKind": "breakdown",
+   "graphTop": "RTG10:busy",
+   "graphRoots": [
+    "RTG10:busy",
+    "NC7085",
+    "BD11667"
+   ],
+   "laterTop": "RTG10:busy",
+   "laterRoots": [
+    "RTG10:busy",
+    "NC7085",
+    "BD11667"
+   ],
+   "nearest": "BD11667",
+   "latest": "BD11667",
+   "traceMs": 5.419137999997474
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL11820",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD11667",
+   "truthKind": "breakdown",
+   "graphTop": "BD11667",
+   "graphRoots": [
+    "BD11667",
+    "RTG01:busy"
+   ],
+   "laterTop": "BD11667",
+   "laterRoots": [
+    "BD11667",
+    "RTG01:busy"
+   ],
+   "nearest": "BD11667",
+   "latest": "BD11667",
+   "traceMs": 6.673844000000827
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL11831",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11667",
+   "truthKind": "breakdown",
+   "graphTop": "RTG02:busy",
+   "graphRoots": [
+    "RTG02:busy",
+    "NC7084",
+    "BD11667"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC7084",
+    "BD11667"
+   ],
+   "nearest": "BD11654",
+   "latest": "BD11667",
+   "traceMs": 5.208367999999609
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL11904",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD11667",
+   "truthKind": "breakdown",
+   "graphTop": "BD11667",
+   "graphRoots": [
+    "BD11667",
+    "RTG01:busy",
+    "RTG05:busy"
+   ],
+   "laterTop": "BD11667",
+   "laterRoots": [
+    "BD11667",
+    "RTG01:busy",
+    "RTG05:busy"
+   ],
+   "nearest": "BD11654",
+   "latest": "RS11911",
+   "traceMs": 7.4725150000012945
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL12154",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "TL12021",
+   "truthKind": "twistlock",
+   "graphTop": "TL12021",
+   "graphRoots": [
+    "TL12021",
+    "RS11930",
+    "T30:busy"
+   ],
+   "laterTop": "TL12021",
+   "laterRoots": [
+    "TL12021",
+    "RS11930",
+    "T30:busy"
+   ],
+   "nearest": "TL12021",
+   "latest": "TL12021",
+   "traceMs": 2.474803000000975
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL12856",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "HO12838",
+   "truthKind": "handover",
+   "graphTop": "HO12838",
+   "graphRoots": [
+    "HO12838"
+   ],
+   "laterTop": "HO12838",
+   "laterRoots": [
+    "HO12838"
+   ],
+   "nearest": "HO12838",
+   "latest": "HO12854",
+   "traceMs": 2.6768949999968754
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL12857",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "HO12840",
+   "truthKind": "handover",
+   "graphTop": "HO12840",
+   "graphRoots": [
+    "HO12840"
+   ],
+   "laterTop": "HO12840",
+   "laterRoots": [
+    "HO12840"
+   ],
+   "nearest": "HO12840",
+   "latest": "HO12854",
+   "traceMs": 1.8773379999984172
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL12861",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO12829",
+   "truthKind": "handover",
+   "graphTop": "HO12829",
+   "graphRoots": [
+    "HO12829",
+    "RTG09:busy",
+    "QC08:busy"
+   ],
+   "laterTop": "HO12829",
+   "laterRoots": [
+    "HO12829",
+    "RTG09:busy",
+    "QC08:busy"
+   ],
+   "nearest": "HO12852",
+   "latest": "HO12858",
+   "traceMs": 5.374923000003037
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL12874",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO12859",
+   "truthKind": "handover",
+   "graphTop": "HO12834",
+   "graphRoots": [
+    "HO12834",
+    "NC7085",
+    "QC06:busy"
+   ],
+   "laterTop": "NC7085",
+   "laterRoots": [
+    "NC7085",
+    "HO12859",
+    "QC06:busy"
+   ],
+   "nearest": "HO12834",
+   "latest": "HO12889",
+   "traceMs": 5.368908999997075
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL12901",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "BD12695",
+   "truthKind": "breakdown",
+   "graphTop": "BD12695",
+   "graphRoots": [
+    "BD12695",
+    "HO12840",
+    "HO12842"
+   ],
+   "laterTop": "BD12695",
+   "laterRoots": [
+    "BD12695",
+    "HO12854",
+    "RTG09:busy"
+   ],
+   "nearest": "HO12914",
+   "latest": "HO12914",
+   "traceMs": 8.972850999998627
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL12917",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "BD12759",
+   "truthKind": "breakdown",
+   "graphTop": "BD12759",
+   "graphRoots": [
+    "BD12759",
+    "HO12858",
+    "HO12825"
+   ],
+   "laterTop": "BD12759",
+   "laterRoots": [
+    "BD12759",
+    "HO12858",
+    "HO12825"
+   ],
+   "nearest": "HO12867",
+   "latest": "HO12914",
+   "traceMs": 9.326053999997384
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL13050",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD12759",
+   "truthKind": "breakdown",
+   "graphTop": "BD12759",
+   "graphRoots": [
+    "BD12759",
+    "HO12858",
+    "HO12825"
+   ],
+   "laterTop": "BD12759",
+   "laterRoots": [
+    "BD12759",
+    "HO12858",
+    "HO12825"
+   ],
+   "nearest": "HO12961",
+   "latest": "HO13031",
+   "traceMs": 8.091025000001537
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL13070",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "RF12962",
+   "truthKind": "refuel",
+   "graphTop": "HO12943",
+   "graphRoots": [
+    "HO12943",
+    "HO12818",
+    "HO12865"
+   ],
+   "laterTop": "HO12943",
+   "laterRoots": [
+    "HO12943",
+    "HO12818",
+    "HO12865"
+   ],
+   "nearest": "HO13031",
+   "latest": "RF13063",
+   "traceMs": 9.17790299999615
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14295",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "NC12817",
+   "graphRoots": [
+    "NC12817",
+    "BD14165",
+    "T24:busy"
+   ],
+   "laterTop": "NC12817",
+   "laterRoots": [
+    "NC12817",
+    "BD14165",
+    "T24:busy"
+   ],
+   "nearest": "NC12817",
+   "latest": "BD14210",
+   "traceMs": 13.232210999995004
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14315",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165",
+    "RTG05:busy",
+    "RS14156"
+   ],
+   "laterTop": "NC12817",
+   "laterRoots": [
+    "NC12817",
+    "BD14165",
+    "RTG05:busy"
+   ],
+   "nearest": "NC12817",
+   "latest": "BD14210",
+   "traceMs": 13.224934999998368
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14326",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165",
+    "RS14015"
+   ],
+   "laterTop": "NC12817",
+   "laterRoots": [
+    "NC12817",
+    "BD14165",
+    "RS14015"
+   ],
+   "nearest": "NC12817",
+   "latest": "BD14210",
+   "traceMs": 7.320973999994749
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14423",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165"
+   ],
+   "laterTop": "NC12817",
+   "laterRoots": [
+    "NC12817",
+    "BD14165",
+    "T03:busy"
+   ],
+   "nearest": "NC12817",
+   "latest": "BD14210",
+   "traceMs": 4.217672999999195
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14475",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165"
+   ],
+   "laterTop": "BD14165",
+   "laterRoots": [
+    "BD14165",
+    "NC12817",
+    "BD14210"
+   ],
+   "nearest": "NC12817",
+   "latest": "BD14210",
+   "traceMs": 7.495647999996436
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14488",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165"
+   ],
+   "laterTop": "BD14165",
+   "laterRoots": [
+    "BD14165",
+    "NC12817"
+   ],
+   "nearest": "BD14165",
+   "latest": "BD14210",
+   "traceMs": 3.762899000001198
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14496",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14210",
+   "graphRoots": [
+    "BD14210",
+    "RTG10:busy",
+    "BD14165"
+   ],
+   "laterTop": "BD14210",
+   "laterRoots": [
+    "BD14210",
+    "RTG10:busy",
+    "RTG11:busy"
+   ],
+   "nearest": "BD14210",
+   "latest": "BD14210",
+   "traceMs": 15.464765000004263
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14504",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165"
+   ],
+   "laterTop": "BD14165",
+   "laterRoots": [
+    "BD14165",
+    "NC12817",
+    "RTG04:busy"
+   ],
+   "nearest": "NC12817",
+   "latest": "BD14210",
+   "traceMs": 2.7906109999967157
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14542",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165"
+   ],
+   "laterTop": "BD14165",
+   "laterRoots": [
+    "BD14165",
+    "NC12817"
+   ],
+   "nearest": "NC12817",
+   "latest": "RS14517",
+   "traceMs": 3.8120599999965634
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14543",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165"
+   ],
+   "laterTop": "BD14165",
+   "laterRoots": [
+    "BD14165",
+    "NC12817",
+    "BD14210"
+   ],
+   "nearest": "NC12817",
+   "latest": "RS14517",
+   "traceMs": 2.919299000001047
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14546",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF14508",
+   "truthKind": "refuel",
+   "graphTop": "RF14508",
+   "graphRoots": [
+    "RF14508"
+   ],
+   "laterTop": "RF14508",
+   "laterRoots": [
+    "RF14508"
+   ],
+   "nearest": "RF14508",
+   "latest": "RS14517",
+   "traceMs": 1.8151270000016666
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14588",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165",
+    "RTG01:busy",
+    "RTG07:busy"
+   ],
+   "laterTop": "RTG07:busy",
+   "laterRoots": [
+    "RTG07:busy"
+   ],
+   "nearest": "BD14210",
+   "latest": "RF14508",
+   "traceMs": 16.686447000000044
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14592",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF14508",
+   "truthKind": "refuel",
+   "graphTop": "RF14508",
+   "graphRoots": [
+    "RF14508",
+    "RTG06:busy"
+   ],
+   "laterTop": "RF14508",
+   "laterRoots": [
+    "RF14508",
+    "RTG06:busy"
+   ],
+   "nearest": "NC12817",
+   "latest": "RF14508",
+   "traceMs": 7.542914999998175
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14621",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF14508",
+   "truthKind": "refuel",
+   "graphTop": "RF14508",
+   "graphRoots": [
+    "RF14508",
+    "RS14451"
+   ],
+   "laterTop": "RF14508",
+   "laterRoots": [
+    "RF14508",
+    "RS14451"
+   ],
+   "nearest": "NC12817",
+   "latest": "RS14637",
+   "traceMs": 4.052857999995467
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14632",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF14508",
+   "truthKind": "refuel",
+   "graphTop": "RF14508",
+   "graphRoots": [
+    "RF14508",
+    "RTG11:busy"
+   ],
+   "laterTop": "RF14508",
+   "laterRoots": [
+    "RF14508",
+    "RTG11:busy"
+   ],
+   "nearest": "RF14508",
+   "latest": "RS14637",
+   "traceMs": 3.807220000002417
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14652",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165",
+    "RF14508"
+   ],
+   "laterTop": "RTG08:busy",
+   "laterRoots": [
+    "RTG08:busy"
+   ],
+   "nearest": "BD14165",
+   "latest": "RS14637",
+   "traceMs": 13.742190000004484
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14699",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165",
+    "RTG10:busy"
+   ],
+   "laterTop": "BD14165",
+   "laterRoots": [
+    "BD14165",
+    "NC12817",
+    "RTG07:busy"
+   ],
+   "nearest": "RF14693",
+   "latest": "RF14693",
+   "traceMs": 8.443290999995952
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14702",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165",
+    "RTG05:busy"
+   ],
+   "laterTop": "BD14165",
+   "laterRoots": [
+    "BD14165",
+    "NC12817",
+    "BD14210"
+   ],
+   "nearest": "RF14693",
+   "latest": "RF14693",
+   "traceMs": 6.618324000002758
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14713",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF14508",
+   "truthKind": "refuel",
+   "graphTop": "RF14508",
+   "graphRoots": [
+    "RF14508",
+    "RTG07:busy"
+   ],
+   "laterTop": "RF14508",
+   "laterRoots": [
+    "RF14508",
+    "RTG08:busy",
+    "RTG07:busy"
+   ],
+   "nearest": "RF14693",
+   "latest": "RF14706",
+   "traceMs": 8.133985000000393
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14739",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "RS14517",
+   "graphRoots": [
+    "RS14517",
+    "RS14451"
+   ],
+   "laterTop": "RS14517",
+   "laterRoots": [
+    "RS14517",
+    "RTG12:busy",
+    "RS14451"
+   ],
+   "nearest": "NC12817",
+   "latest": "RF14706",
+   "traceMs": 11.423769000000902
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL14744",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14165",
+   "truthKind": "breakdown",
+   "graphTop": "BD14165",
+   "graphRoots": [
+    "BD14165",
+    "RTG05:busy"
+   ],
+   "laterTop": "BD14165",
+   "laterRoots": [
+    "BD14165",
+    "NC12817",
+    "RTG05:busy"
+   ],
+   "nearest": "NC12817",
+   "latest": "RF14706",
+   "traceMs": 8.332753999995475
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL15700",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF15597",
+   "truthKind": "refuel",
+   "graphTop": "RF15597",
+   "graphRoots": [
+    "RF15597",
+    "RF15579",
+    "RTG01:busy"
+   ],
+   "laterTop": "RF15597",
+   "laterRoots": [
+    "RF15597",
+    "RTG11:busy",
+    "RTG01:busy"
+   ],
+   "nearest": "RF15597",
+   "latest": "BD15705",
+   "traceMs": 15.078822000003129
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL15777",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF15597",
+   "truthKind": "refuel",
+   "graphTop": "RF15597",
+   "graphRoots": [
+    "RF15597"
+   ],
+   "laterTop": "RF15597",
+   "laterRoots": [
+    "RF15597"
+   ],
+   "nearest": "RF15597",
+   "latest": "TL15735",
+   "traceMs": 3.1398649999973713
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL15778",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF15597",
+   "truthKind": "refuel",
+   "graphTop": "RF15597",
+   "graphRoots": [
+    "RF15597",
+    "RTG11:busy",
+    "RTG07:busy"
+   ],
+   "laterTop": "RF15597",
+   "laterRoots": [
+    "RF15597",
+    "RTG11:busy",
+    "RTG07:busy"
+   ],
+   "nearest": "RF15564",
+   "latest": "RS15783",
+   "traceMs": 20.05686699999933
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL15855",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD15705",
+   "truthKind": "breakdown",
+   "graphTop": "BD15705",
+   "graphRoots": [
+    "BD15705",
+    "T02:busy",
+    "RS15683"
+   ],
+   "laterTop": "BD15705",
+   "laterRoots": [
+    "BD15705",
+    "T02:busy",
+    "RS15683"
+   ],
+   "nearest": "BD15705",
+   "latest": "RF15847",
+   "traceMs": 5.670060000004014
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL16338",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF16205",
+   "truthKind": "refuel",
+   "graphTop": "RF16205",
+   "graphRoots": [
+    "RF16205"
+   ],
+   "laterTop": "RF16205",
+   "laterRoots": [
+    "RF16205"
+   ],
+   "nearest": "RF16205",
+   "latest": "RF16253",
+   "traceMs": 3.0953799999988405
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL16389",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF16205",
+   "truthKind": "refuel",
+   "graphTop": "RF16205",
+   "graphRoots": [
+    "RF16205"
+   ],
+   "laterTop": "RF16205",
+   "laterRoots": [
+    "RF16205"
+   ],
+   "nearest": "BD16178",
+   "latest": "BD16178",
+   "traceMs": 6.492997000001196
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL16670",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO16651",
+   "truthKind": "handover",
+   "graphTop": "RTG09:busy",
+   "graphRoots": [
+    "RTG09:busy",
+    "T27:busy",
+    "HO16651"
+   ],
+   "laterTop": "RTG09:busy",
+   "laterRoots": [
+    "RTG09:busy",
+    "T27:busy",
+    "HO16651"
+   ],
+   "nearest": "HO16650",
+   "latest": "HO16677",
+   "traceMs": 11.031002000003355
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL16685",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "HO16651",
+   "truthKind": "handover",
+   "graphTop": "HO16651",
+   "graphRoots": [
+    "HO16651",
+    "RF16205"
+   ],
+   "laterTop": "HO16651",
+   "laterRoots": [
+    "HO16651",
+    "RF16205"
+   ],
+   "nearest": "HO16651",
+   "latest": "HO16690",
+   "traceMs": 3.1140919999961625
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL16709",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO16674",
+   "truthKind": "handover",
+   "graphTop": "HO16658",
+   "graphRoots": [
+    "HO16658",
+    "HO16661",
+    "HO16674"
+   ],
+   "laterTop": "RTG11:busy",
+   "laterRoots": [
+    "RTG11:busy",
+    "HO16661",
+    "HO16674"
+   ],
+   "nearest": "NC16648",
+   "latest": "HO16707",
+   "traceMs": 12.152676000005158
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL16718",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO16686",
+   "truthKind": "handover",
+   "graphTop": "NC16648",
+   "graphRoots": [
+    "NC16648",
+    "NC12817",
+    "HO16686"
+   ],
+   "laterTop": "NC16648",
+   "laterRoots": [
+    "NC16648",
+    "NC12817",
+    "HO16686"
+   ],
+   "nearest": "NC16648",
+   "latest": "HO16720",
+   "traceMs": 5.531456999997317
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL17156",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF17090",
+   "truthKind": "refuel",
+   "graphTop": "RF17090",
+   "graphRoots": [
+    "RF17090"
+   ],
+   "laterTop": "RF17090",
+   "laterRoots": [
+    "RF17090"
+   ],
+   "nearest": "RF17090",
+   "latest": "RF17090",
+   "traceMs": 3.1045969999977387
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL17215",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF17090",
+   "truthKind": "refuel",
+   "graphTop": "RF17090",
+   "graphRoots": [
+    "RF17090",
+    "HO16843",
+    "QC08:busy"
+   ],
+   "laterTop": "RF17090",
+   "laterRoots": [
+    "RF17090",
+    "HO16843",
+    "QC08:busy"
+   ],
+   "nearest": "RF17090",
+   "latest": "RF17197",
+   "traceMs": 5.583102999997209
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL17251",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF17180",
+   "truthKind": "refuel",
+   "graphTop": "RF17180",
+   "graphRoots": [
+    "RF17180",
+    "RTG05:busy"
+   ],
+   "laterTop": "RF17180",
+   "laterRoots": [
+    "RF17180",
+    "RTG05:busy"
+   ],
+   "nearest": "RF17228",
+   "latest": "RF17228",
+   "traceMs": 8.878774999997404
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL17258",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF17180",
+   "truthKind": "refuel",
+   "graphTop": "RF17180",
+   "graphRoots": [
+    "RF17180"
+   ],
+   "laterTop": "RF17180",
+   "laterRoots": [
+    "RF17180"
+   ],
+   "nearest": "RF17180",
+   "latest": "RF17228",
+   "traceMs": 2.1736610000007204
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL17360",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "NC16764",
+   "truthKind": "nocrew",
+   "graphTop": "NC16764",
+   "graphRoots": [
+    "NC16764",
+    "RTG09:busy",
+    "RTG12:busy"
+   ],
+   "laterTop": "NC16764",
+   "laterRoots": [
+    "NC16764",
+    "RTG09:busy",
+    "RTG12:busy"
+   ],
+   "nearest": "NC16764",
+   "latest": "BD17224",
+   "traceMs": 18.019799000001512
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL17650",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "TL17503",
+   "truthKind": "twistlock",
+   "graphTop": "TL17503",
+   "graphRoots": [
+    "TL17503",
+    "RF17403",
+    "RS17483"
+   ],
+   "laterTop": "TL17503",
+   "laterRoots": [
+    "TL17503",
+    "RF17403",
+    "RS17483"
+   ],
+   "nearest": "TL17503",
+   "latest": "RS17628",
+   "traceMs": 9.195105999999214
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL18084",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD17836",
+   "truthKind": "breakdown",
+   "graphTop": "BD17836",
+   "graphRoots": [
+    "BD17836"
+   ],
+   "laterTop": "BD17836",
+   "laterRoots": [
+    "BD17836"
+   ],
+   "nearest": "BD17836",
+   "latest": "RF18049",
+   "traceMs": 6.095859000000928
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL18126",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD17836",
+   "truthKind": "breakdown",
+   "graphTop": "BD17836",
+   "graphRoots": [
+    "BD17836"
+   ],
+   "laterTop": "BD17836",
+   "laterRoots": [
+    "BD17836",
+    "RTG06:busy",
+    "RTG02:busy"
+   ],
+   "nearest": "BD17836",
+   "latest": "RS18131",
+   "traceMs": 7.341206999997667
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL18179",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD17836",
+   "truthKind": "breakdown",
+   "graphTop": "BD17836",
+   "graphRoots": [
+    "BD17836"
+   ],
+   "laterTop": "BD17836",
+   "laterRoots": [
+    "BD17836"
+   ],
+   "nearest": "BD17836",
+   "latest": "RF18196",
+   "traceMs": 6.575174999998126
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL18264",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD17836",
+   "truthKind": "breakdown",
+   "graphTop": "BD17836",
+   "graphRoots": [
+    "BD17836"
+   ],
+   "laterTop": "BD17836",
+   "laterRoots": [
+    "BD17836",
+    "RTG06:busy",
+    "T11:busy"
+   ],
+   "nearest": "BD17836",
+   "latest": "RF18196",
+   "traceMs": 6.586264999998093
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL18316",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD17836",
+   "truthKind": "breakdown",
+   "graphTop": "BD17836",
+   "graphRoots": [
+    "BD17836"
+   ],
+   "laterTop": "BD17836",
+   "laterRoots": [
+    "BD17836"
+   ],
+   "nearest": "BD17836",
+   "latest": "BD17836",
+   "traceMs": 6.092686000003596
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL18323",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD17836",
+   "truthKind": "breakdown",
+   "graphTop": "BD17836",
+   "graphRoots": [
+    "BD17836"
+   ],
+   "laterTop": "BD17836",
+   "laterRoots": [
+    "BD17836"
+   ],
+   "nearest": "BD17836",
+   "latest": "BD17836",
+   "traceMs": 4.364350999996532
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL18382",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD17836",
+   "truthKind": "breakdown",
+   "graphTop": "RTG06:busy",
+   "graphRoots": [
+    "RTG06:busy",
+    "RTG10:busy",
+    "RTG05:busy"
+   ],
+   "laterTop": "RTG06:busy",
+   "laterRoots": [
+    "RTG06:busy",
+    "RTG10:busy",
+    "RTG05:busy"
+   ],
+   "nearest": "NC16764",
+   "latest": "RF18352",
+   "traceMs": 16.567370000004303
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL18419",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD17836",
+   "truthKind": "breakdown",
+   "graphTop": "BD17836",
+   "graphRoots": [
+    "BD17836"
+   ],
+   "laterTop": "BD17836",
+   "laterRoots": [
+    "BD17836",
+    "RTG04:busy",
+    "RTG07:busy"
+   ],
+   "nearest": "BD17836",
+   "latest": "RS18426",
+   "traceMs": 4.619901999998547
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19432",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "NC16764",
+   "truthKind": "nocrew",
+   "graphTop": "NC16764",
+   "graphRoots": [
+    "NC16764",
+    "RTG07:busy",
+    "RTG02:busy"
+   ],
+   "laterTop": "NC16764",
+   "laterRoots": [
+    "NC16764",
+    "RTG07:busy",
+    "RTG02:busy"
+   ],
+   "nearest": "NC16764",
+   "latest": "BD19275",
+   "traceMs": 21.32685499999934
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19582",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486"
+   ],
+   "nearest": "BD19486",
+   "latest": "BD19486",
+   "traceMs": 3.7548510000051465
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19722",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "NC16764",
+   "truthKind": "nocrew",
+   "graphTop": "NC16764",
+   "graphRoots": [
+    "NC16764",
+    "BD19486",
+    "T18:busy"
+   ],
+   "laterTop": "NC16764",
+   "laterRoots": [
+    "NC16764",
+    "RTG02:busy",
+    "NC16648"
+   ],
+   "nearest": "NC16764",
+   "latest": "BD19486",
+   "traceMs": 19.768081999995047
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19754",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486",
+    "RTG05:busy",
+    "RTG01:busy"
+   ],
+   "nearest": "BD19486",
+   "latest": "BD19486",
+   "traceMs": 6.438118999998551
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19797",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486"
+   ],
+   "nearest": "BD19486",
+   "latest": "BD19796",
+   "traceMs": 6.005277000003844
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19834",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486",
+    "RTG05:busy",
+    "T04:busy"
+   ],
+   "nearest": "BD19486",
+   "latest": "BD19796",
+   "traceMs": 6.356383999998798
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19836",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486",
+    "NC16764",
+    "RTG02:busy"
+   ],
+   "nearest": "BD19486",
+   "latest": "BD19796",
+   "traceMs": 6.184069000002637
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19900",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486"
+   ],
+   "nearest": "BD19486",
+   "latest": "RS19874",
+   "traceMs": 6.089757000001555
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19907",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486",
+    "NC16764",
+    "RTG02:busy"
+   ],
+   "nearest": "NC16764",
+   "latest": "BD19796",
+   "traceMs": 5.919307999996818
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19936",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "NC16764",
+   "truthKind": "nocrew",
+   "graphTop": "NC16764",
+   "graphRoots": [
+    "NC16764",
+    "BD19486",
+    "RTG08:busy"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC16648",
+    "NC16764"
+   ],
+   "nearest": "NC16764",
+   "latest": "BD19796",
+   "traceMs": 19.801723999997193
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19948",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486",
+    "RTG11:busy",
+    "RTG06:busy"
+   ],
+   "nearest": "BD19486",
+   "latest": "NC19955",
+   "traceMs": 10.010051999997813
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19984",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO19979",
+   "truthKind": "handover",
+   "graphTop": "RS19874",
+   "graphRoots": [
+    "RS19874",
+    "HO19979",
+    "RTG05:busy"
+   ],
+   "laterTop": "RS19874",
+   "laterRoots": [
+    "RS19874",
+    "HO19979",
+    "RTG05:busy"
+   ],
+   "nearest": "HO19967",
+   "latest": "HO19983",
+   "traceMs": 11.702001000005112
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19987",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486",
+    "HO19965",
+    "RTG09:busy"
+   ],
+   "nearest": "HO19972",
+   "latest": "HO19992",
+   "traceMs": 5.948177999998734
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19994",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486",
+    "RTG02:busy",
+    "NC19955"
+   ],
+   "nearest": "BD19486",
+   "latest": "HO19992",
+   "traceMs": 4.086108000003151
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL19997",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486"
+   ],
+   "nearest": "HO19972",
+   "latest": "HO19992",
+   "traceMs": 5.793825000000652
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL20001",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO19979",
+   "truthKind": "handover",
+   "graphTop": "HO19979",
+   "graphRoots": [
+    "HO19979",
+    "RTG08:busy"
+   ],
+   "laterTop": "HO19979",
+   "laterRoots": [
+    "HO19979",
+    "RTG08:busy"
+   ],
+   "nearest": "HO19977",
+   "latest": "HO19992",
+   "traceMs": 9.228411000003689
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL20019",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO19989",
+   "truthKind": "handover",
+   "graphTop": "NC19955",
+   "graphRoots": [
+    "NC19955",
+    "NC16648",
+    "HO19989"
+   ],
+   "laterTop": "NC19955",
+   "laterRoots": [
+    "NC19955",
+    "NC16648",
+    "HO19989"
+   ],
+   "nearest": "HO19991",
+   "latest": "HO20018",
+   "traceMs": 8.597011999998358
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL20021",
+   "kind": "equipment_idle",
+   "hops": 3,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486",
+    "T02:busy",
+    "RTG08:busy"
+   ],
+   "laterTop": "HO19967",
+   "laterRoots": [
+    "HO19967",
+    "RTG08:busy"
+   ],
+   "nearest": "HO19989",
+   "latest": "HO20018",
+   "traceMs": 15.308704000002763
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL20022",
+   "kind": "equipment_idle",
+   "hops": 3,
+   "truth": "BD19486",
+   "truthKind": "breakdown",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486",
+    "T15:busy"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486",
+    "T15:busy"
+   ],
+   "nearest": "HO19989",
+   "latest": "HO20018",
+   "traceMs": 11.329673000000184
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL20046",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO19989",
+   "truthKind": "handover",
+   "graphTop": "NC19955",
+   "graphRoots": [
+    "NC19955",
+    "NC16648",
+    "HO19989"
+   ],
+   "laterTop": "NC19955",
+   "laterRoots": [
+    "NC19955",
+    "NC16648",
+    "HO19989"
+   ],
+   "nearest": "NC19955",
+   "latest": "HO20047",
+   "traceMs": 6.457161000005726
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL20071",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO20049",
+   "truthKind": "handover",
+   "graphTop": "BD19486",
+   "graphRoots": [
+    "BD19486",
+    "HO20049"
+   ],
+   "laterTop": "BD19486",
+   "laterRoots": [
+    "BD19486",
+    "HO19967",
+    "HO20038"
+   ],
+   "nearest": "HO20038",
+   "latest": "RS20067",
+   "traceMs": 6.0452579999982845
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL20331",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "TL20222",
+   "truthKind": "twistlock",
+   "graphTop": "TL20222",
+   "graphRoots": [
+    "TL20222",
+    "TL20131",
+    "HO20055"
+   ],
+   "laterTop": "TL20222",
+   "laterRoots": [
+    "TL20222",
+    "TL20131",
+    "HO20055"
+   ],
+   "nearest": "NC19955",
+   "latest": "RF20296",
+   "traceMs": 4.802683000001707
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL21025",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF20891",
+   "truthKind": "refuel",
+   "graphTop": "RF20891",
+   "graphRoots": [
+    "RF20891"
+   ],
+   "laterTop": "RF20891",
+   "laterRoots": [
+    "RF20891"
+   ],
+   "nearest": "RF20891",
+   "latest": "RF20995",
+   "traceMs": 5.198529000001145
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL21096",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF20995",
+   "truthKind": "refuel",
+   "graphTop": "RF20995",
+   "graphRoots": [
+    "RF20995"
+   ],
+   "laterTop": "RF20995",
+   "laterRoots": [
+    "RF20995"
+   ],
+   "nearest": "RF20995",
+   "latest": "RS21093",
+   "traceMs": 4.532830999996804
+  },
+  {
+   "scenario": "overlap",
+   "seed": 1,
+   "alarm": "AL22541",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF22425",
+   "truthKind": "refuel",
+   "graphTop": "RF22425",
+   "graphRoots": [
+    "RF22425"
+   ],
+   "laterTop": "RF22425",
+   "laterRoots": [
+    "RF22425"
+   ],
+   "nearest": "RF22425",
+   "latest": "RS22519",
+   "traceMs": 5.521544999995967
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL1747",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD1727",
+   "truthKind": "breakdown",
+   "graphTop": "BD1727",
+   "graphRoots": [
+    "BD1727"
+   ],
+   "laterTop": "BD1727",
+   "laterRoots": [
+    "BD1727"
+   ],
+   "nearest": "BD1727",
+   "latest": "BD1727",
+   "traceMs": 2.3112120000005234
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL1749",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD1739",
+   "truthKind": "breakdown",
+   "graphTop": "BD1739",
+   "graphRoots": [
+    "BD1739"
+   ],
+   "laterTop": "BD1739",
+   "laterRoots": [
+    "BD1739"
+   ],
+   "nearest": "BD1739",
+   "latest": "BD1727",
+   "traceMs": 1.8885539999973844
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL1750",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD1734",
+   "truthKind": "breakdown",
+   "graphTop": "HO1733",
+   "graphRoots": [
+    "HO1733",
+    "BD1734",
+    "BD1735"
+   ],
+   "laterTop": "BD1734",
+   "laterRoots": [
+    "BD1734",
+    "HO1733",
+    "BD1736"
+   ],
+   "nearest": "BD1734",
+   "latest": "BD1727",
+   "traceMs": 3.771897999999055
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL1771",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO1764",
+   "truthKind": "handover",
+   "graphTop": "BD1738",
+   "graphRoots": [
+    "BD1738",
+    "HO1753",
+    "HO1764"
+   ],
+   "laterTop": "BD1738",
+   "laterRoots": [
+    "BD1738",
+    "HO1753",
+    "HO1764"
+   ],
+   "nearest": "HO1770",
+   "latest": "HO1770",
+   "traceMs": 4.2250720000010915
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL1773",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD1767",
+   "truthKind": "breakdown",
+   "graphTop": "BD1736",
+   "graphRoots": [
+    "BD1736",
+    "BD1737",
+    "HO1752"
+   ],
+   "laterTop": "BD1736",
+   "laterRoots": [
+    "BD1736",
+    "BD1737",
+    "HO1752"
+   ],
+   "nearest": "BD1740",
+   "latest": "HO1770",
+   "traceMs": 5.718941999999515
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL1774",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD1727",
+   "truthKind": "breakdown",
+   "graphTop": "BD1727",
+   "graphRoots": [
+    "BD1727",
+    "BD1739",
+    "BD1736"
+   ],
+   "laterTop": "BD1727",
+   "laterRoots": [
+    "BD1727",
+    "BD1739",
+    "BD1736"
+   ],
+   "nearest": "BD1727",
+   "latest": "HO1770",
+   "traceMs": 10.807254999999714
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL1807",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO1795",
+   "truthKind": "handover",
+   "graphTop": "HO1795",
+   "graphRoots": [
+    "HO1795",
+    "HO1758",
+    "HO1764"
+   ],
+   "laterTop": "HO1795",
+   "laterRoots": [
+    "HO1795",
+    "HO1764",
+    "HO1758"
+   ],
+   "nearest": "HO1795",
+   "latest": "HO1795",
+   "traceMs": 9.589750999999524
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL1924",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD1876",
+   "truthKind": "breakdown",
+   "graphTop": "BD1876",
+   "graphRoots": [
+    "BD1876",
+    "HO1855"
+   ],
+   "laterTop": "BD1876",
+   "laterRoots": [
+    "BD1876",
+    "HO1855"
+   ],
+   "nearest": "BD1876",
+   "latest": "BD1885",
+   "traceMs": 3.3984110000019427
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2033",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD1885",
+   "truthKind": "breakdown",
+   "graphTop": "BD1885",
+   "graphRoots": [
+    "BD1885",
+    "QC03:busy"
+   ],
+   "laterTop": "BD1885",
+   "laterRoots": [
+    "BD1885",
+    "QC03:busy"
+   ],
+   "nearest": "BD1885",
+   "latest": "HO2031",
+   "traceMs": 3.5800100000051316
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2052",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2041",
+   "truthKind": "handover",
+   "graphTop": "RTG07:busy",
+   "graphRoots": [
+    "RTG07:busy",
+    "HO2041",
+    "RS1975"
+   ],
+   "laterTop": "RTG07:busy",
+   "laterRoots": [
+    "RTG07:busy",
+    "HO2041",
+    "RS1975"
+   ],
+   "nearest": "HO2040",
+   "latest": "BD2056",
+   "traceMs": 4.589857999999367
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2053",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2037",
+   "truthKind": "handover",
+   "graphTop": "HO1950",
+   "graphRoots": [
+    "HO1950",
+    "HO2037",
+    "RS2004"
+   ],
+   "laterTop": "HO1950",
+   "laterRoots": [
+    "HO1950",
+    "HO2037",
+    "RS2004"
+   ],
+   "nearest": "HO2037",
+   "latest": "BD2056",
+   "traceMs": 3.582149000001664
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2057",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2037",
+   "truthKind": "handover",
+   "graphTop": "NC7",
+   "graphRoots": [
+    "NC7",
+    "BD2024",
+    "HO2028"
+   ],
+   "laterTop": "NC7",
+   "laterRoots": [
+    "NC7",
+    "BD2024",
+    "HO2028"
+   ],
+   "nearest": "NC2039",
+   "latest": "BD2056",
+   "traceMs": 8.763623999999254
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2060",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO2031",
+   "truthKind": "handover",
+   "graphTop": "HO2031",
+   "graphRoots": [
+    "HO2031",
+    "RTG01:busy",
+    "RS2013"
+   ],
+   "laterTop": "HO2031",
+   "laterRoots": [
+    "HO2031",
+    "RTG01:busy",
+    "RS2013"
+   ],
+   "nearest": "HO2037",
+   "latest": "BD2056",
+   "traceMs": 4.579468000003544
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2064",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "BD2024",
+   "truthKind": "breakdown",
+   "graphTop": "BD2024",
+   "graphRoots": [
+    "BD2024",
+    "NC7",
+    "HO2028"
+   ],
+   "laterTop": "BD2024",
+   "laterRoots": [
+    "BD2024",
+    "NC7",
+    "HO2028"
+   ],
+   "nearest": "HO2040",
+   "latest": "HO2063",
+   "traceMs": 6.545469000004232
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2083",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2056",
+   "truthKind": "breakdown",
+   "graphTop": "BD2056",
+   "graphRoots": [
+    "BD2056",
+    "HO2026"
+   ],
+   "laterTop": "BD2056",
+   "laterRoots": [
+    "BD2056",
+    "HO2026"
+   ],
+   "nearest": "BD2056",
+   "latest": "HO2082",
+   "traceMs": 4.2320009999966715
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2084",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2056",
+   "truthKind": "breakdown",
+   "graphTop": "BD2056",
+   "graphRoots": [
+    "BD2056",
+    "HO2030",
+    "RTG01:busy"
+   ],
+   "laterTop": "BD2056",
+   "laterRoots": [
+    "BD2056",
+    "HO2030",
+    "RTG01:busy"
+   ],
+   "nearest": "BD2056",
+   "latest": "HO2082",
+   "traceMs": 3.2712850000025355
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2102",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD2024",
+   "truthKind": "breakdown",
+   "graphTop": "BD2024",
+   "graphRoots": [
+    "BD2024",
+    "HO2028",
+    "HO2040"
+   ],
+   "laterTop": "BD2024",
+   "laterRoots": [
+    "BD2024",
+    "HO2028",
+    "RTG01:busy"
+   ],
+   "nearest": "BD2024",
+   "latest": "RS2097",
+   "traceMs": 3.721108000005188
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2201",
+   "kind": "yard_productivity",
+   "hops": 1,
+   "truth": "BD1885",
+   "truthKind": "breakdown",
+   "graphTop": "BD1885",
+   "graphRoots": [
+    "BD1885",
+    "BD2056"
+   ],
+   "laterTop": "BD1885",
+   "laterRoots": [
+    "BD1885",
+    "BD2056"
+   ],
+   "nearest": "BD1885",
+   "latest": "RS2188",
+   "traceMs": 6.621153000000049
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2272",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2226",
+   "truthKind": "breakdown",
+   "graphTop": "BD2226",
+   "graphRoots": [
+    "BD2226",
+    "RS2186",
+    "RTG11:busy"
+   ],
+   "laterTop": "BD2226",
+   "laterRoots": [
+    "BD2226",
+    "RS2186",
+    "RTG11:busy"
+   ],
+   "nearest": "BD2226",
+   "latest": "RS2265",
+   "traceMs": 4.453209999999672
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2292",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2226",
+   "truthKind": "breakdown",
+   "graphTop": "BD2226",
+   "graphRoots": [
+    "BD2226"
+   ],
+   "laterTop": "BD2226",
+   "laterRoots": [
+    "BD2226"
+   ],
+   "nearest": "NC2039",
+   "latest": "RS2289",
+   "traceMs": 3.85411199999362
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2945",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2902",
+   "truthKind": "breakdown",
+   "graphTop": "BD2902",
+   "graphRoots": [
+    "BD2902",
+    "RTG01:busy",
+    "RS2872"
+   ],
+   "laterTop": "BD2902",
+   "laterRoots": [
+    "BD2902",
+    "RF2817",
+    "RTG01:busy"
+   ],
+   "nearest": "BD2902",
+   "latest": "RS2950",
+   "traceMs": 6.152450000001409
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL2956",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD2902",
+   "truthKind": "breakdown",
+   "graphTop": "BD2902",
+   "graphRoots": [
+    "BD2902",
+    "RTG04:busy",
+    "RTG01:busy"
+   ],
+   "laterTop": "BD2902",
+   "laterRoots": [
+    "BD2902",
+    "RTG04:busy",
+    "RTG07:busy"
+   ],
+   "nearest": "BD2902",
+   "latest": "RS2950",
+   "traceMs": 6.681062999996357
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4503",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO4476",
+   "truthKind": "handover",
+   "graphTop": "RTG01:busy",
+   "graphRoots": [
+    "RTG01:busy",
+    "HO4476",
+    "RTG11:busy"
+   ],
+   "laterTop": "RTG01:busy",
+   "laterRoots": [
+    "RTG01:busy",
+    "HO4476",
+    "RTG11:busy"
+   ],
+   "nearest": "HO4476",
+   "latest": "RF4499",
+   "traceMs": 6.02148699999816
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4532",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452"
+   ],
+   "nearest": "BD4452",
+   "latest": "RS4525",
+   "traceMs": 1.456279000005452
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4602",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4448",
+    "BD4449"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4451",
+    "BD4448"
+   ],
+   "nearest": "BD4452",
+   "latest": "HO4600",
+   "traceMs": 18.314656000002287
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4603",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD4442",
+   "truthKind": "breakdown",
+   "graphTop": "BD4442",
+   "graphRoots": [
+    "BD4442",
+    "BD4443",
+    "BD4444"
+   ],
+   "laterTop": "BD4442",
+   "laterRoots": [
+    "BD4442",
+    "BD4443",
+    "BD4444"
+   ],
+   "nearest": "BD4444",
+   "latest": "HO4600",
+   "traceMs": 4.828583000002254
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4604",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD4448",
+   "truthKind": "breakdown",
+   "graphTop": "BD4448",
+   "graphRoots": [
+    "BD4448",
+    "BD4449",
+    "BD4450"
+   ],
+   "laterTop": "BD4451",
+   "laterRoots": [
+    "BD4451",
+    "BD4448",
+    "BD4450"
+   ],
+   "nearest": "BD4448",
+   "latest": "HO4600",
+   "traceMs": 5.459472000002279
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4611",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4448",
+    "BD4449"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4451",
+    "BD4448"
+   ],
+   "nearest": "BD4452",
+   "latest": "HO4610",
+   "traceMs": 14.760274000000209
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4625",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD4591",
+   "truthKind": "breakdown",
+   "graphTop": "BD4442",
+   "graphRoots": [
+    "BD4442",
+    "BD4443",
+    "BD4444"
+   ],
+   "laterTop": "BD4442",
+   "laterRoots": [
+    "BD4442",
+    "BD4443",
+    "BD4444"
+   ],
+   "nearest": "BD4591",
+   "latest": "BD4624",
+   "traceMs": 6.4146790000013425
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4641",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD4591",
+   "truthKind": "breakdown",
+   "graphTop": "BD4448",
+   "graphRoots": [
+    "BD4448",
+    "BD4449",
+    "BD4450"
+   ],
+   "laterTop": "BD4451",
+   "laterRoots": [
+    "BD4451",
+    "BD4448",
+    "BD4450"
+   ],
+   "nearest": "BD4624",
+   "latest": "RS4644",
+   "traceMs": 7.411745999997947
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4642",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO4609",
+   "truthKind": "handover",
+   "graphTop": "RTG11:busy",
+   "graphRoots": [
+    "RTG11:busy",
+    "NC2039",
+    "HO4609"
+   ],
+   "laterTop": "RTG11:busy",
+   "laterRoots": [
+    "RTG11:busy",
+    "NC2039",
+    "HO4609"
+   ],
+   "nearest": "HO4609",
+   "latest": "RS4644",
+   "traceMs": 4.095068000002357
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4645",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4448",
+    "BD4449"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4451",
+    "BD4448"
+   ],
+   "nearest": "BD4452",
+   "latest": "RS4644",
+   "traceMs": 14.552815000002738
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4650",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4448",
+    "BD4449"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4451",
+    "BD4448"
+   ],
+   "nearest": "BD4452",
+   "latest": "RS4644",
+   "traceMs": 18.00620500000514
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4655",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4448",
+    "BD4449"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4451",
+    "BD4448"
+   ],
+   "nearest": "BD4452",
+   "latest": "RS4644",
+   "traceMs": 16.5216139999975
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4659",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4448",
+    "BD4449"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4451",
+    "BD4448"
+   ],
+   "nearest": "BD4452",
+   "latest": "RS4658",
+   "traceMs": 18.30250299999898
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4663",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD4448",
+   "truthKind": "breakdown",
+   "graphTop": "BD4448",
+   "graphRoots": [
+    "BD4448",
+    "BD4449",
+    "BD4450"
+   ],
+   "laterTop": "BD4451",
+   "laterRoots": [
+    "BD4451",
+    "BD4448",
+    "BD4450"
+   ],
+   "nearest": "BD4448",
+   "latest": "RS4658",
+   "traceMs": 7.273624000001291
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4665",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4448",
+    "BD4449"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4451",
+    "BD4448"
+   ],
+   "nearest": "BD4452",
+   "latest": "RS4658",
+   "traceMs": 23.18149099999573
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4666",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "BD4448",
+   "truthKind": "breakdown",
+   "graphTop": "BD4448",
+   "graphRoots": [
+    "BD4448",
+    "BD4449",
+    "BD4450"
+   ],
+   "laterTop": "BD4451",
+   "laterRoots": [
+    "BD4451",
+    "BD4448",
+    "BD4450"
+   ],
+   "nearest": "BD4448",
+   "latest": "RS4658",
+   "traceMs": 6.0477890000038315
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4671",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4448",
+    "BD4449"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4451",
+    "BD4448"
+   ],
+   "nearest": "BD4452",
+   "latest": "HO4669",
+   "traceMs": 18.291972999999416
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4675",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4448",
+    "BD4449"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4451",
+    "BD4448"
+   ],
+   "nearest": "BD4452",
+   "latest": "HO4669",
+   "traceMs": 17.502589000003354
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4678",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4448",
+    "BD4449"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4451",
+    "BD4448"
+   ],
+   "nearest": "BD4452",
+   "latest": "HO4669",
+   "traceMs": 18.320321999999578
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4682",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452",
+    "BD4442",
+    "BD4443"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452",
+    "BD4442",
+    "BD4443"
+   ],
+   "nearest": "BD4452",
+   "latest": "HO4669",
+   "traceMs": 17.093202000003657
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4757",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD4591",
+   "truthKind": "breakdown",
+   "graphTop": "BD4591",
+   "graphRoots": [
+    "BD4591"
+   ],
+   "laterTop": "BD4591",
+   "laterRoots": [
+    "BD4591"
+   ],
+   "nearest": "BD4591",
+   "latest": "RF4754",
+   "traceMs": 2.892823000001954
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4760",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD4591",
+   "truthKind": "breakdown",
+   "graphTop": "HO4609",
+   "graphRoots": [
+    "HO4609",
+    "BD4591"
+   ],
+   "laterTop": "HO4609",
+   "laterRoots": [
+    "HO4609",
+    "BD4591",
+    "RTG02:busy"
+   ],
+   "nearest": "BD4591",
+   "latest": "HO4761",
+   "traceMs": 4.325170000003709
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4771",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD4591",
+   "truthKind": "breakdown",
+   "graphTop": "BD4591",
+   "graphRoots": [
+    "BD4591",
+    "RTG12:busy",
+    "RTG02:busy"
+   ],
+   "laterTop": "BD4591",
+   "laterRoots": [
+    "BD4591",
+    "RTG12:busy",
+    "RTG02:busy"
+   ],
+   "nearest": "NC2023",
+   "latest": "TL4780",
+   "traceMs": 7.336731000003056
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL4824",
+   "kind": "equipment_idle",
+   "hops": 3,
+   "truth": "HO4795",
+   "truthKind": "handover",
+   "graphTop": "BD4591",
+   "graphRoots": [
+    "BD4591",
+    "BD2902",
+    "HO4795"
+   ],
+   "laterTop": "BD2902",
+   "laterRoots": [
+    "BD2902",
+    "HO4795",
+    "RTG09:busy"
+   ],
+   "nearest": "NC2039",
+   "latest": "HO4795",
+   "traceMs": 7.473275999996986
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL5215",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO5203",
+   "truthKind": "handover",
+   "graphTop": "NC5186",
+   "graphRoots": [
+    "NC5186",
+    "NC2039",
+    "RTG07:busy"
+   ],
+   "laterTop": "NC5186",
+   "laterRoots": [
+    "NC5186",
+    "NC2039",
+    "HO5191"
+   ],
+   "nearest": "NC5186",
+   "latest": "HO5216",
+   "traceMs": 13.482875000001513
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL5247",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD4452",
+   "truthKind": "breakdown",
+   "graphTop": "BD4452",
+   "graphRoots": [
+    "BD4452"
+   ],
+   "laterTop": "BD4452",
+   "laterRoots": [
+    "BD4452"
+   ],
+   "nearest": "BD4452",
+   "latest": "HO5252",
+   "traceMs": 1.4156789999979082
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL5373",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "TL5310",
+   "truthKind": "twistlock",
+   "graphTop": "TL5310",
+   "graphRoots": [
+    "TL5310",
+    "HO5230",
+    "HO5282"
+   ],
+   "laterTop": "TL5310",
+   "laterRoots": [
+    "TL5310",
+    "HO5230",
+    "HO5282"
+   ],
+   "nearest": "TL5310",
+   "latest": "TL5370",
+   "traceMs": 3.6907030000002123
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL5432",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF5313",
+   "truthKind": "refuel",
+   "graphTop": "RF5313",
+   "graphRoots": [
+    "RF5313",
+    "HO5221"
+   ],
+   "laterTop": "RF5313",
+   "laterRoots": [
+    "RF5313",
+    "HO5221"
+   ],
+   "nearest": "RF5313",
+   "latest": "RS5421",
+   "traceMs": 3.5713059999980032
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL5797",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "TL5691",
+   "truthKind": "twistlock",
+   "graphTop": "TL5691",
+   "graphRoots": [
+    "TL5691",
+    "RS5632",
+    "HO5581"
+   ],
+   "laterTop": "TL5691",
+   "laterRoots": [
+    "TL5691",
+    "RS5632",
+    "HO5581"
+   ],
+   "nearest": "TL5691",
+   "latest": "TL5691",
+   "traceMs": 3.0144060000020545
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL5881",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD5362",
+   "truthKind": "breakdown",
+   "graphTop": "BD5362",
+   "graphRoots": [
+    "BD5362",
+    "BD5593",
+    "RF5651"
+   ],
+   "laterTop": "BD5362",
+   "laterRoots": [
+    "BD5362",
+    "BD5593",
+    "RF5651"
+   ],
+   "nearest": "BD5362",
+   "latest": "RS5879",
+   "traceMs": 13.105529000000388
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL6142",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF6014",
+   "truthKind": "refuel",
+   "graphTop": "RF6014",
+   "graphRoots": [
+    "RF6014",
+    "RTG09:busy"
+   ],
+   "laterTop": "RF6014",
+   "laterRoots": [
+    "RF6014",
+    "RTG09:busy"
+   ],
+   "nearest": "BD5820",
+   "latest": "RS6137",
+   "traceMs": 4.650953999997
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7078",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6964",
+   "truthKind": "breakdown",
+   "graphTop": "BD6964",
+   "graphRoots": [
+    "BD6964"
+   ],
+   "laterTop": "NC5185",
+   "laterRoots": [
+    "NC5185",
+    "BD6964",
+    "BD6453"
+   ],
+   "nearest": "BD6693",
+   "latest": "RF7057",
+   "traceMs": 3.2688039999993634
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7089",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6964",
+   "truthKind": "breakdown",
+   "graphTop": "BD6964",
+   "graphRoots": [
+    "BD6964",
+    "QC02:busy"
+   ],
+   "laterTop": "NC5185",
+   "laterRoots": [
+    "NC5185",
+    "BD6964",
+    "RF7004"
+   ],
+   "nearest": "BD6693",
+   "latest": "RF7057",
+   "traceMs": 4.602062999998452
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7163",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD6964",
+   "truthKind": "breakdown",
+   "graphTop": "BD6964",
+   "graphRoots": [
+    "BD6964"
+   ],
+   "laterTop": "BD6964",
+   "laterRoots": [
+    "BD6964"
+   ],
+   "nearest": "BD6964",
+   "latest": "RS7156",
+   "traceMs": 2.3472839999958524
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7263",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6964",
+   "truthKind": "breakdown",
+   "graphTop": "BD6964",
+   "graphRoots": [
+    "BD6964"
+   ],
+   "laterTop": "NC5185",
+   "laterRoots": [
+    "NC5185",
+    "BD7208",
+    "BD6964"
+   ],
+   "nearest": "BD6964",
+   "latest": "BD7208",
+   "traceMs": 5.0119269999995595
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7289",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD6964",
+   "truthKind": "breakdown",
+   "graphTop": "BD7208",
+   "graphRoots": [
+    "BD7208",
+    "BD6964",
+    "RTG08:busy"
+   ],
+   "laterTop": "BD7208",
+   "laterRoots": [
+    "BD7208",
+    "BD6964",
+    "NC5185"
+   ],
+   "nearest": "BD7208",
+   "latest": "BD7208",
+   "traceMs": 9.38202900000033
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7294",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6964",
+   "truthKind": "breakdown",
+   "graphTop": "BD6964",
+   "graphRoots": [
+    "BD6964",
+    "RTG04:busy"
+   ],
+   "laterTop": "BD6964",
+   "laterRoots": [
+    "BD6964",
+    "NC5185",
+    "RTG04:busy"
+   ],
+   "nearest": "BD6964",
+   "latest": "RS7300",
+   "traceMs": 5.150917999999365
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7298",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6964",
+   "truthKind": "breakdown",
+   "graphTop": "BD6964",
+   "graphRoots": [
+    "BD6964",
+    "RTG05:busy"
+   ],
+   "laterTop": "BD6964",
+   "laterRoots": [
+    "BD6964",
+    "NC5185",
+    "RTG05:busy"
+   ],
+   "nearest": "NC5185",
+   "latest": "RS7300",
+   "traceMs": 3.903020000005199
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7303",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF7189",
+   "truthKind": "refuel",
+   "graphTop": "RF7189",
+   "graphRoots": [
+    "RF7189",
+    "RTG05:busy",
+    "QC04:busy"
+   ],
+   "laterTop": "RF7189",
+   "laterRoots": [
+    "RF7189",
+    "RTG05:busy",
+    "QC04:busy"
+   ],
+   "nearest": "NC5186",
+   "latest": "RS7300",
+   "traceMs": 4.831605999999738
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7324",
+   "kind": "equipment_idle",
+   "hops": 3,
+   "truth": "BD6964",
+   "truthKind": "breakdown",
+   "graphTop": "BD7208",
+   "graphRoots": [
+    "BD7208",
+    "BD6964",
+    "RTG08:busy"
+   ],
+   "laterTop": "BD7208",
+   "laterRoots": [
+    "BD7208",
+    "BD6964",
+    "NC5185"
+   ],
+   "nearest": "BD7208",
+   "latest": "RS7300",
+   "traceMs": 7.909552999997686
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7325",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6964",
+   "truthKind": "breakdown",
+   "graphTop": "BD6964",
+   "graphRoots": [
+    "BD6964"
+   ],
+   "laterTop": "BD6964",
+   "laterRoots": [
+    "BD6964",
+    "NC5185"
+   ],
+   "nearest": "BD6964",
+   "latest": "RS7300",
+   "traceMs": 3.981504000003042
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7336",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD6964",
+   "truthKind": "breakdown",
+   "graphTop": "BD6964",
+   "graphRoots": [
+    "BD6964",
+    "RS7133"
+   ],
+   "laterTop": "BD6964",
+   "laterRoots": [
+    "BD6964",
+    "NC5185",
+    "RS7133"
+   ],
+   "nearest": "BD6964",
+   "latest": "BD7208",
+   "traceMs": 3.7718339999992168
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7829",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "HO7828",
+   "truthKind": "handover",
+   "graphTop": "HO7828",
+   "graphRoots": [
+    "HO7828"
+   ],
+   "laterTop": "HO7828",
+   "laterRoots": [
+    "HO7828"
+   ],
+   "nearest": "HO7828",
+   "latest": "HO7836",
+   "traceMs": 2.7448680000015884
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7845",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO7830",
+   "truthKind": "handover",
+   "graphTop": "RTG02:busy",
+   "graphRoots": [
+    "RTG02:busy",
+    "NC5185",
+    "HO7830"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC5185",
+    "HO7830"
+   ],
+   "nearest": "HO7830",
+   "latest": "HO7843",
+   "traceMs": 4.85189199999877
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7959",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD7876",
+   "truthKind": "breakdown",
+   "graphTop": "BD7876",
+   "graphRoots": [
+    "BD7876"
+   ],
+   "laterTop": "BD7876",
+   "laterRoots": [
+    "BD7876"
+   ],
+   "nearest": "BD7876",
+   "latest": "RF7954",
+   "traceMs": 2.5294690000009723
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL7967",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "HO7908",
+   "truthKind": "handover",
+   "graphTop": "HO7843",
+   "graphRoots": [
+    "HO7843",
+    "HO7849",
+    "BD7522"
+   ],
+   "laterTop": "HO7843",
+   "laterRoots": [
+    "HO7843",
+    "HO7849",
+    "HO7838"
+   ],
+   "nearest": "HO7953",
+   "latest": "RF7954",
+   "traceMs": 9.95329099999799
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8150",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD7876",
+   "truthKind": "breakdown",
+   "graphTop": "BD7876",
+   "graphRoots": [
+    "BD7876"
+   ],
+   "laterTop": "BD7876",
+   "laterRoots": [
+    "BD7876"
+   ],
+   "nearest": "BD7876",
+   "latest": "BD8149",
+   "traceMs": 3.4698070000013104
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8174",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD7876",
+   "truthKind": "breakdown",
+   "graphTop": "BD7876",
+   "graphRoots": [
+    "BD7876"
+   ],
+   "laterTop": "BD7876",
+   "laterRoots": [
+    "BD7876",
+    "HO8065",
+    "HO7999"
+   ],
+   "nearest": "BD7978",
+   "latest": "RS8170",
+   "traceMs": 3.4505869999993593
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8181",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD7876",
+   "truthKind": "breakdown",
+   "graphTop": "BD7876",
+   "graphRoots": [
+    "BD7876"
+   ],
+   "laterTop": "BD7876",
+   "laterRoots": [
+    "BD7876"
+   ],
+   "nearest": "BD7978",
+   "latest": "RS8170",
+   "traceMs": 3.2595059999948717
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8188",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD7876",
+   "truthKind": "breakdown",
+   "graphTop": "BD7876",
+   "graphRoots": [
+    "BD7876"
+   ],
+   "laterTop": "BD7876",
+   "laterRoots": [
+    "BD7876",
+    "RF8013",
+    "RTG09:busy"
+   ],
+   "nearest": "BD7876",
+   "latest": "BD8149",
+   "traceMs": 3.3885640000007697
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8217",
+   "kind": "equipment_idle",
+   "hops": 3,
+   "truth": "BD7978",
+   "truthKind": "breakdown",
+   "graphTop": "BD7876",
+   "graphRoots": [
+    "BD7876",
+    "BD7978",
+    "RTG02:busy"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC7820",
+    "RS8069"
+   ],
+   "nearest": "BD8149",
+   "latest": "RS8207",
+   "traceMs": 9.348717000000761
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8218",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD7978",
+   "truthKind": "breakdown",
+   "graphTop": "BD7876",
+   "graphRoots": [
+    "BD7876",
+    "BD7978",
+    "RTG02:busy"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC7820",
+    "RS8069"
+   ],
+   "nearest": "BD8149",
+   "latest": "RS8207",
+   "traceMs": 8.203996000003826
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8224",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD8149",
+   "truthKind": "breakdown",
+   "graphTop": "BD8149",
+   "graphRoots": [
+    "BD8149",
+    "RS8119",
+    "T24:busy"
+   ],
+   "laterTop": "BD8149",
+   "laterRoots": [
+    "BD8149",
+    "RS8119",
+    "T24:busy"
+   ],
+   "nearest": "BD8149",
+   "latest": "HO8228",
+   "traceMs": 3.8820959999939078
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8226",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD7978",
+   "truthKind": "breakdown",
+   "graphTop": "BD7978",
+   "graphRoots": [
+    "BD7978"
+   ],
+   "laterTop": "BD7978",
+   "laterRoots": [
+    "BD7978"
+   ],
+   "nearest": "HO8228",
+   "latest": "HO8228",
+   "traceMs": 2.9497649999975692
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8293",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD8149",
+   "truthKind": "breakdown",
+   "graphTop": "RTG02:busy",
+   "graphRoots": [
+    "RTG02:busy",
+    "NC7820",
+    "BD8149"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC7820",
+    "BD8149"
+   ],
+   "nearest": "BD8149",
+   "latest": "BD8268",
+   "traceMs": 5.269706999999471
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8346",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD8149",
+   "truthKind": "breakdown",
+   "graphTop": "BD8149",
+   "graphRoots": [
+    "BD8149",
+    "RS8119"
+   ],
+   "laterTop": "BD8149",
+   "laterRoots": [
+    "BD8149",
+    "RS8119"
+   ],
+   "nearest": "BD8149",
+   "latest": "BD8347",
+   "traceMs": 4.737762999997358
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8361",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD8149",
+   "truthKind": "breakdown",
+   "graphTop": "BD8149",
+   "graphRoots": [
+    "BD8149",
+    "RTG12:busy"
+   ],
+   "laterTop": "BD8149",
+   "laterRoots": [
+    "BD8149",
+    "RTG12:busy"
+   ],
+   "nearest": "BD8149",
+   "latest": "BD8347",
+   "traceMs": 3.2089770000020508
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8437",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD7978",
+   "truthKind": "breakdown",
+   "graphTop": "BD7978",
+   "graphRoots": [
+    "BD7978"
+   ],
+   "laterTop": "BD7978",
+   "laterRoots": [
+    "BD7978"
+   ],
+   "nearest": "BD7978",
+   "latest": "RS8434",
+   "traceMs": 3.4438309999968624
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8446",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD7978",
+   "truthKind": "breakdown",
+   "graphTop": "BD7978",
+   "graphRoots": [
+    "BD7978"
+   ],
+   "laterTop": "BD7978",
+   "laterRoots": [
+    "BD7978"
+   ],
+   "nearest": "BD7978",
+   "latest": "RS8434",
+   "traceMs": 3.3008459999982733
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8458",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD8200",
+   "truthKind": "breakdown",
+   "graphTop": "BD8200",
+   "graphRoots": [
+    "BD8200"
+   ],
+   "laterTop": "BD8200",
+   "laterRoots": [
+    "BD8200",
+    "RTG09:busy",
+    "RTG12:busy"
+   ],
+   "nearest": "BD8200",
+   "latest": "RS8434",
+   "traceMs": 3.866663000000699
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8460",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF8393",
+   "truthKind": "refuel",
+   "graphTop": "RF8393",
+   "graphRoots": [
+    "RF8393",
+    "RS8385",
+    "RTG05:busy"
+   ],
+   "laterTop": "RF8393",
+   "laterRoots": [
+    "RF8393",
+    "NC7820",
+    "RS8385"
+   ],
+   "nearest": "BD8149",
+   "latest": "TL8466",
+   "traceMs": 7.260487999999896
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8483",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF8393",
+   "truthKind": "refuel",
+   "graphTop": "RF8393",
+   "graphRoots": [
+    "RF8393"
+   ],
+   "laterTop": "RF8393",
+   "laterRoots": [
+    "RF8393"
+   ],
+   "nearest": "RF8393",
+   "latest": "TL8466",
+   "traceMs": 3.5148360000021057
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8500",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD8200",
+   "truthKind": "breakdown",
+   "graphTop": "BD8200",
+   "graphRoots": [
+    "BD8200"
+   ],
+   "laterTop": "BD8200",
+   "laterRoots": [
+    "BD8200"
+   ],
+   "nearest": "BD8200",
+   "latest": "RS8503",
+   "traceMs": 3.046589000005042
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8516",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD8200",
+   "truthKind": "breakdown",
+   "graphTop": "RTG09:busy",
+   "graphRoots": [
+    "RTG09:busy",
+    "RTG01:busy",
+    "BD8200"
+   ],
+   "laterTop": "RTG09:busy",
+   "laterRoots": [
+    "RTG09:busy",
+    "RTG01:busy",
+    "RF8393"
+   ],
+   "nearest": "BD8268",
+   "latest": "RS8503",
+   "traceMs": 15.36971800000174
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8525",
+   "kind": "order_overdue",
+   "hops": 1,
+   "truth": "TL8466",
+   "truthKind": "twistlock",
+   "graphTop": "WD3025",
+   "graphRoots": [
+    "WD3025"
+   ],
+   "laterTop": "TL8466",
+   "laterRoots": [
+    "TL8466",
+    "RTG11:busy",
+    "RS8385"
+   ],
+   "nearest": "TL8466",
+   "latest": "TL8466",
+   "traceMs": 0.7633960000021034
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8533",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "TL8466",
+   "truthKind": "twistlock",
+   "graphTop": "TL8466",
+   "graphRoots": [
+    "TL8466",
+    "BD8347",
+    "RS8385"
+   ],
+   "laterTop": "TL8466",
+   "laterRoots": [
+    "TL8466",
+    "BD8347",
+    "RS8385"
+   ],
+   "nearest": "TL8466",
+   "latest": "TL8466",
+   "traceMs": 4.513965999998618
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL8584",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD8200",
+   "truthKind": "breakdown",
+   "graphTop": "BD8200",
+   "graphRoots": [
+    "BD8200"
+   ],
+   "laterTop": "NC7820",
+   "laterRoots": [
+    "NC7820",
+    "RTG09:busy",
+    "BD8200"
+   ],
+   "nearest": "BD8200",
+   "latest": "RS8566",
+   "traceMs": 3.738766000002215
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL9005",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF8864",
+   "truthKind": "refuel",
+   "graphTop": "RF8864",
+   "graphRoots": [
+    "RF8864"
+   ],
+   "laterTop": "RF8864",
+   "laterRoots": [
+    "RF8864"
+   ],
+   "nearest": "RF8864",
+   "latest": "RF8997",
+   "traceMs": 3.4487070000031963
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL9249",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD9044",
+   "truthKind": "breakdown",
+   "graphTop": "BD9044",
+   "graphRoots": [
+    "BD9044",
+    "RF9038",
+    "RS9147"
+   ],
+   "laterTop": "BD9044",
+   "laterRoots": [
+    "BD9044",
+    "RF9038",
+    "RS9147"
+   ],
+   "nearest": "BD9044",
+   "latest": "BD9130",
+   "traceMs": 10.67058299999917
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL9277",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD9072",
+   "truthKind": "breakdown",
+   "graphTop": "BD9072",
+   "graphRoots": [
+    "BD9072",
+    "RTG04:busy",
+    "RS9119"
+   ],
+   "laterTop": "BD9072",
+   "laterRoots": [
+    "BD9072",
+    "RTG04:busy",
+    "RS9119"
+   ],
+   "nearest": "BD9072",
+   "latest": "BD9130",
+   "traceMs": 17.909246000002895
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL9914",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF9762",
+   "truthKind": "refuel",
+   "graphTop": "RF9762",
+   "graphRoots": [
+    "RF9762"
+   ],
+   "laterTop": "RF9762",
+   "laterRoots": [
+    "RF9762"
+   ],
+   "nearest": "BD9920",
+   "latest": "BD9920",
+   "traceMs": 3.4249889999991865
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL9931",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD9843",
+   "truthKind": "breakdown",
+   "graphTop": "BD9843",
+   "graphRoots": [
+    "BD9843",
+    "RF9726",
+    "RTG02:busy"
+   ],
+   "laterTop": "BD9843",
+   "laterRoots": [
+    "BD9843",
+    "RF9726",
+    "RTG02:busy"
+   ],
+   "nearest": "BD9843",
+   "latest": "BD9920",
+   "traceMs": 12.346652000000176
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL9980",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9843",
+   "truthKind": "breakdown",
+   "graphTop": "BD9843",
+   "graphRoots": [
+    "BD9843",
+    "RTG12:busy"
+   ],
+   "laterTop": "BD9843",
+   "laterRoots": [
+    "BD9843",
+    "RTG12:busy"
+   ],
+   "nearest": "BD9843",
+   "latest": "BD9949",
+   "traceMs": 5.771395999996457
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL9993",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9843",
+   "truthKind": "breakdown",
+   "graphTop": "BD9843",
+   "graphRoots": [
+    "BD9843",
+    "RTG07:busy"
+   ],
+   "laterTop": "BD9843",
+   "laterRoots": [
+    "BD9843",
+    "RTG07:busy"
+   ],
+   "nearest": "BD9843",
+   "latest": "BD9949",
+   "traceMs": 6.077456999999413
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10022",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9843",
+   "truthKind": "breakdown",
+   "graphTop": "BD9843",
+   "graphRoots": [
+    "BD9843"
+   ],
+   "laterTop": "BD9843",
+   "laterRoots": [
+    "BD9843"
+   ],
+   "nearest": "BD9843",
+   "latest": "BD9949",
+   "traceMs": 8.150063000000955
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10041",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD9843",
+   "truthKind": "breakdown",
+   "graphTop": "BD9843",
+   "graphRoots": [
+    "BD9843",
+    "RTG04:busy"
+   ],
+   "laterTop": "BD9843",
+   "laterRoots": [
+    "BD9843",
+    "RTG04:busy"
+   ],
+   "nearest": "BD9843",
+   "latest": "BD9949",
+   "traceMs": 6.220759000003454
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10116",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD9843",
+   "truthKind": "breakdown",
+   "graphTop": "BD9843",
+   "graphRoots": [
+    "BD9843"
+   ],
+   "laterTop": "BD9843",
+   "laterRoots": [
+    "BD9843"
+   ],
+   "nearest": "BD9843",
+   "latest": "HO10112",
+   "traceMs": 2.174951000000874
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10117",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "HO10087",
+   "truthKind": "handover",
+   "graphTop": "HO10087",
+   "graphRoots": [
+    "HO10087"
+   ],
+   "laterTop": "NC10065",
+   "laterRoots": [
+    "NC10065",
+    "NC7820",
+    "BD9832"
+   ],
+   "nearest": "NC10095",
+   "latest": "HO10122",
+   "traceMs": 5.951492000000144
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10182",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "HO10140",
+   "truthKind": "handover",
+   "graphTop": "NC10095",
+   "graphRoots": [
+    "NC10095",
+    "HO10132",
+    "HO10140"
+   ],
+   "laterTop": "NC10095",
+   "laterRoots": [
+    "NC10095",
+    "HO10132",
+    "HO10072"
+   ],
+   "nearest": "HO10132",
+   "latest": "HO10161",
+   "traceMs": 10.656803999998374
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10196",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD10138",
+   "truthKind": "breakdown",
+   "graphTop": "BD10138",
+   "graphRoots": [
+    "BD10138",
+    "RS10113",
+    "HO10083"
+   ],
+   "laterTop": "BD10138",
+   "laterRoots": [
+    "BD10138",
+    "RS10113",
+    "HO10083"
+   ],
+   "nearest": "BD10138",
+   "latest": "RF10192",
+   "traceMs": 7.500818000000436
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10207",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD10138",
+   "truthKind": "breakdown",
+   "graphTop": "BD10138",
+   "graphRoots": [
+    "BD10138",
+    "HO10083",
+    "RS10113"
+   ],
+   "laterTop": "BD10138",
+   "laterRoots": [
+    "BD10138",
+    "HO10083",
+    "RS10113"
+   ],
+   "nearest": "BD10138",
+   "latest": "RF10192",
+   "traceMs": 1.9308670000027632
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10269",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD10138",
+   "truthKind": "breakdown",
+   "graphTop": "BD10138",
+   "graphRoots": [
+    "BD10138",
+    "RTG01:busy"
+   ],
+   "laterTop": "BD10138",
+   "laterRoots": [
+    "BD10138",
+    "RTG01:busy"
+   ],
+   "nearest": "BD10138",
+   "latest": "RF10255",
+   "traceMs": 6.028881999998703
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10304",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD10138",
+   "truthKind": "breakdown",
+   "graphTop": "BD10138",
+   "graphRoots": [
+    "BD10138",
+    "RTG04:busy"
+   ],
+   "laterTop": "BD10138",
+   "laterRoots": [
+    "BD10138",
+    "RTG04:busy"
+   ],
+   "nearest": "BD10138",
+   "latest": "BD10281",
+   "traceMs": 6.216905000001134
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10306",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD10138",
+   "truthKind": "breakdown",
+   "graphTop": "BD10138",
+   "graphRoots": [
+    "BD10138",
+    "HO10161"
+   ],
+   "laterTop": "BD10138",
+   "laterRoots": [
+    "BD10138",
+    "HO10161"
+   ],
+   "nearest": "BD10138",
+   "latest": "BD10281",
+   "traceMs": 4.201884000001883
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10325",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD10281",
+   "truthKind": "breakdown",
+   "graphTop": "RTG02:busy",
+   "graphRoots": [
+    "RTG02:busy",
+    "NC10065",
+    "BD10281"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC10065",
+    "BD10281"
+   ],
+   "nearest": "BD10281",
+   "latest": "BD10281",
+   "traceMs": 6.14460799999506
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10341",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD10281",
+   "truthKind": "breakdown",
+   "graphTop": "BD10281",
+   "graphRoots": [
+    "BD10281",
+    "HO10228"
+   ],
+   "laterTop": "BD10281",
+   "laterRoots": [
+    "BD10281",
+    "HO10228"
+   ],
+   "nearest": "BD10281",
+   "latest": "HO10337",
+   "traceMs": 4.501691999998002
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10361",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD10281",
+   "truthKind": "breakdown",
+   "graphTop": "RTG02:busy",
+   "graphRoots": [
+    "RTG02:busy",
+    "NC10065",
+    "BD10281"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC10065",
+    "BD10281"
+   ],
+   "nearest": "BD10281",
+   "latest": "HO10337",
+   "traceMs": 5.893903000003775
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10375",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD10281",
+   "truthKind": "breakdown",
+   "graphTop": "BD10281",
+   "graphRoots": [
+    "BD10281",
+    "RTG04:busy"
+   ],
+   "laterTop": "BD10281",
+   "laterRoots": [
+    "BD10281",
+    "RTG04:busy"
+   ],
+   "nearest": "BD10281",
+   "latest": "HO10337",
+   "traceMs": 5.4110920000021
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10380",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD10281",
+   "truthKind": "breakdown",
+   "graphTop": "BD10281",
+   "graphRoots": [
+    "BD10281",
+    "RTG12:busy"
+   ],
+   "laterTop": "BD10281",
+   "laterRoots": [
+    "BD10281",
+    "RTG12:busy"
+   ],
+   "nearest": "BD10281",
+   "latest": "HO10391",
+   "traceMs": 4.676972000001115
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL10439",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD10281",
+   "truthKind": "breakdown",
+   "graphTop": "RTG02:busy",
+   "graphRoots": [
+    "RTG02:busy",
+    "NC10065",
+    "BD10281"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC10065",
+    "BD10281"
+   ],
+   "nearest": "BD10281",
+   "latest": "HO10422",
+   "traceMs": 5.8747220000004745
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12542",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "BD12433",
+   "truthKind": "breakdown",
+   "graphTop": "HO12432",
+   "graphRoots": [
+    "HO12432"
+   ],
+   "laterTop": "HO12432",
+   "laterRoots": [
+    "HO12432"
+   ],
+   "nearest": "BD12437",
+   "latest": "RF12487",
+   "traceMs": 3.1145380000016303
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12543",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD12438",
+   "truthKind": "breakdown",
+   "graphTop": "BD12438",
+   "graphRoots": [
+    "BD12438"
+   ],
+   "laterTop": "BD12438",
+   "laterRoots": [
+    "BD12438"
+   ],
+   "nearest": "BD12438",
+   "latest": "RF12487",
+   "traceMs": 1.070665999999619
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12544",
+   "kind": "equipment_idle",
+   "hops": 2,
+   "truth": "BD12445",
+   "truthKind": "breakdown",
+   "graphTop": "HO12444",
+   "graphRoots": [
+    "HO12444",
+    "BD12445",
+    "BD12446"
+   ],
+   "laterTop": "HO12444",
+   "laterRoots": [
+    "HO12444",
+    "BD12449",
+    "BD12445"
+   ],
+   "nearest": "BD12443",
+   "latest": "RF12487",
+   "traceMs": 2.345583999995142
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12565",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12445",
+   "truthKind": "breakdown",
+   "graphTop": "HO12444",
+   "graphRoots": [
+    "HO12444",
+    "BD12445",
+    "BD12446"
+   ],
+   "laterTop": "BD12449",
+   "laterRoots": [
+    "BD12449",
+    "HO12444",
+    "BD12445"
+   ],
+   "nearest": "BD12443",
+   "latest": "RF12573",
+   "traceMs": 4.433424999995623
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12589",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12433",
+   "truthKind": "breakdown",
+   "graphTop": "HO12432",
+   "graphRoots": [
+    "HO12432",
+    "BD12433",
+    "BD12434"
+   ],
+   "laterTop": "BD12437",
+   "laterRoots": [
+    "BD12437",
+    "HO12432",
+    "BD12433"
+   ],
+   "nearest": "BD12437",
+   "latest": "RF12582",
+   "traceMs": 4.721798000005947
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12788",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD12438",
+   "truthKind": "breakdown",
+   "graphTop": "BD12438",
+   "graphRoots": [
+    "BD12438",
+    "BD12445",
+    "BD12446"
+   ],
+   "laterTop": "BD12438",
+   "laterRoots": [
+    "BD12438",
+    "BD12445",
+    "BD12446"
+   ],
+   "nearest": "BD12438",
+   "latest": "HO12781",
+   "traceMs": 17.63217499999155
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12797",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD12438",
+   "truthKind": "breakdown",
+   "graphTop": "BD12438",
+   "graphRoots": [
+    "BD12438",
+    "BD12445",
+    "BD12446"
+   ],
+   "laterTop": "BD12438",
+   "laterRoots": [
+    "BD12438",
+    "BD12445",
+    "BD12446"
+   ],
+   "nearest": "BD12438",
+   "latest": "HO12781",
+   "traceMs": 14.88886600000842
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12810",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD12438",
+   "truthKind": "breakdown",
+   "graphTop": "BD12438",
+   "graphRoots": [
+    "BD12438",
+    "BD12445",
+    "BD12446"
+   ],
+   "laterTop": "BD12438",
+   "laterRoots": [
+    "BD12438",
+    "BD12445",
+    "BD12446"
+   ],
+   "nearest": "BD12438",
+   "latest": "RF12819",
+   "traceMs": 13.657863000000361
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12821",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD12438",
+   "truthKind": "breakdown",
+   "graphTop": "BD12438",
+   "graphRoots": [
+    "BD12438",
+    "BD12445",
+    "BD12446"
+   ],
+   "laterTop": "BD12438",
+   "laterRoots": [
+    "BD12438",
+    "BD12445",
+    "BD12446"
+   ],
+   "nearest": "BD12438",
+   "latest": "RF12819",
+   "traceMs": 26.081795000005513
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12831",
+   "kind": "vessel_at_risk",
+   "hops": 1,
+   "truth": "BD12438",
+   "truthKind": "breakdown",
+   "graphTop": "BD12438",
+   "graphRoots": [
+    "BD12438",
+    "BD12445",
+    "BD12446"
+   ],
+   "laterTop": "BD12438",
+   "laterRoots": [
+    "BD12438",
+    "BD12445",
+    "BD12446"
+   ],
+   "nearest": "BD12438",
+   "latest": "HO12839",
+   "traceMs": 19.451536000007764
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL12862",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD12734",
+   "truthKind": "breakdown",
+   "graphTop": "BD12734",
+   "graphRoots": [
+    "BD12734",
+    "BD12609",
+    "RTG08:busy"
+   ],
+   "laterTop": "BD12734",
+   "laterRoots": [
+    "BD12734",
+    "BD12609",
+    "RTG08:busy"
+   ],
+   "nearest": "BD12734",
+   "latest": "RS12860",
+   "traceMs": 10.873705999998492
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13184",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12734",
+   "truthKind": "breakdown",
+   "graphTop": "BD12734",
+   "graphRoots": [
+    "BD12734",
+    "RTG07:busy"
+   ],
+   "laterTop": "BD12734",
+   "laterRoots": [
+    "BD12734",
+    "RTG07:busy"
+   ],
+   "nearest": "BD12734",
+   "latest": "RS13182",
+   "traceMs": 9.236860999997589
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13202",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD13059",
+   "truthKind": "breakdown",
+   "graphTop": "NC10065",
+   "graphRoots": [
+    "NC10065",
+    "BD13059"
+   ],
+   "laterTop": "NC10065",
+   "laterRoots": [
+    "NC10065",
+    "BD13059",
+    "RS13021"
+   ],
+   "nearest": "NC10095",
+   "latest": "HO13191",
+   "traceMs": 4.542096999997739
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13224",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD13059",
+   "truthKind": "breakdown",
+   "graphTop": "NC10065",
+   "graphRoots": [
+    "NC10065",
+    "BD13059"
+   ],
+   "laterTop": "NC10065",
+   "laterRoots": [
+    "NC10065",
+    "BD13059",
+    "RS12961"
+   ],
+   "nearest": "BD13059",
+   "latest": "RS13227",
+   "traceMs": 4.386159999994561
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13231",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12734",
+   "truthKind": "breakdown",
+   "graphTop": "BD12734",
+   "graphRoots": [
+    "BD12734",
+    "RTG09:busy"
+   ],
+   "laterTop": "BD12734",
+   "laterRoots": [
+    "BD12734",
+    "RTG09:busy"
+   ],
+   "nearest": "BD12734",
+   "latest": "RS13227",
+   "traceMs": 5.4301359999954
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13247",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD13059",
+   "truthKind": "breakdown",
+   "graphTop": "NC10065",
+   "graphRoots": [
+    "NC10065",
+    "BD13059"
+   ],
+   "laterTop": "NC10065",
+   "laterRoots": [
+    "NC10065",
+    "BD13059",
+    "RF13151"
+   ],
+   "nearest": "BD13171",
+   "latest": "RF13249",
+   "traceMs": 4.262940000000526
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13287",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "NC10095",
+   "truthKind": "nocrew",
+   "graphTop": "NC10095",
+   "graphRoots": [
+    "NC10095",
+    "BD13171",
+    "RF13033"
+   ],
+   "laterTop": "NC10095",
+   "laterRoots": [
+    "NC10095",
+    "BD13171",
+    "RTG11:busy"
+   ],
+   "nearest": "BD13171",
+   "latest": "RS13290",
+   "traceMs": 13.251176000005216
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13315",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD13059",
+   "truthKind": "breakdown",
+   "graphTop": "BD13059",
+   "graphRoots": [
+    "BD13059"
+   ],
+   "laterTop": "BD13059",
+   "laterRoots": [
+    "BD13059",
+    "NC10065"
+   ],
+   "nearest": "BD13171",
+   "latest": "RS13323",
+   "traceMs": 4.488464999987627
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13362",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD13059",
+   "truthKind": "breakdown",
+   "graphTop": "BD13059",
+   "graphRoots": [
+    "BD13059"
+   ],
+   "laterTop": "BD13059",
+   "laterRoots": [
+    "BD13059",
+    "NC10065"
+   ],
+   "nearest": "NC10065",
+   "latest": "RF13334",
+   "traceMs": 4.257698999994318
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13364",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD13059",
+   "truthKind": "breakdown",
+   "graphTop": "BD13059",
+   "graphRoots": [
+    "BD13059"
+   ],
+   "laterTop": "BD13059",
+   "laterRoots": [
+    "BD13059",
+    "NC10065"
+   ],
+   "nearest": "NC10065",
+   "latest": "RF13334",
+   "traceMs": 3.0615580000012415
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13365",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD13059",
+   "truthKind": "breakdown",
+   "graphTop": "BD13059",
+   "graphRoots": [
+    "BD13059",
+    "RF13033"
+   ],
+   "laterTop": "BD13059",
+   "laterRoots": [
+    "BD13059",
+    "NC10065",
+    "NC10095"
+   ],
+   "nearest": "BD13171",
+   "latest": "RF13334",
+   "traceMs": 2.864735000010114
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13389",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD13059",
+   "truthKind": "breakdown",
+   "graphTop": "RS13207",
+   "graphRoots": [
+    "RS13207",
+    "BD13059",
+    "RS13323"
+   ],
+   "laterTop": "RS13207",
+   "laterRoots": [
+    "RS13207",
+    "RTG11:busy",
+    "RS13323"
+   ],
+   "nearest": "BD13171",
+   "latest": "RF13334",
+   "traceMs": 11.567668999996386
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13446",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD13059",
+   "truthKind": "breakdown",
+   "graphTop": "RF13249",
+   "graphRoots": [
+    "RF13249",
+    "RF13334",
+    "RTG08:busy"
+   ],
+   "laterTop": "RF13249",
+   "laterRoots": [
+    "RF13249",
+    "RTG08:busy",
+    "RTG12:busy"
+   ],
+   "nearest": "BD12734",
+   "latest": "RS13445",
+   "traceMs": 14.993032000013045
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13472",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD13059",
+   "truthKind": "breakdown",
+   "graphTop": "BD13059",
+   "graphRoots": [
+    "BD13059"
+   ],
+   "laterTop": "BD13059",
+   "laterRoots": [
+    "BD13059",
+    "NC10065",
+    "RF13303"
+   ],
+   "nearest": "BD12734",
+   "latest": "RS13468",
+   "traceMs": 4.152595000006841
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13598",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12734",
+   "truthKind": "breakdown",
+   "graphTop": "BD12734",
+   "graphRoots": [
+    "BD12734",
+    "RTG09:busy"
+   ],
+   "laterTop": "BD12734",
+   "laterRoots": [
+    "BD12734",
+    "RTG09:busy"
+   ],
+   "nearest": "BD12734",
+   "latest": "RS13560",
+   "traceMs": 5.73464999999851
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13634",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF13537",
+   "truthKind": "refuel",
+   "graphTop": "RF13537",
+   "graphRoots": [
+    "RF13537",
+    "RTG05:busy",
+    "RS13468"
+   ],
+   "laterTop": "RF13537",
+   "laterRoots": [
+    "RF13537",
+    "RTG05:busy",
+    "RS13468"
+   ],
+   "nearest": "RF13537",
+   "latest": "RS13645",
+   "traceMs": 7.628633000000264
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13635",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12734",
+   "truthKind": "breakdown",
+   "graphTop": "BD12734",
+   "graphRoots": [
+    "BD12734",
+    "RF12573"
+   ],
+   "laterTop": "BD12734",
+   "laterRoots": [
+    "BD12734",
+    "RF12573"
+   ],
+   "nearest": "BD12734",
+   "latest": "RS13645",
+   "traceMs": 3.624578000002657
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13660",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "RF13537",
+   "truthKind": "refuel",
+   "graphTop": "RF13537",
+   "graphRoots": [
+    "RF13537",
+    "RTG11:busy",
+    "QC07:busy"
+   ],
+   "laterTop": "RF13537",
+   "laterRoots": [
+    "RF13537",
+    "RTG11:busy",
+    "QC07:busy"
+   ],
+   "nearest": "NC10065",
+   "latest": "RS13645",
+   "traceMs": 7.133224000004702
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13661",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD12734",
+   "truthKind": "breakdown",
+   "graphTop": "BD12734",
+   "graphRoots": [
+    "BD12734",
+    "RTG05:busy"
+   ],
+   "laterTop": "BD12734",
+   "laterRoots": [
+    "BD12734",
+    "RTG05:busy"
+   ],
+   "nearest": "BD12734",
+   "latest": "RS13645",
+   "traceMs": 4.826456999988295
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13681",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD13554",
+   "truthKind": "breakdown",
+   "graphTop": "BD13554",
+   "graphRoots": [
+    "BD13554",
+    "RF13426",
+    "NC10065"
+   ],
+   "laterTop": "BD13554",
+   "laterRoots": [
+    "BD13554",
+    "RF13426",
+    "NC10065"
+   ],
+   "nearest": "BD13554",
+   "latest": "BD13672",
+   "traceMs": 7.900903999994625
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13697",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD13554",
+   "truthKind": "breakdown",
+   "graphTop": "BD13554",
+   "graphRoots": [
+    "BD13554",
+    "RTG04:busy"
+   ],
+   "laterTop": "BD13554",
+   "laterRoots": [
+    "BD13554",
+    "RTG04:busy"
+   ],
+   "nearest": "BD13554",
+   "latest": "BD13672",
+   "traceMs": 6.042184999998426
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL13791",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD13554",
+   "truthKind": "breakdown",
+   "graphTop": "BD13554",
+   "graphRoots": [
+    "BD13554",
+    "RF13426"
+   ],
+   "laterTop": "BD13554",
+   "laterRoots": [
+    "BD13554",
+    "RF13426"
+   ],
+   "nearest": "BD13554",
+   "latest": "RS13810",
+   "traceMs": 3.071022999996785
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14183",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD14093",
+   "truthKind": "breakdown",
+   "graphTop": "BD14093",
+   "graphRoots": [
+    "BD14093",
+    "RTG02:busy"
+   ],
+   "laterTop": "BD14093",
+   "laterRoots": [
+    "BD14093",
+    "RTG02:busy",
+    "NC10065"
+   ],
+   "nearest": "BD14093",
+   "latest": "HO14192",
+   "traceMs": 9.062377000009292
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14184",
+   "kind": "equipment_idle",
+   "hops": 1,
+   "truth": "BD13554",
+   "truthKind": "breakdown",
+   "graphTop": "BD13554",
+   "graphRoots": [
+    "BD13554"
+   ],
+   "laterTop": "BD13554",
+   "laterRoots": [
+    "BD13554"
+   ],
+   "nearest": "BD13554",
+   "latest": "HO14192",
+   "traceMs": 1.7645710000069812
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14185",
+   "kind": "equipment_idle",
+   "hops": 3,
+   "truth": "HO14150",
+   "truthKind": "handover",
+   "graphTop": "BD13672",
+   "graphRoots": [
+    "BD13672",
+    "T36:busy",
+    "HO14148"
+   ],
+   "laterTop": "HO14150",
+   "laterRoots": [
+    "HO14150",
+    "RS14033",
+    "RS14078"
+   ],
+   "nearest": "HO14147",
+   "latest": "HO14192",
+   "traceMs": 8.873357999997097
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14283",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD13989",
+   "truthKind": "breakdown",
+   "graphTop": "BD13989",
+   "graphRoots": [
+    "BD13989",
+    "HO14171",
+    "HO14131"
+   ],
+   "laterTop": "BD13989",
+   "laterRoots": [
+    "BD13989",
+    "HO14171",
+    "HO14131"
+   ],
+   "nearest": "BD13989",
+   "latest": "RS14253",
+   "traceMs": 16.88514899999427
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14497",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14093",
+   "truthKind": "breakdown",
+   "graphTop": "BD14093",
+   "graphRoots": [
+    "BD14093",
+    "RTG06:busy"
+   ],
+   "laterTop": "BD14093",
+   "laterRoots": [
+    "BD14093",
+    "RTG06:busy"
+   ],
+   "nearest": "BD14093",
+   "latest": "RS14492",
+   "traceMs": 6.7577929999970365
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14502",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14093",
+   "truthKind": "breakdown",
+   "graphTop": "BD14093",
+   "graphRoots": [
+    "BD14093",
+    "NC14122",
+    "NC10065"
+   ],
+   "laterTop": "BD14093",
+   "laterRoots": [
+    "BD14093",
+    "NC14122",
+    "NC10065"
+   ],
+   "nearest": "BD14093",
+   "latest": "RS14519",
+   "traceMs": 7.057130999994115
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14516",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14093",
+   "truthKind": "breakdown",
+   "graphTop": "BD14093",
+   "graphRoots": [
+    "BD14093",
+    "RTG11:busy"
+   ],
+   "laterTop": "BD14093",
+   "laterRoots": [
+    "BD14093",
+    "RTG11:busy"
+   ],
+   "nearest": "BD14093",
+   "latest": "RS14519",
+   "traceMs": 5.271513999992749
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14571",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14093",
+   "truthKind": "breakdown",
+   "graphTop": "BD14093",
+   "graphRoots": [
+    "BD14093",
+    "HO14141"
+   ],
+   "laterTop": "BD14093",
+   "laterRoots": [
+    "BD14093",
+    "HO14141"
+   ],
+   "nearest": "BD14093",
+   "latest": "RF14539",
+   "traceMs": 4.981211000005715
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14738",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD14477",
+   "truthKind": "breakdown",
+   "graphTop": "BD14477",
+   "graphRoots": [
+    "BD14477"
+   ],
+   "laterTop": "BD14477",
+   "laterRoots": [
+    "BD14477"
+   ],
+   "nearest": "BD14477",
+   "latest": "RF14725",
+   "traceMs": 3.047651999993832
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14953",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14477",
+   "truthKind": "breakdown",
+   "graphTop": "BD14477",
+   "graphRoots": [
+    "BD14477"
+   ],
+   "laterTop": "BD14477",
+   "laterRoots": [
+    "BD14477"
+   ],
+   "nearest": "NC14122",
+   "latest": "RS14941",
+   "traceMs": 4.162180000013905
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14960",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14477",
+   "truthKind": "breakdown",
+   "graphTop": "BD14477",
+   "graphRoots": [
+    "BD14477"
+   ],
+   "laterTop": "BD14477",
+   "laterRoots": [
+    "BD14477"
+   ],
+   "nearest": "BD14477",
+   "latest": "RS14941",
+   "traceMs": 2.739380999992136
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14969",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14477",
+   "truthKind": "breakdown",
+   "graphTop": "BD14477",
+   "graphRoots": [
+    "BD14477"
+   ],
+   "laterTop": "BD14477",
+   "laterRoots": [
+    "BD14477"
+   ],
+   "nearest": "BD14477",
+   "latest": "BD14477",
+   "traceMs": 4.132178999992902
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14970",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14477",
+   "truthKind": "breakdown",
+   "graphTop": "BD14477",
+   "graphRoots": [
+    "BD14477"
+   ],
+   "laterTop": "BD14477",
+   "laterRoots": [
+    "BD14477"
+   ],
+   "nearest": "NC14122",
+   "latest": "BD14477",
+   "traceMs": 3.1360010000062175
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14986",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD14477",
+   "truthKind": "breakdown",
+   "graphTop": "RF14806",
+   "graphRoots": [
+    "RF14806",
+    "RTG02:busy",
+    "BD14477"
+   ],
+   "laterTop": "RF14806",
+   "laterRoots": [
+    "RF14806",
+    "RTG06:busy",
+    "RTG10:busy"
+   ],
+   "nearest": "NC14122",
+   "latest": "RF14982",
+   "traceMs": 16.500717999995686
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL14993",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14477",
+   "truthKind": "breakdown",
+   "graphTop": "BD14477",
+   "graphRoots": [
+    "BD14477"
+   ],
+   "laterTop": "BD14477",
+   "laterRoots": [
+    "BD14477"
+   ],
+   "nearest": "BD14477",
+   "latest": "RF14982",
+   "traceMs": 2.6038790000020526
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL15005",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD14477",
+   "truthKind": "breakdown",
+   "graphTop": "BD14477",
+   "graphRoots": [
+    "BD14477"
+   ],
+   "laterTop": "BD14477",
+   "laterRoots": [
+    "BD14477"
+   ],
+   "nearest": "BD14477",
+   "latest": "RS15016",
+   "traceMs": 4.6943109999992885
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL15351",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF15332",
+   "truthKind": "refuel",
+   "graphTop": "RF15332",
+   "graphRoots": [
+    "RF15332"
+   ],
+   "laterTop": "RF15332",
+   "laterRoots": [
+    "RF15332"
+   ],
+   "nearest": "RF15332",
+   "latest": "RS15349",
+   "traceMs": 3.7681679999950575
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL15561",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD15094",
+   "truthKind": "breakdown",
+   "graphTop": "BD15094",
+   "graphRoots": [
+    "BD15094",
+    "RTG10:busy",
+    "RS15403"
+   ],
+   "laterTop": "BD15094",
+   "laterRoots": [
+    "BD15094",
+    "RTG10:busy",
+    "RS15403"
+   ],
+   "nearest": "BD15094",
+   "latest": "RS15551",
+   "traceMs": 13.027232000007643
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL15651",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "BD15387",
+   "truthKind": "breakdown",
+   "graphTop": "BD15387",
+   "graphRoots": [
+    "BD15387"
+   ],
+   "laterTop": "BD15387",
+   "laterRoots": [
+    "BD15387"
+   ],
+   "nearest": "BD15387",
+   "latest": "RF15627",
+   "traceMs": 3.530191999991075
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL15687",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD15387",
+   "truthKind": "breakdown",
+   "graphTop": "BD15153",
+   "graphRoots": [
+    "BD15153",
+    "RTG05:busy",
+    "RTG08:busy"
+   ],
+   "laterTop": "BD15153",
+   "laterRoots": [
+    "BD15153",
+    "RTG05:busy",
+    "RTG08:busy"
+   ],
+   "nearest": "BD15574",
+   "latest": "RF15627",
+   "traceMs": 12.215915000007953
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL15690",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD15387",
+   "truthKind": "breakdown",
+   "graphTop": "BD15387",
+   "graphRoots": [
+    "BD15387"
+   ],
+   "laterTop": "BD15387",
+   "laterRoots": [
+    "BD15387"
+   ],
+   "nearest": "BD15387",
+   "latest": "RF15627",
+   "traceMs": 2.8164939999987837
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL15747",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD15574",
+   "truthKind": "breakdown",
+   "graphTop": "BD15574",
+   "graphRoots": [
+    "BD15574",
+    "BD15387",
+    "RF15713"
+   ],
+   "laterTop": "BD15574",
+   "laterRoots": [
+    "BD15574",
+    "RTG10:busy",
+    "RTG07:busy"
+   ],
+   "nearest": "BD15574",
+   "latest": "BD15719",
+   "traceMs": 16.84812900000543
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL15779",
+   "kind": "equipment_idle",
+   "hops": 3,
+   "truth": "BD15387",
+   "truthKind": "breakdown",
+   "graphTop": "BD15387",
+   "graphRoots": [
+    "BD15387",
+    "RF15698",
+    "RTG08:busy"
+   ],
+   "laterTop": "RTG02:busy",
+   "laterRoots": [
+    "RTG02:busy",
+    "NC14122",
+    "RTG08:busy"
+   ],
+   "nearest": "BD15719",
+   "latest": "RF15764",
+   "traceMs": 17.388300999999046
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL15797",
+   "kind": "order_overdue",
+   "hops": 2,
+   "truth": "BD15387",
+   "truthKind": "breakdown",
+   "graphTop": "BD15387",
+   "graphRoots": [
+    "BD15387"
+   ],
+   "laterTop": "BD15387",
+   "laterRoots": [
+    "BD15387",
+    "BD15719",
+    "RS15478"
+   ],
+   "nearest": "RF15764",
+   "latest": "RS15796",
+   "traceMs": 4.687842000013916
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL15807",
+   "kind": "qc_starved",
+   "hops": 3,
+   "truth": "BD15387",
+   "truthKind": "breakdown",
+   "graphTop": "BD15719",
+   "graphRoots": [
+    "BD15719",
+    "BD15387",
+    "RTG02:busy"
+   ],
+   "laterTop": "BD15719",
+   "laterRoots": [
+    "BD15719",
+    "RF15713",
+    "RTG10:busy"
+   ],
+   "nearest": "BD15719",
+   "latest": "RF15764",
+   "traceMs": 21.690973000004306
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL16079",
+   "kind": "yard_hotspot",
+   "hops": 1,
+   "truth": "RF15988",
+   "truthKind": "refuel",
+   "graphTop": "RF15988",
+   "graphRoots": [
+    "RF15988"
+   ],
+   "laterTop": "RF15988",
+   "laterRoots": [
+    "RF15988"
+   ],
+   "nearest": "RF15988",
+   "latest": "RF15988",
+   "traceMs": 3.9932540000008885
+  },
+  {
+   "scenario": "heavy",
+   "seed": 1,
+   "alarm": "AL16489",
+   "kind": "qc_starved",
+   "hops": 2,
+   "truth": "BD16309",
+   "truthKind": "breakdown",
+   "graphTop": "BD16309",
+   "graphRoots": [
+    "BD16309",
+    "RTG02:busy",
+    "NC14122"
+   ],
+   "laterTop": "BD16309",
+   "laterRoots": [
+    "BD16309",
+    "RTG09:busy",
+    "RTG11:busy"
+   ],
+   "nearest": "NC14122",
+   "latest": "BD16309",
+   "traceMs": 25.09253300000273
+  }
+ ]
+}

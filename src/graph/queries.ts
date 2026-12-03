@@ -213,6 +213,19 @@ ORDER BY truckMinutes DESC LIMIT 15`,
   },
   {
     group: 'Terminal',
+    title: 'Yard clashes: blocks where trucks for two or more vessels waited in the same hour, last 12 h',
+    params: [],
+    cypher: `MATCH (t:Truck)-[w:WAITED_ON]->(o:WorkOrder)-[:FOR_VISIT]->(v)
+WHERE w.on = 'RTG' AND w.end > $now - 12 * 3600
+WITH w.place AS block, toInteger(w.start / 3600) AS h, v.id AS vessel, o.kind AS kind, count(DISTINCT t) AS trucks, sum(w.durationS) / 60.0 AS m
+WITH block, h, collect(vessel + ' ' + kind + ': ' + toString(trucks) + ' trucks, ' + toString(toInteger(round(m))) + ' min') AS byVessel, count(DISTINCT vessel) AS vessels, sum(m) AS total
+WHERE vessels > 1
+OPTIONAL MATCH (g:RTG)-[:COVERS]->(:YardBlock {id: block})
+RETURN block, collect(g.id) AS rtgNow, h * 3600 AS start, vessels, byVessel, toInteger(round(total)) AS truckMinutes
+ORDER BY truckMinutes DESC LIMIT 15`,
+  },
+  {
+    group: 'Terminal',
     title: 'Crew per shift against truck minutes waiting for RTGs',
     params: [],
     cypher: `MATCH (s:Shift)

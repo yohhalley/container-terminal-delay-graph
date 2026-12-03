@@ -17,14 +17,22 @@ import type { Statement } from './export.ts';
 
 export const SIG_DIMS = 12;
 
-/** Fault causes, chosen from the stoppage id so the simulation's random stream is untouched. */
+/**
+ * Fault causes, chosen from the stoppage id so the simulation's random stream is untouched. Breakdowns depend
+ * on the machine: a QC is electric and runs on rails (no engine, no tyres), a truck has no spreader or hoist,
+ * an RTG is a diesel crane on rubber tyres.
+ */
+const BREAKDOWN: Record<string, string[]> = {
+  QC: ['spreader fault', 'hydraulic leak', 'trolley drive fault', 'electrical fault', 'hoist system fault', 'hoist brake fault', 'spreader lock fault', 'sensor fault'],
+  RTG: ['spreader fault', 'hydraulic leak', 'engine fault', 'electrical fault', 'tyre puncture', 'hoist brake fault', 'spreader lock fault', 'sensor fault'],
+  TRUCK: ['engine fault', 'hydraulic leak', 'gearbox fault', 'electrical fault', 'tyre puncture', 'brake fault', 'fifth wheel fault', 'sensor fault'],
+};
 const CAUSES: Record<string, string[]> = {
-  breakdown: ['spreader fault', 'hydraulic leak', 'engine fault', 'electrical fault', 'tyre puncture', 'hoist brake fault', 'spreader lock fault', 'sensor fault'],
   refuel: ['low fuel'],
   handover: ['shift change'],
 };
-export function stoppageCause(id: string, kind: string): string {
-  const list = CAUSES[kind] ?? ['unknown'];
+export function stoppageCause(id: string, kind: string, eqKind = 'RTG'): string {
+  const list = kind === 'breakdown' ? (BREAKDOWN[eqKind] ?? BREAKDOWN.RTG) : (CAUSES[kind] ?? ['unknown']);
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return list[h % list.length];

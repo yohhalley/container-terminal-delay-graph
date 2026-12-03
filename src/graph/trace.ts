@@ -105,15 +105,21 @@ const Q_ALARM = `MATCH (a:Alarm {id: $id})
 OPTIONAL MATCH (a)-[:RAISED_ON]->(t)
 RETURN a.kind AS kind, a.at AS at, a.summary AS summary, t.id AS on, labels(t) AS labels, t.kind AS eqKind`;
 
-// The QCs that worked a vessel visit in the hour before the alarm, busiest first.
 // Cross-vessel: the QCs discharging a vessel whose boxes others waited for, over that stretch of time.
 const Q_VISIT_DISCHARGE = `MATCH (v:VesselVisit {id: $id})<-[:FOR_VISIT]-(o:WorkOrder)-[l:LEG {step: 'qc_discharge'}]->(q:QC)
 WHERE l.end > $from AND l.start < $to
 RETURN q.id AS id, count(l) AS moves, v.delayH AS delayH ORDER BY moves DESC LIMIT 3`;
 
-const Q_VISIT_QCS = `MATCH (v:VesselVisit {id: $id})<-[:FOR_VISIT]-(o:WorkOrder)-[l:LEG]->(q:QC)
-WHERE l.end > $at - 3600 AND l.start < $at
-RETURN q.id AS id, count(l) AS moves ORDER BY moves DESC LIMIT 4`;
+// The QCs of the vessel's berth, and any other QC that worked it in the hour before the alarm, slowest
+// first: a vessel falls behind through its slowest cranes (one that broke down has made no moves since).
+const Q_VISIT_QCS = `MATCH (v:VesselVisit {id: $id})
+OPTIONAL MATCH (v)-[:AT_BERTH]->(b)<-[:AT_BERTH]-(bq)
+OPTIONAL MATCH (v)<-[:FOR_VISIT]-(o)-[l:LEG]->(lq:QC) WHERE l.end > $at - 3600 AND l.start < $at
+WITH collect(DISTINCT bq) AS berthQcs, collect(lq) AS legQcs
+UNWIND berthQcs + legQcs AS q
+WITH q, legQcs WHERE q IS NOT NULL
+WITH DISTINCT q, size([x IN legQcs WHERE x = q]) AS moves
+RETURN q.id AS id, moves ORDER BY moves, id LIMIT 4`;
 
 // The machines that worked on, or waited on, a work order.
 const Q_ORDER_EQ = `MATCH (o:WorkOrder {id: $id})

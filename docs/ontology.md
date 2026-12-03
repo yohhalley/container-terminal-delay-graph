@@ -160,6 +160,7 @@ The rules, all in `src/graph/infer.ts`:
 | `same work order` | finished waits | a QC waited (`on: 'Truck'`) while on order WD123, and WD123's truck `LEG` went to T21; or a truck waited (`on: 'RTG'`) on WL456 and its RTG `LEG` went to RTG01 | QC → T21, truck → RTG01 |
 | `queued at the QC` | finished and open | a truck waited with `on: 'QC'`, `place: 'QC05'` | truck → QC05 |
 | `RTG of the block` | open | a truck stands at block BA1 (`on: 'RTG'`, `place: 'BA1'`); RTG01 `COVERS` BA1 now (its own block, or covering for an RTG without a gang) | truck → RTG01 |
+| `pool truck down` | finished waits | QC05 waited for a truck; T24 `WORKS_FOR` QC05 and `HAD` a stoppage from before the wait began to after it ended (or still ongoing) | QC05 → T24, beside the `same work order` edge to the truck that came |
 | `its trucks held up` / `its trucks on their way` | open | QC05 waits for a truck; the trucks that `WORKS_FOR` it and are not idle or queued at it: the stopped or waiting ones if any, otherwise all on their way | QC05 → T21, T24 |
 | `inbound cargo` | finished and open | a truck waits to load for visit V with nothing in the yard; among V's boxes (`DEPARTS_ON` V) whose discharge had not finished when the wait began, most `ARRIVED_ON` visit U | truck → U (two hops through the boxes) |
 | `yard full` | finished and open | a truck found no free slot (`on: 'Yard'`) | truck → `Cause {id: 'yard full'}` |
@@ -214,4 +215,4 @@ The incident signature is plain features, not a text embedding, so it needs no m
 | Service | 12 | CREWED | 138 |
 | Berth | 3 | RAISED_ON | 639 |
 
-Of the 13,663 wait facts, all but 13 have an inferred `WAITED_FOR` (8,471 trucks waiting for an RTG and 2,503 QCs waiting for a truck by `same work order`, 2,671 trucks by `queued at the QC`, 5 trucks by `inbound cargo`). There is no storm in the first three days of seed 7 (the first is around day 7), so this store has no `Storm` yet; `stores/heavy` has more of everything. The other two stores are listed in `stores/stores.json`.
+Of the 13,663 wait facts, all but 13 have an inferred `WAITED_FOR` (8,471 trucks waiting for an RTG and 2,503 QCs waiting for a truck by `same work order`, 2,671 trucks by `queued at the QC`, 5 trucks by `inbound cargo`). On top of those, `pool truck down` adds 1,168 edges from QCs to trucks of their pool that were stopped through a wait. There is no storm in the first three days of seed 7 (the first is around day 7), so this store has no `Storm` yet; `stores/heavy` has more of everything. The other two stores are listed in `stores/stores.json`.

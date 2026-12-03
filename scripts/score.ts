@@ -1,0 +1,193 @@
+// Scoring: how often does the graph's delay trace name the disruption that really caused an alarm?
+//
+// For every scenario and seed, run the terminal for two days, sync it into relate (in memory) every 30 min as
+// the app does, and for each alarm whose cause the simulator knows (its own "waiting for" chain at the moment
+// the alarm fired ends at a machine that was stopped, or at a late vessel), trace the alarm in the graph and
+// compare the trace's root causes with that answer. The graph never sees the simulator's chain, its blockers
+// or its disruption log (sim.disruptionLog()): it infers them from what a terminal would log.
+//
+// Baselines are what a dashboard without the graph could do at the moment the alarm fired, from the list of
+// disruptions going on then: blame the stopped machine nearest the alarm's machine, or the one that stopped
+// most recently.
+//
+// Usage: node --experimental-strip-types scripts/score.ts [seeds=20] [days=2]
+// Writes docs/scoring.json and prints a Markdown table (pasted into docs/scoring.md).
+import { createRequire } from 'node:module';
+import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { Terminal } from '../src/sim/terminal.ts';
+import { scenarioConfig } from '../src/sim/scenarios.ts';
+import { GraphExporter } from '../src/graph/export.ts';
+import { buildTrace } from '../src/graph/trace.ts';
+import { STOPPED_STATES, type Alarm, type Equipment } from '../src/sim/model.ts';
+
+const require = createRequire(import.meta.url);
+const { Database } = require('@relate/relate');
+
+// Each run goes in its own process (--one scenario seed), so its in-memory graph is freed when it ends.
+const ONE = process.argv[2] === '--one';
+const SEEDS = Number(process.argv[2] ?? 20);
+const DAYS = Number(process.argv[ONE ? 5 : 3] ?? 2);
+const SCENARIOS = ['grounded', 'overlap', 'heavy'];
+const STEP = 120;
+const SYNC = 1800;
+
+interface Case {
+  scenario: string;
+  seed: number;
+  alarm: string;
+  kind: string;
+  /** Machines in the simulator's chain, alarm machine first: 1 = the alarm's own machine was stopped. */
+  hops: number;
+  truth: string;
+  truthKind: string;
+  /** Traced right when the alarm fired (as in the app), and again at the end of the run (after the shift). */
+  graphTop: string | null;
+  graphRoots: string[];
+  laterTop: string | null;
+  laterRoots: string[];
+  nearest: string | null;
+  latest: string | null;
+  traceMs: number;
+}
+
+const plain = (v: any): any => (typeof v === 'bigint' ? Number(v) : Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v);
+
+async function runOne(scenario: string, seed: number): Promise<{ cases: Case[]; alarms: number; contention: number; knownRoot: number }> {
+  const sim = new Terminal(scenarioConfig(scenario, seed, 2));
+  const ex = new GraphExporter(sim);
+  const conn = Database.open(':memory:').connect();
+  const exec = (st: { cypher: string; params: Record<string, unknown> }[]) => { for (const s of st) conn.query(s.cypher, s.params); };
+  const relate: any = { exec: async (q: string, p: any) => { try { return { rows: conn.query(q, p).rows.map(plain) }; } catch (e) { return { rows: [], error: String(e) }; } } };
+  const byId = new Map<string, Equipment>();
+  // What a dashboard knows when an alarm fires: the machines stopped right then, where they are, since when.
+  const snapshot = new Map<string, { truth: { id: string; kind: string } | null; hops: number; nearest: string | null; latest: string | null }>();
+  let seen = 0;
+  const live = new Map<string, { roots: string[]; ms: number }>();
+  const trace = async (id: string, now: number) => {
+    const t0 = performance.now();
+    let roots: { id: string; lostMin: number }[] = [];
+    try {
+      const tr = await buildTrace(relate, { kind: 'alarm', id }, now);
+      roots = tr.roots.map((r) => ({ id: r.id.replace(/:late$/, ''), lostMin: r.lostMin })).sort((x, y) => y.lostMin - x.lostMin);
+    } catch (e) {
+      console.error(scenario, seed, id, String(e).slice(0, 200));
+    }
+    return { roots: roots.map((r) => r.id), ms: performance.now() - t0 };
+  };
+  let contention = 0;
+
+  exec(ex.init());
+  const end = DAYS * 86400;
+  for (let t = STEP; t <= end; t += STEP) {
+    sim.advanceTo(t);
+    if (t % SYNC === 0) exec(ex.delta());
+    if (sim.alarms.length === seen) continue;
+    if (!byId.size) for (const e of sim.allEquipment()) byId.set(e.id, e);
+    const stopped = sim.allEquipment().filter((e) => STOPPED_STATES.includes(e.state));
+    const active = sim.equipmentEvents.filter((e) => e.start <= t && e.end > t);
+    const fresh = sim.alarms.slice(seen);
+    seen = sim.alarms.length;
+    for (const a of fresh) snapshot.set(a.id, answer(sim, a, stopped, active));
+    if (!fresh.some((a) => snapshot.get(a.id)?.truth)) continue;
+    // Live: sync now and trace the new alarms, as clicking them in the app would.
+    exec(ex.delta());
+    for (const a of fresh) if (snapshot.get(a.id)?.truth) live.set(a.id, await trace(a.id, t));
+  }
+  exec(ex.delta());
+
+  // The answer key for one alarm, and the two baselines (taken at the step the alarm fired in).
+  function answer(s: Terminal, a: Alarm, stopped: Equipment[], active: typeof sim.equipmentEvents) {
+    const root = a.chain[a.chain.length - 1];
+    const first = a.chain[0] ? byId.get(a.chain[0].id) : undefined;
+    let truth: { id: string; kind: string } | null = null;
+    if (root) {
+      const eq = byId.get(root.id);
+      if (eq && STOPPED_STATES.includes(root.state as any)) {
+        const ev = s.equipmentEvents.find((e) => e.eq === eq && e.start <= a.at && e.end > a.at) ?? s.equipmentEvents.filter((e) => e.eq === eq && e.start <= a.at).at(-1);
+        if (ev) truth = { id: ev.id, kind: ev.kind };
+      } else if (!eq) {
+        const v = s.callById.get(root.id) ? s.visits.find((x) => x.id === root.id) : undefined;
+        if (v && (v.delayS > 3600 || (v.arrivedAt === null && a.at - v.scheduledArrival > 3600))) truth = { id: root.id, kind: 'late vessel' };
+      }
+    }
+    let nearest: string | null = null;
+    let latest: string | null = null;
+    if (first && active.length) {
+      const p = s.posOf(first);
+      const evOf = (e: Equipment) => active.find((x) => x.eq === e);
+      const cands = stopped.filter((e) => evOf(e));
+      if (cands.length) {
+        const d = (e: Equipment) => { const q = s.posOf(e); return Math.hypot(q.x - p.x, q.y - p.y); };
+        nearest = evOf(cands.reduce((b, e) => (d(e) < d(b) ? e : b)))!.id;
+      }
+      latest = active.reduce((b, e) => (e.start > b.start ? e : b)).id;
+    }
+    // Late vessels count as going on for the baselines too: the nearest-machine baseline cannot name one, the
+    // latest one names the vessel if it is the most recent thing to go wrong.
+    return { truth, hops: a.chain.length, nearest, latest };
+  }
+
+  const all = sim.alarms.filter((a) => a.chain.length && byId.has(a.chain[0].id));
+  const known = all.filter((a) => snapshot.get(a.id)?.truth);
+  for (const a of all) if (!snapshot.get(a.id)?.truth) contention++;
+  const cases: Case[] = [];
+  for (const a of known) {
+    const snap = snapshot.get(a.id)!;
+    const now = live.get(a.id)!;
+    const later = await trace(a.id, sim.now);
+    cases.push({
+      scenario, seed, alarm: a.id, kind: a.kind, hops: snap.hops,
+      truth: snap.truth!.id, truthKind: snap.truth!.kind,
+      graphTop: now.roots[0] ?? null, graphRoots: now.roots, laterTop: later.roots[0] ?? null, laterRoots: later.roots,
+      nearest: snap.nearest, latest: snap.latest, traceMs: now.ms,
+    });
+  }
+  return { cases, alarms: sim.alarms.length, contention, knownRoot: known.length };
+}
+
+if (ONE) {
+  process.stdout.write(JSON.stringify(await runOne(process.argv[3], Number(process.argv[4]))));
+  process.exit(0);
+}
+
+const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : '–');
+const all: Case[] = [];
+const runs: { scenario: string; seed: number; alarms: number; contention: number; knownRoot: number; scored: number; ms: number }[] = [];
+for (const sc of SCENARIOS) {
+  for (let seed = 1; seed <= SEEDS; seed++) {
+    const t = performance.now();
+    const r = JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '--no-warnings', fileURLToPath(import.meta.url), '--one', sc, String(seed), String(DAYS)], { maxBuffer: 1 << 28, encoding: 'utf8' })) as Awaited<ReturnType<typeof runOne>>;
+    all.push(...r.cases);
+    runs.push({ scenario: sc, seed, alarms: r.alarms, contention: r.contention, knownRoot: r.knownRoot, scored: r.cases.length, ms: performance.now() - t });
+    const c = r.cases;
+    console.error(`${sc} seed ${seed}: ${r.alarms} alarms, ${r.knownRoot} with a known root, scored ${c.length}: graph top ${pct(c.filter((x) => x.graphTop === x.truth).length, c.length)}, later ${pct(c.filter((x) => x.laterRoots.includes(x.truth)).length, c.length)}, any ${pct(c.filter((x) => x.graphRoots.includes(x.truth)).length, c.length)}, nearest ${pct(c.filter((x) => x.nearest === x.truth).length, c.length)}, latest ${pct(c.filter((x) => x.latest === x.truth).length, c.length)} (${Math.round(performance.now() - t)} ms)`);
+  }
+}
+
+const row = (label: string, c: Case[]) =>
+  `| ${label} | ${c.length} | ${pct(c.filter((x) => x.graphTop === x.truth).length, c.length)} | ${pct(c.filter((x) => x.graphRoots.includes(x.truth)).length, c.length)} | ${pct(c.filter((x) => x.laterRoots.includes(x.truth)).length, c.length)} | ${pct(c.filter((x) => x.nearest === x.truth).length, c.length)} | ${pct(c.filter((x) => x.latest === x.truth).length, c.length)} |`;
+const lines = [
+  '| | Alarms scored | Graph, live: top root cause | Graph, live: among root causes | Graph, after the shift: among root causes | Baseline: nearest stopped machine | Baseline: most recent stoppage |',
+  '|---|---|---|---|---|---|---|',
+  ...SCENARIOS.map((sc) => row(sc, all.filter((c) => c.scenario === sc))),
+  row('**All**', all),
+  row('Alarm machine itself stopped (1 hop)', all.filter((c) => c.hops === 1)),
+  row('Cause 2 hops away', all.filter((c) => c.hops === 2)),
+  row('Cause 3 or more hops away', all.filter((c) => c.hops >= 3)),
+  ...[...new Set(all.map((c) => c.truthKind))].sort().map((k) => row(`Cause: ${k}`, all.filter((c) => c.truthKind === k))),
+  ...[...new Set(all.map((c) => c.kind))].sort().map((k) => row(`Alarm: ${k}`, all.filter((c) => c.kind === k))),
+];
+const totalAlarms = runs.reduce((a, r) => a + r.alarms, 0);
+const known = runs.reduce((a, r) => a + r.knownRoot, 0);
+const ms = all.map((c) => c.traceMs).sort((a, b) => a - b);
+const summary = {
+  seeds: SEEDS, days: DAYS, scenarios: SCENARIOS,
+  alarms: totalAlarms, withKnownRoot: known, contentionOnly: runs.reduce((a, r) => a + r.contention, 0), scored: all.length,
+  traceMsMedian: Math.round(ms[Math.floor(ms.length / 2)] ?? 0), traceMsP95: Math.round(ms[Math.floor(ms.length * 0.95)] ?? 0),
+  table: lines,
+};
+writeFileSync(new URL('../docs/scoring.json', import.meta.url), JSON.stringify({ summary, runs, cases: all }, null, 1));
+console.log(lines.join('\n'));
+console.log(`\n${totalAlarms} alarms; ${known} with a disruption at the end of the simulator's chain; ${all.length} traced. Trace median ${summary.traceMsMedian} ms, p95 ${summary.traceMsP95} ms.`);
