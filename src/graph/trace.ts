@@ -19,6 +19,10 @@ export interface TraceNode {
   /** Minutes lost that end at this node (for leaves: how much of the delay it explains). */
   lostMin: number;
   root?: boolean;
+  /** Impact trace: affected next, not yet. */
+  future?: boolean;
+  /** Impact trace: boxes may miss the cut-off. */
+  risk?: boolean;
   /** Time window used to expand it. */
   from: number;
   to: number;
@@ -29,7 +33,7 @@ export interface TraceEdge {
   to: string;
   label: string;
   minutes: number;
-  kind: 'waited' | 'waiting' | 'stopped' | 'chain' | 'raised';
+  kind: 'waited' | 'waiting' | 'stopped' | 'chain' | 'raised' | 'future';
   /** How many waits were merged into this edge. */
   times?: number;
   reason?: string;
@@ -51,6 +55,8 @@ export interface Trace {
   edges: TraceEdge[];
   queries: TraceQuery[];
   roots: TraceNode[];
+  /** 'impact': read from the root cause forward (see impact.ts). */
+  mode?: 'cause' | 'impact';
 }
 
 const MAX_DEPTH = 5;
@@ -378,10 +384,10 @@ export function traceSvg(trace: Trace, width: number): string {
     const y1 = a.y + H / 2;
     const x2 = b.x;
     const y2 = b.y + H / 2;
-    const hot = rootIds.has(e.to);
+    const hot = trace.mode === 'impact' ? rootIds.has(e.from) || e.kind === 'waiting' : rootIds.has(e.to);
     const sw = 1 + (e.minutes / maxMin) * 5;
     const col = hot ? '#f44747' : e.kind === 'stopped' ? '#c08497' : '#9aa5b1';
-    const dash = e.kind === 'waiting' ? ' stroke-dasharray="5 3"' : '';
+    const dash = e.kind === 'waiting' ? ' stroke-dasharray="5 3"' : e.kind === 'future' ? ' stroke-dasharray="2 4"' : '';
     if (x2 > x1) {
       const mx = (x1 + x2) / 2;
       parts.push(`<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="${col}" stroke-width="${sw.toFixed(1)}"${dash} marker-end="url(#${hot ? 'arr-r' : 'arr'})" opacity="0.85"><title>${esc(e.from)} → ${esc(e.to)}: ${esc(e.label)}${e.reason ? ` · ${esc(e.reason)}` : ''}</title></path>`);
@@ -397,14 +403,14 @@ export function traceSvg(trace: Trace, width: number): string {
     const p = pos.get(n.id)!;
     const col = KIND_COLOR[n.sub] ?? '#6b7280';
     const root = n.root;
-    const clickable = n.kind === 'equipment' ? ` data-eq="${esc(n.id)}" data-from="${n.from}" data-to="${n.to}"` : n.kind === 'visit' ? ` data-visit="${esc(n.id)}"` : '';
+    const clickable = n.kind === 'equipment' ? ` data-eq="${esc(n.id)}" data-from="${n.from}" data-to="${n.to}"` : n.kind === 'visit' ? ` data-visit="${esc(n.id.split(':')[0])}"` : n.kind === 'stoppage' && trace.mode !== 'impact' ? ` data-stop="${esc(n.id)}"` : '';
     parts.push(`<g class="tr-node${clickable ? ' click' : ''}${root ? ' root' : ''}" transform="translate(${p.x},${p.y})"${clickable}>
-      <rect width="${W}" height="${H}" rx="0" fill="#fff" stroke="${root ? '#f44747' : '#d5d9d0'}" stroke-width="${root ? 2.5 : 1}"/>
+      <rect width="${W}" height="${H}" rx="0" fill="${n.future ? '#faf6f4' : '#fff'}" stroke="${root ? '#f44747' : n.future ? '#a38787' : '#d5d9d0'}" stroke-width="${root ? 2.5 : 1}"${n.future ? ' stroke-dasharray="4 3"' : ''}/>
       <rect width="5" height="${H}" fill="${col}"/>
       <text x="14" y="17" class="tr-title">${esc(n.title)} <tspan class="tr-sub">${esc(n.kind === 'equipment' || n.kind === 'stoppage' ? n.sub : n.kind === 'visit' ? 'vessel visit' : n.kind === 'cause' ? 'cause' : '')}</tspan></text>
       ${root ? `<text x="${W}" y="-5" text-anchor="end" class="tr-root">ROOT CAUSE</text>` : ''}
       <text x="14" y="33" class="tr-detail">${esc(n.detail.length > 36 ? n.detail.slice(0, 35) + '…' : n.detail)}</text>
-      ${n.depth > 0 && n.lostMin >= 0.5 ? `<text x="14" y="47" class="tr-lost">explains ${fmtMin(n.lostMin)}</text>` : ''}
+      ${n.depth > 0 && n.lostMin >= 0.5 ? `<text x="14" y="47" class="tr-lost">${trace.mode === 'impact' ? (n.kind === 'visit' ? 'slowed' : n.depth === 1 ? 'down' : 'held up') : 'explains'} ${fmtMin(n.lostMin)}</text>` : n.future ? `<text x="14" y="47" class="tr-lost" style="fill:${n.risk ? '#f44747' : '#8c6f6f'}">${n.risk ? 'at risk of rolling' : 'next in line'}</text>` : ''}
       <title>${esc(n.title)}: ${esc(n.detail)}</title>
     </g>`);
   }
