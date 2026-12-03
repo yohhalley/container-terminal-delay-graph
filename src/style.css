@@ -309,3 +309,9 @@ header { gap: 12px; padding: 8px 14px; }
 header button { padding: 5px 10px 3px; }
 @media (max-width: 1750px) { .brand span { display: none; } }
 @media (max-width: 1350px) { .brand { letter-spacing: 2px; font-size: 15px; } }
+.fix-table { border-collapse: collapse; margin: 6px 0; font-size: 12px; }
+.fix-table th, .fix-table td { padding: 2px 8px; text-align: right; border-bottom: 1px solid #e5e7eb; }
+.fix-table td:first-child, .fix-table th:first-child { text-align: left; }
+.fix-table .good { color: #2a9d8f; font-weight: 600; }
+.fix-table .bad { color: #f44747; font-weight: 600; }
+.tr-summary li.fix { list-style: none; margin-top: 8px; }

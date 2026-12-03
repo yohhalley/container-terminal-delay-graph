@@ -106,6 +106,19 @@ Breakdowns, handovers, refuels, weather stops and no-crew stops only start at a 
 
 **The answer key.** `sim.disruptionLog()` lists every disruption the simulator injected up to now: each machine stoppage (breakdown, refuel, handover, weather stop, restow, twistlock, no crew), each storm, each vessel that arrived more than an hour late and each call with a wrong stowage plan. Together with the blockers above it is what the graph's traces are scored against, and none of it is written to the graph.
 
+## Fixes and "Try the fix"
+
+`config.fixes` holds what the terminal does about a stoppage. All of it is off by default, so the plain runs, the committed stores and every count in these docs are without it.
+
+| Fix | What the simulator does |
+|---|---|
+| **QC cover** (`qcCover`) | When a QC breaks down with work left, the vessel's other QCs take over its bays (`rebalance`): the bays left are split again into contiguous stretches over the cranes still working, sorted along the quay, so the neighbour takes the nearest bays and so on down the line (QC04 covers QC03's bays, QC03 covers QC02's…). Loads already sent to the broken QC are redirected, its trucks are shared out, and a QC of the next berth that is idle (its berth empty or its vessel not yet alongside) joins as a helper, one per berth. When the repair is done the helper finishes the box in hand and goes home, and the bays are split again. Every change is logged in `qcCovers`. |
+| **Spare RTG** (`spareRtgs`, `rtgCover`) | Spare RTGs with a standby gang wait out of the way. When an RTG is out of service, `coverBlocks` gives its blocks to a spare if there is one, else to the nearest working RTG, and moves its queued trucks there. Spares are built without drawing from the main random stream, so a run with a spare matches the run without it until the spare first moves. |
+| **Faster repair** (`minRepairMin`) | The shortest repair a breakdown can have once a fix applies (0 lets the fix act from the first minute). |
+| **Only** (`only`) | Apply the fixes to these stoppage ids only (`null`: to all). |
+
+**Try the fix** (`src/sim/whatif.ts`, `tryFix`) runs the same scenario and seed twice from the start: as it happened, and with the fix applied to one QC or RTG breakdown only. Disruptions come from their own streams, so both runs have the same breakdowns, storms, late vessels and crews; only what the terminal did about that stoppage differs. It compares them from the stoppage's start to 4 h after the repair, terminal-wide: moves done, machine-minutes of waiting by kind, what the waiting cost ([costs](costs.md)), boxes rolled, and moves left on each vessel alongside. Both runs together take 100–350 ms. The fix does not always pay: on grounded, seed 7, the spare RTG saved money on 4 of the 7 longest RTG breakdowns of the first two and a half days (up to about $16k and 87 more moves) and cost $500–1,500 more on the other 3, and QC cover saved a little on two of three QC breakdowns and cost a little on the third, where the trucks spread over more cranes waited longer. `test/fixes.test.ts` runs every scenario with all fixes on and checks the bookkeeping, and checks that the "as run" side of `tryFix` matches a plain run.
+
 ## Alarms
 
 Checked every simulated minute (`checkAlarms`), except slow orders, which are scheduled per order (`scheduleOrderAlarm`). Each is raised once per episode. An alarm records only what fired and on what; the cause is left to the graph.

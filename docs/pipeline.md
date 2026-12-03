@@ -233,7 +233,8 @@ The Agent tab talks to a Node sidecar (`server/agent.ts`, mounted on the Vite de
 1. **Same graph, rebuilt.** On each question the sidecar re-runs the simulation for the app's scenario, seed and blocks per RTG up to the app's clock, and writes the same `init()` and `delta()` statements into `@relate/relate` (in memory, or a directory store at `data/terminal-graph/` with `RELATE_MCP` set). Because the simulation is deterministic it sees exactly what the browser sees, and nothing from the future.
 2. **Read-only tools.** The agent (Claude Agent SDK) gets `get_schema` and `read_cypher`; relate classifies each statement at plan time and refuses writes. With `RELATE_MCP` set, it reads through relate's own MCP server (`relate serve --mcp stdio --read-only`) instead. It has no shell, files or web.
 3. **Instructions.** The system prompt carries the graph model (`src/graph/model-doc.ts`), the rules of the terminal and the scenario, and how to work: start from what was asked, follow `WAITED_FOR` and `WAITING_FOR` in the same time window until a stoppage, a vessel or a cause, never call a machine "busy" while it is itself waiting or broken, quantify, look up similar incidents and earlier explanations, and end with ranked recommendations (cover a broken RTG from an idle one, resequence loads to blocks whose RTG works, move trucks, flag boxes at risk of rolling).
-4. **One write: memory.** `record_explanation` saves the answer as an `Explanation` with `EXPLAINS` to what was asked about and `BLAMES {minutes}` to the root causes. Explanations are also kept per run in a single-file relate store, `data/agent-memory.rl`, replayed into the sidecar's graph once the clock passes them, and written into the browser's graph too, where **Like this before** shows the advice next to the similar incident.
+4. **Try the fix.** `try_fix` (`src/sim/whatif.ts`) re-runs the simulation, not the graph, with and without a fix for one QC or RTG breakdown, to 4 h after the repair, and returns moves, waiting by kind, cost and boxes rolled both ways. The agent is told to call it before recommending cover and to quote the measured saving.
+5. **One write: memory.** `record_explanation` saves the answer as an `Explanation` with `EXPLAINS` to what was asked about and `BLAMES {minutes}` to the root causes. Explanations are also kept per run in a single-file relate store, `data/agent-memory.rl`, replayed into the sidecar's graph once the clock passes them, and written into the browser's graph too, where **Like this before** shows the advice next to the similar incident.
 
 ## Where to look
 
@@ -246,5 +247,6 @@ The Agent tab talks to a Node sidecar (`server/agent.ts`, mounted on the Vite de
 | Trace, impact | `src/graph/trace.ts`, `impact.ts` | |
 | Incidents, retrieval, explanations | `src/graph/memory.ts` | `test/stores.test.ts` |
 | Example queries | `src/graph/queries.ts` | `test/graph.test.ts` |
+| Try the fix | `src/sim/whatif.ts` | `test/fixes.test.ts` |
 | Agent | `server/agent.ts`, `src/graph/model-doc.ts` | |
 | Committed stores | `scripts/build-stores.ts`, `stores/` | `test/stores.test.ts` |

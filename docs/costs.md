@@ -35,4 +35,5 @@ What is left out: vessel overstay charged by or to the shipping line, rolled box
 - **Delay trace**: each root cause shows what its minutes cost on the machine traced (or the first machine of an alarm's chain).
 - **Impact view**: *Cost so far* for the stoppage: the machine standing plus every machine it held up, split into labour, fuel/power and QC moves lost. Waiting by trucks of connecting vessels for its boxes is costed on a separate line, because that waiting has other causes too (a late arrival, for one).
 - **Graph query**: *What delays cost: stoppages by root cause, last 24 h* sums, in Cypher, each stoppage's standing time and the waits it caused, at the rates above. Waits are counted on the machine they were for, so a crew shortfall shows as zero here: its waits fall on the RTG covering the blocks, and the delay trace makes the link ("covering for RTG09").
+- **Try the fix** (impact view, and the agent's `try_fix`): the cost of waiting terminal-wide, as it happened and with the fix, so the difference is what the fix would have saved.
 - **Agent**: given the rates, it puts a figure on each root cause and on what each recommendation would save.

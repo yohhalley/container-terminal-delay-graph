@@ -28,6 +28,8 @@ export interface Equipment {
   crewOff: boolean;
   /** The 'nocrew' stoppage under way, if any. */
   crewStop: EquipmentEvent | null;
+  /** Broken and covered under a fix (see SimConfig.fixes): its work has gone to other machines until repaired. */
+  outOfService?: boolean;
   /** This machine's own stream for breakdowns, repairs, refuel and handover times (see streams.ts). */
   luck: Rng;
   handoverDue: boolean;
@@ -60,6 +62,9 @@ export interface QC extends Equipment {
   truckQueue: Truck[];
   trucks: Truck[];
   done: boolean;
+  /** Under a fix: the QC out of service this one came from another berth to cover, and whether it is leaving. */
+  helping?: QC;
+  leaving?: boolean;
 }
 
 export interface Truck extends Equipment {
@@ -87,6 +92,8 @@ export interface RTG extends Equipment {
   blocks: Block[];
   /** Its own blocks. */
   homeBlocks: Block[];
+  /** A spare RTG with a standby gang, no blocks of its own, sent to cover a broken RTG's blocks. */
+  spare?: boolean;
   block: Block;
   queue: RtgRequest[];
   serving: RtgRequest | null;

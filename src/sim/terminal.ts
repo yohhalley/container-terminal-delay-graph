@@ -118,9 +118,31 @@ export class Terminal {
     this.buildEquipment();
     this.buildBerthPlan();
     this.buildWeather();
+    this.buildSpares();
     this.scheduleClock();
     this.assignCrews();
   }
+
+  /** Spare RTGs (a fix): parked at the end of the middle yard row, with a standby gang, no blocks of their own. */
+  private buildSpares(): void {
+    const n = this.cfg.fixes.spareRtgs;
+    for (let k = 0; k < n; k++) {
+      const rows = this.blocks.filter((b) => b.geom.row === Math.floor(this.cfg.yardRows / 2));
+      const b = rows[rows.length - 1] ?? this.blocks[0];
+      const base = this.newEquipment(`RTG${String(this.rtgs.length + 1).padStart(2, '0')}`, 'RTG', { x: b.geom.x0 + b.geom.length + 12 + k * 14, y: b.geom.rtgY }, true);
+      this.rtgs.push({ ...base, blocks: [], homeBlocks: [], block: b, queue: [], serving: null, spare: true });
+      this.rtgTrack.set(base.id, [{ t0: 0, t1: 0, b0: b.id, f0: 1, b1: b.id, f1: 1 }]);
+    }
+  }
+
+  /** Whether a fix applies to this breakdown. */
+  private fixApplies(id: string, repairS: number): boolean {
+    const f = this.cfg.fixes;
+    return f.only ? f.only.includes(id) : repairS >= f.minRepairMin * 60;
+  }
+
+  /** QC covers under the fixes: when, which vessel, which QC was out and who took its bays. */
+  qcCovers: { at: number; visit: string; out: string; cranes: string[]; back: boolean }[] = [];
 
   // ---------------------------------------------------------------- crews
 
@@ -142,7 +164,8 @@ export class Terminal {
     const rng = stream(this.cfg.seed, 'crew', String(this.shift));
     // rtgGangs is written for a 12-RTG fleet (two blocks each); a fleet of single-block RTGs orders twice as many.
     const base = c.rtgGangs[(this.shift % perDay) % c.rtgGangs.length] ?? 12;
-    const ordered = Math.min(this.rtgs.length, Math.round((base * this.rtgs.length) / 12));
+    const regular = this.rtgs.filter((r) => !r.spare);
+    const ordered = Math.min(regular.length, Math.round((base * regular.length) / 12));
     let present = 0;
     for (let i = 0; i < ordered; i++) if (rng.next() < c.gangShowUp) present++;
     const driversPresent = new Set(this.trucks.filter(() => rng.next() < c.driverShowUp));
@@ -155,9 +178,9 @@ export class Terminal {
     const perBlock = new Map<Block, number>();
     for (const b of this.containers) if (b.loc === 'yard' && b.block && b.to && soon.has(b.to)) perBlock.set(b.block, (perBlock.get(b.block) ?? 0) + 1);
     const work = (r: RTG) => r.queue.length * 50 + r.homeBlocks.reduce((a, b) => a + (perBlock.get(b) ?? 0), 0);
-    const ranked = [...this.rtgs].sort((a, b) => work(b) - work(a) || a.id.localeCompare(b.id));
+    const ranked = [...regular].sort((a, b) => work(b) - work(a) || a.id.localeCompare(b.id));
     const crewed = new Set(ranked.slice(0, present));
-    for (const r of this.rtgs) this.setCrew(r, crewed.has(r), ranked.indexOf(r) < ordered ? 'gang did not turn up' : 'no gang ordered');
+    for (const r of regular) this.setCrew(r, crewed.has(r), ranked.indexOf(r) < ordered ? 'gang did not turn up' : 'no gang ordered');
     for (const t of this.trucks) this.setCrew(t, driversPresent.has(t), 'driver did not turn up');
     this.coverBlocks();
     this.crewLog.push({
@@ -167,7 +190,7 @@ export class Terminal {
       gangsPresent: present,
       driversOrdered: this.trucks.length,
       driversPresent: driversPresent.size,
-      rtgs: this.rtgs.filter((r) => crewed.has(r)).map((r) => r.id),
+      rtgs: regular.filter((r) => crewed.has(r)).map((r) => r.id),
     });
   }
 
@@ -201,23 +224,32 @@ export class Terminal {
     this.setState(eq, 'stopped', 'no crew');
   }
 
-  /** Every block to its own RTG if that has a gang, else to the nearest RTG with one (same row first). */
+  /**
+   * Every block to its own RTG if that can work, else to a free spare RTG (out-of-service RTGs first), else to
+   * the nearest RTG with a gang (same row first).
+   */
   private coverBlocks(): void {
-    const crewed = this.rtgs.filter((r) => !r.crewOff);
-    if (!crewed.length) return;
+    const down = (r: RTG) => r.crewOff || !!r.outOfService;
+    const able = this.rtgs.filter((r) => !down(r) && !r.spare);
+    if (!able.length) return;
     const cx = (b: Block) => b.geom.x0 + b.geom.length / 2;
+    const at = (g: RTG) => g.homeBlocks[0] ?? g.block;
     for (const r of this.rtgs) r.blocks = [];
-    for (const home of this.rtgs) {
+    const spares = this.rtgs.filter((r) => r.spare && !down(r));
+    const homes = [...this.rtgs.filter((r) => !r.spare)].sort((a, b) => Number(!!b.outOfService) - Number(!!a.outOfService));
+    for (const home of homes) {
+      // Spares only stand in for a broken RTG (a fix), never for a missing gang.
+      const spare = home.outOfService ? spares.find((g) => !g.blocks.length) : undefined;
       for (const b of home.homeBlocks) {
-        const d = (g: RTG) => Math.abs(g.homeBlocks[0].geom.row - b.geom.row) * 5000 + Math.abs(cx(g.homeBlocks[0]) - cx(b));
-        const to = !home.crewOff ? home : crewed.reduce((best, g) => (d(g) < d(best) ? g : best));
+        const d = (g: RTG) => Math.abs(at(g).geom.row - b.geom.row) * 5000 + Math.abs(cx(at(g)) - cx(b));
+        const to = !down(home) ? home : (spare ?? able.reduce((best, g) => (d(g) < d(best) ? g : best)));
         b.rtg = to;
         to.blocks.push(b);
       }
     }
-    // Trucks queued at an RTG without a gang go to the one covering their block.
+    // Trucks queued at an RTG that cannot work go to the one covering their block.
     for (const r of this.rtgs) {
-      if (!r.crewOff || !r.queue.length) continue;
+      if (!down(r) || !r.queue.length) continue;
       for (const req of r.queue.splice(0)) {
         const g = req.block.rtg!;
         g.queue.push(req);
@@ -324,10 +356,12 @@ export class Terminal {
     }
   }
 
-  private newEquipment<K extends EqKind>(id: string, kind: K, at: Point): Equipment & { kind: K } {
+  private newEquipment<K extends EqKind>(id: string, kind: K, at: Point, quiet = false): Equipment & { kind: K } {
     const spec = this.breakdownSpec(kind);
     const luck = stream(this.cfg.seed, 'equipment', id);
-    this.rng.next(); // the draw the first breakdown used to take, so a seed keeps the same berth plan and matrix
+    // The draw the first breakdown used to take, so a seed keeps the same berth plan and matrix. Spares added
+    // by a fix draw nothing from the main stream, so the run stays the same as the baseline until they act.
+    if (!quiet) this.rng.next();
     return {
       id,
       kind,
@@ -336,7 +370,7 @@ export class Terminal {
       reason: 'no work',
       waitingFor: null,
       motion: makeMotion([at], 0, 1),
-      fuel: this.rng.range(0.4, 1),
+      fuel: quiet ? luck.range(0.4, 1) : this.rng.range(0.4, 1),
       nextBreakdownAt: luck.exp(spec.mtbfH * 3600),
       luck,
       crewOff: false,
@@ -702,9 +736,14 @@ export class Terminal {
       const spec = this.breakdownSpec(eq.kind);
       const repair = eq.luck.range(spec.mttrMin[0], spec.mttrMin[1]) * 60;
       this.setState(eq, 'broken', 'breakdown');
-      this.equipmentEvents.push({ id: this.nextId('BD'), kind: 'breakdown', eq, start: now, end: now + repair });
+      const id = this.nextId('BD');
+      this.equipmentEvents.push({ id, kind: 'breakdown', eq, start: now, end: now + repair });
+      const f = this.cfg.fixes;
+      const covered = this.fixApplies(id, repair) && ((eq.kind === 'RTG' && f.rtgCover) || (eq.kind === 'QC' && f.qcCover && !!(eq as QC).visit));
+      if (covered) this.takeOutOfService(eq);
       this.ev.after(repair, () => {
         eq.nextBreakdownAt = this.now + eq.luck.exp(spec.mtbfH * 3600);
+        if (covered) this.backInService(eq);
         this.checkpoint(eq, cont);
       });
       return;
@@ -794,7 +833,7 @@ export class Terminal {
   private startVesselWork(v: Visit): void {
     v.state = 'berthed';
     v.berthedAt = this.now;
-    const qcs = this.qcs.filter((q) => q.berth === v.berth);
+    const qcs = this.qcs.filter((q) => q.berth === v.berth && (q.visit === null || q.visit === v));
     const section = (bay: number) => Math.min(qcs.length - 1, Math.floor((bay / v.bays) * qcs.length));
     const mk = (kind: OrderKind, box: Container): WorkOrder => {
       const qc = qcs[section(box.vesselBay)];
@@ -848,12 +887,24 @@ export class Terminal {
 
   private checkVesselDone(v: Visit): void {
     if (v.state !== 'berthed') return;
-    const qcs = this.qcs.filter((q) => q.berth === v.berth);
-    if (!qcs.every((q) => q.done)) return;
+    const qcs = this.qcs.filter((q) => q.visit === v);
+    if (!qcs.every((q) => q.done || ((q.outOfService || q.leaving) && !q.holding && !q.hoisting && q.loadOpen === 0 && !q.dischargeQueue.length))) return;
     v.state = 'departing';
     const leave = 20 * 60;
     v.motion = makeMotion([{ x: v.x0, y: -GEOM.vesselBeam / 2 - 6 }, { x: v.x0 + 250, y: -420 }], this.now, 1, leave);
-    for (const qc of qcs) qc.visit = null;
+    for (const qc of qcs) {
+      qc.visit = null;
+      qc.done = true;
+      // A QC that came from another berth to help goes back to its own vessel, if one is working there.
+      const home = this.berthOccupant[qc.berth];
+      qc.helping = undefined;
+      qc.leaving = false;
+      if (qc.berth !== v.berth && home && home.state === 'berthed' && !qc.outOfService) {
+        qc.visit = home;
+        qc.done = false;
+        this.rebalance(home, 'helper back');
+      }
+    }
     this.ev.after(leave, () => {
       v.state = 'gone';
       v.departedAt = this.now;
@@ -864,6 +915,142 @@ export class Terminal {
         this.berthVessel(next, v.berth);
       }
     });
+  }
+
+  // ---------------------------------------------------------------- fixes: covering a broken machine
+
+  private takeOutOfService(eq: Equipment): void {
+    eq.outOfService = true;
+    if (eq.kind === 'RTG') return this.coverBlocks();
+    const qc = eq as QC;
+    const v = qc.visit!;
+    // An idle QC on the next berth along joins (the QCs in between each shift one section towards the gap).
+    const away = (b: number) => this.qcs.some((q) => q.berth === b && q.helping);
+    const others = this.qcs.filter((q) => q !== qc && !q.outOfService && q.state !== 'broken' && q.visit === null && !q.busy && Math.abs(q.berth - v.berth) === 1 && !away(q.berth));
+    const free = others.filter((q) => !this.berthOccupant[q.berth] || this.berthOccupant[q.berth]!.state !== 'berthed');
+    const helper = free.sort((a, b) => Math.abs(a.homeX - qc.homeX) - Math.abs(b.homeX - qc.homeX))[0];
+    if (helper) {
+      helper.visit = v;
+      helper.done = false;
+      helper.helping = qc;
+    }
+    this.rebalance(v, 'cover');
+  }
+
+  private backInService(eq: Equipment): void {
+    eq.outOfService = false;
+    if (eq.kind === 'RTG') return this.coverBlocks();
+    const qc = eq as QC;
+    for (const h of this.qcs) if (h.helping === qc) h.leaving = true;
+    if (qc.visit && qc.visit.state === 'berthed') {
+      qc.done = false;
+      this.rebalance(qc.visit, 'back');
+    }
+  }
+
+  /** A helper that is no longer needed goes back to its own berth, with its trucks, and joins the vessel there. */
+  private sendHelperHome(qc: QC): void {
+    const v = qc.visit;
+    qc.leaving = false;
+    qc.helping = undefined;
+    qc.visit = null;
+    if (v) {
+      const stay = this.qcs.filter((q) => q.visit === v && !q.outOfService);
+      // Its trucks stay with the vessel it helped only if that vessel still has QCs; else they come along.
+      void stay;
+    }
+    const home = this.berthOccupant[qc.berth];
+    if (home && home.state === 'berthed') {
+      qc.visit = home;
+      qc.done = false;
+      this.rebalance(home, 'helper back');
+    } else this.gantry(qc, qc.homeX, () => this.setState(qc, 'idle', 'no vessel'));
+  }
+
+  /**
+   * Spread a vessel's remaining discharge and load over the QCs working it that are in service, in contiguous
+   * bay sections along the quay so they never cross, and move trucks from QCs out of service to them.
+   */
+  private rebalance(v: Visit, why: 'cover' | 'back' | 'helper back'): void {
+    const all = this.qcs.filter((q) => q.visit === v);
+    const off = (q: QC) => !!q.outOfService || !!q.leaving;
+    const cranes = all.filter((q) => !off(q)).sort((a, b) => this.posOf(a).x - this.posOf(b).x);
+    if (!cranes.length) return;
+    const split = (orders: WorkOrder[]) => {
+      orders.sort((a, b) => a.container.vesselBay - b.container.vesselBay);
+      const out: WorkOrder[][] = cranes.map(() => []);
+      orders.forEach((o, i) => out[Math.min(cranes.length - 1, Math.floor((i * cranes.length) / orders.length))].push(o));
+      return out;
+    };
+    const dis = split(all.flatMap((q) => q.dischargeQueue));
+    const load = split(all.flatMap((q) => q.loadPending));
+    for (const q of all) {
+      q.dischargeQueue = [];
+      q.loadPending = [];
+    }
+    cranes.forEach((q, i) => {
+      for (const o of dis[i]) o.qc = q;
+      for (const o of load[i]) o.qc = q;
+      q.dischargeQueue = dis[i];
+      q.loadPending = load[i];
+    });
+    // Loads already on their way to a QC out of service go to the nearest QC in service instead.
+    const out = all.filter(off);
+    void out;
+    const nearest = (x: number) => cranes.reduce((b, q) => (Math.abs(this.posOf(q).x - x) < Math.abs(this.posOf(b).x - x) ? q : b));
+    for (const o of v.orders) {
+      if (o.kind !== 'load' || o.completed !== null || o.rolled || !o.started || !out.includes(o.qc)) continue;
+      if (o.container.loc === 'qc' || o.container.loc === 'loaded') continue;
+      // Not one a QC is serving right now (a QC leaving finishes what it has in hand).
+      const tr = this.trucks.find((t) => t.order === o);
+      if (tr && (tr.reason === 'under QC' || (tr.reason.startsWith('queue at') && !all.some((q) => q.truckQueue.includes(tr))))) continue;
+      o.qc = nearest(this.posOf(o.qc).x);
+    }
+    for (const q of all) q.loadOpen = q.loadPending.length + v.orders.filter((o) => o.kind === 'load' && o.qc === q && o.started && o.completed === null && !o.rolled).length;
+    // Trucks: QCs out of service give up all theirs; the others even out, moving only trucks that are free
+    // (not carrying a box and not queued). Trucks queued at a QC out of service leave the queue.
+    const out_ = all.filter(off);
+    const total = all.reduce((n, q) => n + q.trucks.length, 0);
+    const target = new Map(cranes.map((q, i) => [q, Math.floor(total / cranes.length) + (i < total % cranes.length ? 1 : 0)]));
+    const free = (t: Truck) => !t.carrying && !t.headingToQc && !all.some((q) => q.truckQueue.includes(t));
+    const moving: Truck[] = [];
+    for (const q of all) {
+      // A QC going out of service keeps one truck while it still has a box in hand.
+      const keep = off(q) ? (q.holding || q.hoisting || q.loadOpen > 0 ? 1 : 0) : target.get(q)!;
+      for (const t of [...q.trucks].reverse()) {
+        if (q.trucks.length <= keep) break;
+        if (!off(q) && !free(t)) continue;
+        q.trucks = q.trucks.filter((x) => x !== t);
+        moving.push(t);
+      }
+    }
+    for (const t of moving) {
+      const to = cranes.reduce((b, q) => (q.trucks.length - target.get(q)! < b.trucks.length - target.get(b)! ? q : b));
+      t.qc = to;
+      t.slot = to.trucks.length;
+      to.trucks.push(t);
+    }
+    // Queued trucks whose box now goes to another QC drive there; empty ones at a QC out of service leave.
+    for (const q of all) {
+      const leave = q.truckQueue.filter((t) => (t.carrying && t.order ? t.order.qc !== q : off(q) && !q.holding));
+      if (!leave.length) continue;
+      q.truckQueue = q.truckQueue.filter((t) => !leave.includes(t));
+      this.layoutQueue(q);
+      for (const t of leave) {
+        if (t.carrying && t.order) {
+          const to = t.order.qc;
+          this.drive(t, this.queuePoint(to, to.truckQueue.length), `to ${to.id}`, () => this.arriveAtQc(t));
+        } else this.truckNext(t);
+      }
+    }
+    this.qcCovers.push({ at: this.now, visit: v.id, out: out.map((q) => q.id).join(',') || '', cranes: cranes.map((q) => q.id), back: why !== 'cover' });
+    for (const q of cranes) {
+      const has = q.dischargeQueue.length > 0 || q.loadOpen > 0;
+      if (has) q.done = false;
+      // An idle QC (finished its section, or just joined) starts on its new section.
+      if (has && !q.busy && q.mode === 'none' && !q.holding && !q.hoisting) this.qcNext(q);
+      for (const t of q.trucks) if (t.parked) this.wakeTruck(t);
+    }
   }
 
   // ---------------------------------------------------------------- quay cranes
@@ -914,6 +1101,7 @@ export class Terminal {
       qc.done = true;
       this.setState(qc, 'idle', 'vessel finished');
       for (const t of qc.trucks) this.wakeTruck(t);
+      if (qc.leaving) this.sendHelperHome(qc);
       this.checkVesselDone(v);
     });
   }
@@ -1010,8 +1198,8 @@ export class Terminal {
         best = t;
       }
     }
-    if (!best) best = qc.trucks.reduce((a, b) => (a.lastLeftQc <= b.lastLeftQc ? a : b));
-    return best.id;
+    if (!best && qc.trucks.length) best = qc.trucks.reduce((a, b) => (a.lastLeftQc <= b.lastLeftQc ? a : b));
+    return best?.id ?? null;
   }
 
   private queuePoint(qc: QC, i: number): Point {
@@ -1067,6 +1255,17 @@ export class Terminal {
   private truckNext(t: Truck): void {
     t.wakeRequested = false;
     t.parked = false;
+    // Pools even out after a cover: a free truck moves to a QC on the same vessel that has two fewer.
+    const v0 = t.qc.visit;
+    if (v0 && (t.qc.outOfService || t.qc.leaving || this.cfg.fixes.qcCover)) {
+      const short = this.qcs.find((q) => q.visit === v0 && q !== t.qc && !q.outOfService && !q.leaving && q.trucks.length < t.qc.trucks.length - 1);
+      if (short) {
+        t.qc.trucks = t.qc.trucks.filter((x) => x !== t);
+        t.qc = short;
+        t.slot = short.trucks.length;
+        short.trucks.push(t);
+      }
+    }
     this.checkpoint(t, () => {
       const qc = t.qc;
       const v = qc.visit;
@@ -1114,7 +1313,7 @@ export class Terminal {
   }
 
   private arriveAtQc(t: Truck): void {
-    const qc = t.qc;
+    const qc = t.carrying && t.order ? t.order.qc : t.qc;
     t.headingToQc = false;
     qc.truckQueue.push(t);
     this.setState(t, 'waiting', `queue at ${qc.id}`, qc.id, { on: 'QC', place: qc.id, order: t.order?.id });
@@ -1409,7 +1608,7 @@ export class Terminal {
     // Yard productivity: an hour into the shift, with vessels being worked, the RTGs that have a gang average
     // fewer moves an hour than the floor. Too many gangs for the work (or the work not reaching them). Once a shift.
     if (this.yardAlarmShift !== this.shift && this.now - this.shiftStart >= 3600 && this.visits.some((v) => v.state === 'berthed')) {
-      const crewed = this.rtgs.filter((r) => !r.crewOff);
+      const crewed = this.rtgs.filter((r) => !r.crewOff && !r.spare);
       const rates = crewed.map((r) => this.movesPerHour(r, 3600));
       const total = rates.reduce((a, b) => a + b, 0);
       const mean = crewed.length ? total / crewed.length : 0;

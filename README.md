@@ -162,6 +162,11 @@ It walks finished waits (`WAITED_FOR`) and open ones (`WAITING_FOR`) up to five 
 
 ![Tracing an order alarm](docs/trace-alarm.png)
 
+### Try the fix
+Under the impact of a QC or RTG breakdown, **Try the fix** re-runs the whole terminal twice from the start, as it happened and with a fix for that one breakdown, and compares them up to 4 h after the repair: moves done, QC and truck waiting, its cost, boxes rolled and moves left per vessel. For a QC the other QCs on the vessel spread over its bays, joined by an idle QC from the next berth; for an RTG a spare RTG with a standby gang takes its blocks. Disruptions come from their own random streams, so both runs have the same breakdowns, storms and late vessels; only the response differs. Both runs take a few hundred milliseconds in the browser. The answer is not always yes: a QC pulled from the next berth can cost that vessel more than it saves. The agent has the same tool (`try_fix`) and uses it to put a measured number on its recommendations. How the fixes work: [docs/simulation.md](docs/simulation.md#fixes-and-try-the-fix).
+
+![Try the fix: a spare RTG for RTG12's breakdown](docs/try-fix.png)
+
 ### Retrieval and memory
 Every breakdown and refuel becomes an `(:Incident)`, written by a Cypher statement at each sync while it lasts and once more when it ends (`src/graph/memory.ts`). The statement reads from the graph what the stoppage held up: direct waits on the machine (machine-minutes), everyone who waited within two hops (the impact pattern), the QCs among them and the vessels those QCs were working. It stores:
 
@@ -177,6 +182,8 @@ A Cypher console on the in-browser graph with 27 examples, grouped by **retrieva
 
 ### Agent
 A Claude agent (Claude Agent SDK) that reads the graph with read-only Cypher (`get_schema`, `read_cypher`; writes are refused at plan time). The Node sidecar re-runs the same deterministic simulation to the app's clock and writes the same Cypher into `@relate/relate`, so the agent sees what the browser sees and nothing from the future. Suggested questions name the selection and the most delayed vessel alongside. Every query the agent runs is shown and can be opened in the console.
+
+**Try the fix.** `try_fix` re-runs the simulation with and without a fix for a QC or RTG breakdown and returns moves, waiting and cost both ways, so a recommendation comes with a measured saving (or the finding that the fix would not help). It is a projection: it runs past the app's clock.
 
 **Memory.** The agent has one tool that writes: `record_explanation`. When it has an answer it saves it as an `(:Explanation)` with its text and recommendations, linked by `EXPLAINS` to what was asked about and by `BLAMES {minutes}` to the root causes. Before answering about a breakdown or refuel it looks up similar incidents (vector index) and earlier explanations (full-text index), and says whether this happened before and what was advised then. Explanations are kept in a relate file, `data/agent-memory.rl`, so they survive a restart; the sidecar replays them into its graph as the clock passes them, and the browser writes the same nodes into its own graph, where **Like this before** shows the advice next to the similar incident.
 
@@ -212,6 +219,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/sim/model.ts` | types: equipment, blocks, containers, visits, work orders, tasks, waits, alarms (TIC 4.0 names where they exist) |
 | `src/sim/terminal.ts` | the simulation |
 | `src/sim/scenarios.ts` | the three scenarios |
+| `src/sim/whatif.ts` | "Try the fix": the same run with and without a fix for one breakdown |
 | `src/render/map.ts` | canvas map |
 | `src/main.ts` | app shell, panels and controls |
 | `src/render/timeline.ts` | quay timeline, berth and yard views |
@@ -226,6 +234,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `server/agent.ts`, `vite-plugin.ts` | agent sidecar (Claude Agent SDK, read-only relate tools) mounted on the Vite dev and preview servers |
 | `test/sim.test.ts` | headless run with checks |
 | `test/graph.test.ts` | graph export into relate (Node), inferred waits against the simulator's ground truth, example queries and traces |
+| `test/knockon.test.ts`, `test/fixes.test.ts` | cross-vessel knock-on; fixes on every scenario and "Try the fix" |
 | `test/stores.test.ts`, `scripts/build-stores.ts` | the committed relate stores: built by `npm run stores`, opened and queried by the test |
 
 The simulation runs on the main thread: two simulated weeks take well under a second in Node.

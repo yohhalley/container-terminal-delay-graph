@@ -74,6 +74,14 @@ export interface SimConfig {
    * vessels work together, and a delay discharging one can hold up the other's loading.
    */
   hotTransship: { share: number; minH: number };
+  /**
+   * What the terminal does about a long breakdown ("Try the fix"). Off by default: the plain run is the
+   * baseline. qcCover: the other QCs on the vessel spread over the broken QC's bays, joined by an idle QC
+   * from the next berth if there is one (each shifts along the quay towards the gap). rtgCover: the broken
+   * RTG's blocks go to a spare RTG (spareRtgs, with a standby gang) or the nearest RTG with a gang.
+   * Applied to breakdowns of at least minRepairMin, or only to the stoppage ids in `only`.
+   */
+  fixes: { qcCover: boolean; rtgCover: boolean; spareRtgs: number; minRepairMin: number; only: string[] | null };
   /** Planned QC moves per hour, used to size each service's berth window. */
   plannedQcMovesPerHour: number;
   /** Planned RTG moves per hour, used to say how many gangs the yard's work needs. */
@@ -149,6 +157,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   callVariation: 0.15,
   connectionH: 8,
   hotTransship: { share: 0.05, minH: 10 },
+  fixes: { qcCover: false, rtgCover: false, spareRtgs: 0, minRepairMin: 30, only: null },
   plannedQcMovesPerHour: 25,
   plannedRtgMovesPerHour: 10,
   delay: { onTime: 0.55, late: 0.33, lateH: [2, 12], veryLateH: [12, 36] },

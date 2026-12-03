@@ -9,6 +9,8 @@ import { buildTrace, traceSummary, traceSvg, type TraceTarget } from './trace.ts
 import { buildImpact, impactSummary, type ImpactTarget } from './impact.ts';
 import { Q_SIMILAR, explanationStatements, type ExplanationRecord } from './memory.ts';
 import type { TraceQuery } from './trace.ts';
+import { tryFix, type FixResult, type RunStats } from '../sim/whatif.ts';
+import { fmtMoney } from './cost.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -188,6 +190,67 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
     box.hidden = false;
   };
 
+  // "Try the fix" for a QC or RTG breakdown: re-run the terminal with and without the fix, a few hours on.
+  type ImpactTrace = Awaited<ReturnType<typeof buildImpact>>;
+  const fixTarget = (tr: ImpactTrace) => {
+    const root = tr.roots[0];
+    if (!root || root.sub !== 'breakdown') return null;
+    const machine = tr.edges.find((e) => e.from === root.id)?.to ?? '';
+    return machine.startsWith('QC') || machine.startsWith('RTG') ? { id: root.id, machine, start: root.from } : null;
+  };
+  const fixButton = (tr: ImpactTrace) => {
+    const f = fixTarget(tr);
+    if (!f) return '';
+    const what = f.machine.startsWith('QC') ? `the other QCs spread over ${f.machine}'s bays (an idle QC from the next berth joins if there is one)` : `send a spare RTG to ${f.machine}'s blocks`;
+    return `<li class="fix"><button id="tr-fix" class="primary">Try the fix</button> <span class="muted">${esc(what)}: re-runs the terminal with and without it, to 4 h after the repair</span><div id="tr-fix-out"></div></li>`;
+  };
+  const wireFix = (tr: ImpactTrace) => {
+    const f = fixTarget(tr);
+    const btn = document.getElementById('tr-fix');
+    if (!f || !btn) return;
+    btn.addEventListener('click', () => {
+      const out = $('tr-fix-out');
+      out.innerHTML = '<span class="muted">Running both…</span>';
+      setTimeout(() => {
+        const sim = ctx.sim();
+        const ev = sim.equipmentEvents.find((e) => e.id === f.id);
+        const horizon = Math.max(sim.now, ev?.end ?? sim.now) + 4 * 3600;
+        const t = performance.now();
+        const r = tryFix(sim.cfg, f, horizon);
+        out.innerHTML = fixTable(r, performance.now() - t);
+      }, 20);
+    });
+  };
+  const fixTable = (r: FixResult, ms: number) => {
+    const row = (label: string, get: (s: RunStats) => number, fmt: (x: number) => string, better: 'up' | 'down') => {
+      const a = get(r.asRun);
+      const b = get(r.withFix);
+      const d = b - a;
+      const good = better === 'up' ? d > 0 : d < 0;
+      const cls = Math.abs(d) < 1e-9 ? '' : good ? 'good' : 'bad';
+      return `<tr><td>${esc(label)}</td><td>${fmt(a)}</td><td>${fmt(b)}</td><td class="${cls}">${d > 0 ? '+' : ''}${fmt(d)}</td></tr>`;
+    };
+    const min = (x: number) => `${Math.round(x)} min`;
+    const n = (x: number) => `${Math.round(x)}`;
+    const money = (x: number) => (x < 0 ? '-' + fmtMoney(-x) : fmtMoney(x));
+    const vessels = r.withFix.vessels
+      .map((v) => ({ v, a: r.asRun.vessels.find((x) => x.id === v.id) }))
+      .filter(({ v, a }) => a && (a.left !== v.left || a.departedAt !== v.departedAt))
+      .slice(0, 4)
+      .map(({ v, a }) => `<tr><td>${esc(v.id)} moves left</td><td>${a!.left}</td><td>${v.left}</td><td class="${v.left < a!.left ? 'good' : 'bad'}">${v.left - a!.left > 0 ? '+' : ''}${v.left - a!.left}</td></tr>`)
+      .join('');
+    const saved = r.asRun.cost.total - r.withFix.cost.total;
+    return `<p><b>${saved >= 0 ? `Saves about ${fmtMoney(saved)}` : `Costs about ${fmtMoney(-saved)} more`}</b> in waiting from ${esc(simClock(r.from).slice(7))} to ${esc(simClock(r.horizon).slice(7))}, terminal-wide.</p>
+<table class="fix-table"><tr><th></th><th>As run</th><th>With the fix</th><th>Change</th></tr>
+${row('Moves done', (s) => s.moves, n, 'up')}
+${row('QC waiting', (s) => s.waitMin.QC, min, 'down')}
+${row('Truck waiting', (s) => s.waitMin.Truck, min, 'down')}
+${row('Cost of waiting', (s) => s.cost.total, money, 'down')}
+${row('Boxes rolled', (s) => s.rolled, n, 'down')}
+${vessels}</table>
+<p class="muted">${esc(r.log.slice(0, 3).map((l) => l.replace(/ at (\d+(\.\d+)?)/, (_m, t) => ' at ' + simClock(Number(t)).slice(7))).join(' · '))} · both runs ${ms.toFixed(0)} ms. Same seed and disruptions in both; only what the terminal did about ${esc(r.stoppage)} differs.</p>`;
+  };
+
   const show = async (target: TraceTarget | { kind: 'impact'; of: ImpactTarget }) => {
     ctx.showPane('trace');
     $('tr-graph').innerHTML = '<p class="muted">Tracing in relate…</p>';
@@ -196,8 +259,9 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
       if (target.kind === 'impact') {
         const tr = await buildImpact(ctx.graph.relate, target.of, ctx.sim().now);
         $('tr-title').innerHTML = `<b>${esc(tr.title)}</b><span class="muted">${esc(tr.subtitle)}</span><p class="muted" style="margin:8px 0 0">Who it holds up, and what comes next while it is down:</p>`;
-        $('tr-summary').innerHTML = impactSummary(tr);
+        $('tr-summary').innerHTML = impactSummary(tr) + fixButton(tr);
         $('tr-summary').classList.add('impact');
+        wireFix(tr);
         await similar(tr.roots[0]?.id, tr.queries);
         lastQueries = tr.queries;
         $('tr-qlist').innerHTML = tr.queries
@@ -443,7 +507,7 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         const q: string = ev.input?.statement || '';
         t._stmt = q;
         t._params = ev.input?.parameters || {};
-        t.innerHTML = `<summary><span class="badge">${esc(ev.name)}</span> ${esc(q.replace(/\s+/g, ' ').slice(0, 140) || 'graph schema')} <span class="meta">running…</span></summary>
+        t.innerHTML = `<summary><span class="badge">${esc(ev.name)}</span> ${esc(q.replace(/\s+/g, ' ').slice(0, 140) || (ev.input?.stoppage ? `re-run the terminal with and without the fix for ${ev.input.stoppage}` : 'graph schema'))} <span class="meta">running…</span></summary>
           ${q ? `<pre>${esc(q)}</pre>${ev.input?.parameters ? `<pre>${esc(JSON.stringify(ev.input.parameters))}</pre>` : ''}<button class="toconsole">Open in query console</button>` : ''}`;
         turn.insertBefore(t, status);
         tools.push({ el: t, name: ev.name, id: ev.id });
@@ -455,7 +519,8 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         const env = ev.env || {};
         const meta = env.error ? 'error' : `${env.rowCount ?? env.rows?.length ?? 0} rows${env.truncated ? ' (first 200 sent)' : ''}${env.elapsed_ms != null ? ` · ${env.elapsed_ms.toFixed(1)} ms` : ''}`;
         if (t) {
-          t.querySelector('.meta')!.textContent = meta;
+          const fx = ev.name.endsWith('try_fix') && env.rows?.[0];
+          t.querySelector('.meta')!.textContent = fx ? `${fx.savedUsd >= 0 ? 'saves' : 'costs'} about ${fmtMoney(Math.abs(fx.savedUsd))} · ${env.elapsed_ms?.toFixed(0)} ms` : meta;
           if (env.error) {
             t.classList.add('err');
             t.insertAdjacentHTML('beforeend', `<div class="error">${esc(env.error)}</div>`);
