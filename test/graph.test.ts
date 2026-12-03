@@ -34,7 +34,20 @@ const done = sim.orders.filter((o) => o.completed !== null).length;
 assert.equal(Number(q('MATCH (o:WorkOrder) WHERE o.completed IS NOT NULL RETURN count(o) AS c')[0].c), done);
 assert.equal(Number(q('MATCH (a:Alarm) RETURN count(a) AS c')[0].c), sim.alarms.length);
 const t0 = performance.now();
-console.log(q(`MATCH (a:Alarm)-[r:ROOT]->(x) RETURN labels(x)[0] AS kind, r.reason AS reason, count(*) AS n ORDER BY n DESC LIMIT 6`).map((r: any) => `${r.kind} ${r.reason} ${r.n}`));
+console.log(q(`MATCH ()-[r:WAITED_FOR]->() RETURN r.rule AS rule, count(*) AS n ORDER BY n DESC`).map((r: any) => `${r.rule} ${r.n}`));
+// Nothing the simulator knows about blame reaches the graph: every WAITED_FOR is inferred from wait facts.
+assert.equal(Number(q('MATCH ()-[r:WAITED_FOR]->() WHERE r.inferred IS NULL RETURN count(r) AS n')[0].n), 0);
+assert.equal(Number(q('MATCH ()-[r:CHAIN|ROOT]->() RETURN count(r) AS n')[0].n), 0);
+// The inferred blocker agrees with the simulator's ground truth for trucks (QC waits differ by design: the
+// simulator only guesses which truck a QC waits for, the graph finds the one that came).
+{
+  const truth = new Map(sim.closedWaits.filter((w) => w.eq.kind === 'TRUCK' && w.end! - w.start >= 30).map((w) => [`${w.eq.id}@${w.start}`, w.blocker]));
+  const inf = q(`MATCH (e:Truck)-[r:WAITED_FOR]->(x) RETURN e.id AS e, r.start AS s, x.id AS x`);
+  const agree = inf.filter((r: any) => truth.get(`${r.e}@${Number(r.s)}`) === r.x).length;
+  const covered = inf.length / truth.size;
+  console.log(`truck waits: ${inf.length}/${truth.size} inferred, ${(100 * agree / inf.length).toFixed(1)}% agree with the simulator`);
+  assert.ok(covered > 0.95 && agree / inf.length > 0.95, 'truck waits inferred and agree with ground truth');
+}
 console.log(q(`MATCH (o:WorkOrder)-[l:LEG]->(e) WHERE o.completed IS NOT NULL WITH o, l, e ORDER BY l.seq RETURN o.id AS id, collect(e.id + ':' + l.step) AS legs LIMIT 2`));
 console.log(`queries ${(performance.now() - t0).toFixed(0)} ms`);
 // Every example query runs.
@@ -47,9 +60,10 @@ const relate: any = { exec: async (q: string, p: any) => ({ rows: conn.query(q, 
 const truck = [...sim.trucks].sort((a, b) => sim.closedWaits.filter((w) => w.eq === b).length - sim.closedWaits.filter((w) => w.eq === a).length)[0];
 const tr = await buildTrace(relate, { kind: 'equipment', id: truck.id, from: sim.now - 3600, to: sim.now }, sim.now);
 assert.ok(tr.nodes.length >= 1 && tr.queries.every((q) => !q.error));
-const alarm = [...sim.alarms].reverse().find((a) => a.chain.length >= 2)!;
+const alarm = [...sim.alarms].reverse().find((a) => a.chain.length >= 2 && a.kind === 'qc_starved')!;
 const ta = await buildTrace(relate, { kind: 'alarm', id: alarm.id }, sim.now);
-assert.ok(ta.nodes.some((n) => n.id === alarm.chain[1].id), 'alarm trace follows the recorded chain');
+assert.ok(ta.queries.every((q) => !q.error) && ta.nodes.length > 2, 'alarm trace runs from what it was raised on');
+console.log(`alarm ${alarm.id} (${alarm.kind}): simulator chain ${alarm.chain.map((c) => c.id).join(' → ')}; graph roots ${ta.roots.map((r) => r.id).join(', ')}`);
 console.log(`trace ${truck.id}: ${tr.nodes.length} nodes, roots ${tr.roots.map((r) => r.title).join(', ')}; alarm ${alarm.id}: ${ta.nodes.length} nodes`);
 // A machine in the chain that is itself waiting (an open wait, only a WAITING_FOR so far) is never "busy":
 // the trace follows its open wait. Seed 7, Day 2 15:16: QC05 waits for T21, which waits for RTG01, broken.
@@ -58,11 +72,13 @@ if (sim.now <= T_QC05) {
   for (let t = sim.now + 1800; t < T_QC05; t += 1800) { sim.advanceTo(t); run(ex.delta()); }
   sim.advanceTo(T_QC05);
   run(ex.delta());
-  const tq = await buildTrace(relate, { kind: 'equipment', id: 'QC05', from: T_QC05 - 3600, to: T_QC05 }, T_QC05);
+  const tq = await buildTrace(relate, { kind: 'equipment', id: 'QC05', from: T_QC05 - 120, to: T_QC05 }, T_QC05);
   const has = (a: string, b: string) => tq.edges.some((e) => e.from === a && e.to === b);
   assert.ok(has('QC05', 'T21') && has('T21', 'RTG01'), 'QC05 → T21 → RTG01 (open wait followed)');
   assert.ok(tq.edges.some((e) => e.from === 'RTG01' && tq.nodes.find((n) => n.id === e.to)?.sub === 'breakdown'), 'RTG01 → breakdown');
   assert.ok(!tq.nodes.some((n) => n.id === 'T21:busy'), 'T21 is waiting, not busy');
+  // Over the last two minutes. (Over the whole hour QC05 also waited for trucks held up at busy RTGs, and
+  // those finished waits weigh more.)
   assert.equal(tq.roots[0].sub, 'breakdown', 'top root cause is the RTG01 breakdown');
   console.log('trace QC05 at Day 2 15:16:', tq.roots.map((r) => r.id).join(', '));
   // And the other way: from RTG01's breakdown forward to T21, QC05 and its vessel.

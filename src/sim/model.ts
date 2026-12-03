@@ -177,12 +177,25 @@ export interface TaskRecord {
   block?: string;
 }
 
-export interface WaitRecord {
+/**
+ * What a terminal operating system can observe about a wait: what kind of machine it is waiting for,
+ * where (the QC it queues at, the yard block it stands at), the work order it is on, and for a truck with
+ * no cargo to fetch, the vessel it is to load. Never which machine is to blame: the graph infers that.
+ */
+export interface WaitFact {
+  on: 'QC' | 'Truck' | 'RTG' | 'Vessel' | 'Yard';
+  /** QC id (truck queueing at a QC, or the QC itself waiting) or yard block id (truck waiting at a block). */
+  place?: string;
+  order?: string;
+  /** Outbound vessel visit a truck waits to load for. */
+  visit?: string;
+}
+
+export interface WaitRecord extends Partial<WaitFact> {
   eq: Equipment;
   reason: string;
+  /** Ground truth: what the simulator knows it waited for. Kept out of the graph (answer key only). */
   blocker: string | null;
-  /** Yard block where a truck waits for an RTG. */
-  place?: string;
   start: number;
   end: number | null;
 }

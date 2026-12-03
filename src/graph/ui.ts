@@ -21,6 +21,8 @@ export interface GraphUiContext {
   select: (id: string) => void;
   pause: () => void;
   showPane: (p: string) => void;
+  /** Light up the machines of a finished trace on the map. */
+  highlight: (ids: string[]) => void;
 }
 
 // ------------------------------------------------------------ the agent's memory
@@ -202,6 +204,7 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
           .map((q, i) => `<div><b>${esc(q.label)}</b> <span class="muted">${q.rows} rows · ${q.ms.toFixed(0)} ms</span> <a href="#" data-q="${i}">open</a><pre>${esc(q.cypher)}</pre></div>`)
           .join('');
         $('tr-graph').innerHTML = traceSvg(tr, $('tr-graph').clientWidth - 4);
+        ctx.highlight(tr.nodes.filter((n) => n.kind === 'equipment').map((n) => n.id));
         return;
       }
       $('tr-summary').classList.remove('impact');
@@ -214,6 +217,7 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         .map((q, i) => `<div><b>${esc(q.label)}</b> <span class="muted">${q.rows} rows · ${q.ms.toFixed(0)} ms</span> <a href="#" data-q="${i}">open</a><pre>${esc(q.cypher)}</pre></div>`)
         .join('');
       $('tr-graph').innerHTML = traceSvg(tr, $('tr-graph').clientWidth - 4);
+      ctx.highlight(tr.nodes.filter((n) => n.kind === 'equipment').map((n) => n.id));
     } catch (e) {
       $('tr-graph').innerHTML = `<p class="err" style="color:#e63946">${esc((e as Error).message)}</p>`;
     }

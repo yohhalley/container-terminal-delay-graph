@@ -1,6 +1,7 @@
 // Turns the simulation into Cypher for relate: one `init` with the plan and the fleet, then `delta`s
 // with what happened since the last sync. Only what the terminal could know at that moment is written:
-// a vessel's delay appears when it arrives, a breakdown's end when the repair is done.
+// a vessel's delay appears when it arrives, a breakdown's end when the repair is done, and a wait is
+// written as what was observed (who, where, on which job), never as who was to blame.
 //
 // Graph model (times are simulation seconds from Monday 00:00 of week 1):
 //   (:Service)-[:TRANSSHIPS_TO {boxesPerCall}]->(:Service)
@@ -11,18 +12,23 @@
 //   (:WorkOrder)-[:MOVES]->(:Container), -[:FOR_VISIT]->(:VesselVisit), -[:PLANNED_ON]->(:QC)
 //   (:WorkOrder)-[:LEG {seq, step, start, end, durationS, block}]->(:Equipment)   one per finished task
 //   (:WorkOrder)-[:AT_BLOCK]->(:YardBlock)
-//   (:Equipment)-[:WAITED_FOR {start, end, durationS, reason, shift, block}]->(:Equipment|:VesselVisit|:Cause)
-//   (:Equipment)-[:WAITING_FOR {since, reason}]->(...)   now, replaced at every sync
+//   Observed facts only (see infer.ts and WaitFact in model.ts):
+//   (:Equipment)-[:WAITED_ON {start, end, durationS, reason, on, place, order, shift, block}]->(:WorkOrder | :VesselVisit | :QC | :Cause)
+//   (:Equipment)-[:WAITING_ON {since, reason, on, place, order}]->(...)   now, replaced at every sync
+//   Inferred from them by Cypher rules (infer.ts):
+//   (:Equipment)-[:WAITED_FOR {start, end, durationS, reason, shift, block, inferred: true, rule}]->(:Equipment|:VesselVisit|:Cause)
+//   (:Equipment)-[:WAITING_FOR {since, reason, inferred: true, rule}]->(...)   now, replaced at every sync
 //   (:Equipment)-[:WORKING_ON]->(:WorkOrder)             now, replaced at every sync
 //   (:Equipment)-[:HAD]->(:Stoppage:Breakdown|:Refuel|:Handover {id, kind, cause, start, end, durationS, ongoing})
 //   (:Incident {summary, sig})-[:OF]->(:Stoppage), -[:ON]->(:Equipment), -[:AT_BLOCK]->(:YardBlock), -[:DELAYED]->(:VesselVisit)   see memory.ts
 //   (:Explanation {text, recommendations})-[:EXPLAINS]->(...), -[:BLAMES {minutes}]->(...)   written by the agent, see memory.ts
-//   (:Alarm)-[:RAISED_ON]->(:Equipment|:WorkOrder), (:Alarm)-[:CHAIN {pos, state, reason, since}]->(...), (:Alarm)-[:ROOT]->(...)
+//   (:Alarm)-[:RAISED_ON]->(:Equipment|:VesselVisit|:WorkOrder)   what fired; the simulator's own chain stays out (answer key)
 //   (:Clock {id: 'sim', t, shift, day, time})
 
 import type { Terminal } from '../sim/terminal.ts';
 import type { Equipment, QC, RTG, Truck, Visit, WorkOrder } from '../sim/model.ts';
 import { incidentStatement, memoryIndexes, stoppageCause } from './memory.ts';
+import { inferByOrder, inferLive, inferOrderless } from './infer.ts';
 
 export interface Statement {
   label: string;
@@ -62,12 +68,6 @@ export class GraphExporter {
   constructor(sim: Terminal) {
     this.sim = sim;
     this.eqIds = new Set(sim.allEquipment().map((e) => e.id));
-  }
-
-  private targetKind(id: string | null): 'eq' | 'visit' | 'cause' {
-    if (id && this.eqIds.has(id)) return 'eq';
-    if (id && this.sim.callById.has(id)) return 'visit';
-    return 'cause';
   }
 
   /** Schema, plan, fleet, yard and all boxes as known at the start. */
@@ -168,6 +168,7 @@ FOREACH (_ IN CASE WHEN b IS NULL THEN [] ELSE [1] END | CREATE (c)-[:IN_BLOCK]-
         params: { rows },
       });
     }
+    out.push({ label: 'causes', cypher: "CREATE (:Cause {id: 'yard full'})", params: {} });
     out.push({ label: 'clock', cypher: "CREATE (:Clock {id: 'sim', t: 0, shift: 0, time: $time, seed: $seed, blocksPerRtg: $bpr})", params: { time: simClock(0), seed: sim.cfg.seed, bpr: sim.cfg.blocksPerRtg } });
     return out;
   }
@@ -249,25 +250,31 @@ FOREACH (_ IN CASE WHEN nv IS NULL THEN [] ELSE [1] END | CREATE (c)-[:DEPARTS_O
       rolls.map((r) => ({ order: r.order.id, from: r.from, to: r.to, at: r.at })),
     );
 
-    // Waits that ended, longer than a normal hand-off.
+    // Waits that ended, longer than a normal hand-off: only what was observed (see infer.ts), attached to
+    // the work order the machine was on, or else to where it waited.
     const waits = sim.closedWaits.slice(this.waitCur).filter((w) => w.end! - w.start >= MIN_WAIT_S);
     this.waitCur = sim.closedWaits.length;
     const wrow = (w: (typeof waits)[number]) => ({
       eq: w.eq.id,
-      target: w.blocker ?? w.reason,
       start: w.start,
       end: w.end,
       dur: w.end! - w.start,
       reason: w.reason,
+      on: w.on ?? null,
+      place: w.place ?? null,
+      order: w.order ?? null,
+      visit: w.visit ?? null,
       shift: Math.floor(w.start / shiftS),
-      block: w.place ?? null,
+      block: w.on === 'RTG' ? (w.place ?? null) : null,
     });
     const waitCypher = (match: string) =>
       `UNWIND $rows AS r MATCH (e:Equipment {id: r.eq}) ${match}
-CREATE (e)-[:WAITED_FOR {start: r.start, end: r.end, durationS: r.dur, reason: r.reason, shift: r.shift, block: r.block}]->(x)`;
-    push('waits on equipment', waitCypher('MATCH (x:Equipment {id: r.target})'), waits.filter((w) => this.targetKind(w.blocker) === 'eq').map(wrow));
-    push('waits on vessels', waitCypher('MATCH (x:VesselVisit {id: r.target})'), waits.filter((w) => this.targetKind(w.blocker) === 'visit').map(wrow));
-    push('waits on other causes', waitCypher('MERGE (x:Cause {id: r.target})'), waits.filter((w) => this.targetKind(w.blocker) === 'cause').map(wrow));
+CREATE (e)-[:WAITED_ON {start: r.start, end: r.end, durationS: r.dur, reason: r.reason, on: r.on, place: r.place, order: r.order, shift: r.shift, block: r.block}]->(x)`;
+    const rows = waits.map(wrow);
+    push('waits (facts) on work orders', waitCypher('MATCH (x:WorkOrder {id: r.order})'), rows.filter((r) => r.order));
+    push('waits (facts) for cargo', waitCypher('MATCH (x:VesselVisit {id: r.visit})'), rows.filter((r) => !r.order && r.visit));
+    push('waits (facts) at a QC', waitCypher('MATCH (x:QC {id: r.place})'), rows.filter((r) => !r.order && !r.visit && r.on === 'QC' && r.place));
+    push('waits (facts) other', waitCypher('MERGE (x:Cause {id: r.reason})'), rows.filter((r) => !r.order && !r.visit && !(r.on === 'QC' && r.place)));
 
     // Breakdowns, refuels and handovers: written when they start, closed when they end.
     const evs = sim.equipmentEvents.slice(this.eventCur);
@@ -289,13 +296,13 @@ CREATE (e)-[:WAITED_FOR {start: r.start, end: r.end, durationS: r.dur, reason: r
       ended.map((e) => ({ id: e.id, end: e.end })),
     );
 
-    // Alarms and the chain of "waiting for" found when each was raised.
+    // Alarms: what fired, when, and on what. Why is left to the graph (trace.ts).
     const alarms = sim.alarms.slice(this.alarmCur);
     this.alarmCur = sim.alarms.length;
     push(
       'alarms',
-      `UNWIND $rows AS r CREATE (a:Alarm {id: r.id, kind: r.kind, at: r.at, time: r.time, shift: r.shift, target: r.target, summary: r.summary, block: r.block, rootId: r.root, chainLength: r.len})`,
-      alarms.map((a) => ({ id: a.id, kind: a.kind, at: a.at, time: simClock(a.at), shift: a.shift, target: a.target, summary: a.summary, block: a.block, root: a.chain[a.chain.length - 1]?.id ?? null, len: a.chain.length })),
+      `UNWIND $rows AS r CREATE (a:Alarm {id: r.id, kind: r.kind, at: r.at, time: r.time, shift: r.shift, target: r.target, summary: r.summary, block: r.block})`,
+      alarms.map((a) => ({ id: a.id, kind: a.kind, at: a.at, time: simClock(a.at), shift: a.shift, target: a.target, summary: a.summary, block: a.block })),
     );
     push(
       'alarms on equipment',
@@ -312,15 +319,6 @@ CREATE (e)-[:WAITED_FOR {start: r.start, end: r.end, durationS: r.dur, reason: r
       `UNWIND $rows AS r MATCH (a:Alarm {id: r.id}), (o:WorkOrder {id: r.target}) SET o.alarmed = true CREATE (a)-[:RAISED_ON]->(o)`,
       alarms.filter((a) => a.kind === 'order_overdue').map((a) => ({ id: a.id, target: a.target })),
     );
-    const steps = alarms.flatMap((a) =>
-      a.chain.map((c, i) => ({ id: a.id, step: c.id, pos: i + 1, state: c.state, reason: c.reason, since: c.since, root: i === a.chain.length - 1, k: this.targetKind(c.id) })),
-    );
-    const chainCypher = (match: string) =>
-      `UNWIND $rows AS r MATCH (a:Alarm {id: r.id}) ${match}
-CREATE (a)-[:CHAIN {pos: r.pos, state: r.state, reason: r.reason, since: r.since}]->(x)
-FOREACH (_ IN CASE WHEN r.root THEN [1] ELSE [] END | CREATE (a)-[:ROOT {state: r.state, reason: r.reason}]->(x))`;
-    push('alarm chains (equipment)', chainCypher('MATCH (x:Equipment {id: r.step})'), steps.filter((s) => s.k === 'eq'));
-    push('alarm chains (vessels)', chainCypher('MATCH (x:VesselVisit {id: r.step})'), steps.filter((s) => s.k === 'visit'));
 
     // Snapshots: vessel visits, equipment and the clock.
     push(
@@ -333,19 +331,25 @@ WITH v, r WHERE r.berth IS NOT NULL MATCH (b:Berth {id: r.berth}) MERGE (v)-[:AT
       sim.visits.map((v) => this.visitRow(v)),
     );
     const eqs = sim.allEquipment();
-    out.push({ label: 'clear live links', cypher: 'MATCH (:Equipment)-[l:WAITING_FOR|WORKING_ON]->() DELETE l', params: {} });
+    out.push({ label: 'clear live links', cypher: 'MATCH (:Equipment)-[l:WAITING_FOR|WAITING_ON|WORKING_ON]->() DELETE l', params: {} });
     push(
       'equipment now',
       `UNWIND $rows AS r MATCH (e:Equipment {id: r.id})
-SET e.state = r.state, e.reason = r.reason, e.waitingFor = r.wf, e.since = r.since, e.fuel = r.fuel, e.movesPerHour = r.mph,
+SET e.state = r.state, e.reason = r.reason, e.since = r.since, e.fuel = r.fuel, e.movesPerHour = r.mph,
     e.order = r.order, e.box = r.box, e.block = r.block, e.idleAlarm = r.alarm, e.lastCompletion = r.last`,
       eqs.map((e) => this.eqRow(e)),
     );
-    const waiting = eqs.filter((e) => e.state === 'waiting');
-    const live = (e: Equipment) => ({ id: e.id, target: e.waitingFor ?? e.reason, since: e.stateSince, reason: e.reason });
-    push('waiting now (equipment)', 'UNWIND $rows AS r MATCH (e:Equipment {id: r.id}), (x:Equipment {id: r.target}) CREATE (e)-[:WAITING_FOR {since: r.since, reason: r.reason}]->(x)', waiting.filter((e) => this.targetKind(e.waitingFor) === 'eq').map(live));
-    push('waiting now (vessels)', 'UNWIND $rows AS r MATCH (e:Equipment {id: r.id}), (x:VesselVisit {id: r.target}) CREATE (e)-[:WAITING_FOR {since: r.since, reason: r.reason}]->(x)', waiting.filter((e) => this.targetKind(e.waitingFor) === 'visit').map(live));
-    push('waiting now (other)', 'UNWIND $rows AS r MATCH (e:Equipment {id: r.id}) MERGE (x:Cause {id: r.target}) CREATE (e)-[:WAITING_FOR {since: r.since, reason: r.reason}]->(x)', waiting.filter((e) => this.targetKind(e.waitingFor) === 'cause').map(live));
+    const waiting = eqs.filter((e) => e.state === 'waiting' && e.openWait);
+    const live = (e: Equipment) => {
+      const w = e.openWait!;
+      return { id: e.id, since: w.start, reason: w.reason, on: w.on ?? null, place: w.place ?? null, order: w.order ?? null, visit: w.visit ?? null };
+    };
+    const liveCypher = (match: string) =>
+      `UNWIND $rows AS r MATCH (e:Equipment {id: r.id}) ${match} CREATE (e)-[:WAITING_ON {since: r.since, reason: r.reason, on: r.on, place: r.place, order: r.order}]->(x)`;
+    const lrows = waiting.map(live);
+    push('waiting now (facts) on work orders', liveCypher('MATCH (x:WorkOrder {id: r.order})'), lrows.filter((r) => r.order));
+    push('waiting now (facts) for cargo', liveCypher('MATCH (x:VesselVisit {id: r.visit})'), lrows.filter((r) => !r.order && r.visit));
+    push('waiting now (facts) other', liveCypher('MATCH (x:Equipment {id: coalesce(r.place, r.id)})'), lrows.filter((r) => !r.order && !r.visit));
     push(
       'working on now',
       'UNWIND $rows AS r MATCH (e:Equipment {id: r.id}), (o:WorkOrder {id: r.order}) CREATE (e)-[:WORKING_ON]->(o)',
@@ -354,6 +358,14 @@ SET e.state = r.state, e.reason = r.reason, e.waitingFor = r.wf, e.since = r.sin
         return o ? [{ id: e.id, order: o.id }] : [];
       }),
     );
+    // Who waited for whom, inferred from the facts above (infer.ts): finished waits on the work orders that
+    // got new waits or legs in this sync, the few without an order, and every wait still open.
+    const touchedOrders = new Set<string>();
+    for (const r of rows) if (r.order) touchedOrders.add(r.order);
+    for (const t of tasks) touchedOrders.add(t.order.id);
+    if (touchedOrders.size) out.push(...inferByOrder([...touchedOrders]));
+    out.push(...inferOrderless(rows.filter((r) => !r.order).map((r) => ({ eq: r.eq, start: r.start, visit: r.visit, place: r.place }))));
+    out.push(...inferLive());
     // Incidents for retrieval: every breakdown and refuel still going, and those that ended since the last sync.
     const incidents = [...this.openEvents, ...ended.map((e) => e.id)].filter((id) => !id.startsWith('HO'));
     if (incidents.length) out.push(incidentStatement(incidents, now));
@@ -396,13 +408,12 @@ SET e.state = r.state, e.reason = r.reason, e.waitingFor = r.wf, e.since = r.sin
       id: e.id,
       state: e.state,
       reason: e.reason,
-      wf: e.waitingFor,
       since: e.stateSince,
       fuel: e.kind === 'QC' ? null : r1(e.fuel * 100) / 100,
       mph: this.sim.movesPerHour(e, 900),
       order: o?.id ?? null,
       box: e.carrying?.id ?? o?.container.id ?? null,
-      block: e.kind === 'RTG' ? (e as RTG).block.id : e.kind === 'TRUCK' ? ((e as Truck).openWait?.place ?? null) : null,
+      block: e.kind === 'RTG' ? (e as RTG).block.id : e.kind === 'TRUCK' && e.openWait?.on === 'RTG' ? (e.openWait.place ?? null) : null,
       alarm: e.alarmActive,
       last: e.lastCompletion,
     };

@@ -87,10 +87,18 @@ RETURN v.vessel AS vessel, v.state AS state, v.delayH AS delayH, v.overdueH AS o
        v.anchorageReason AS anchorage, v.dischargeDone AS dd, v.plannedDischarge AS pd`;
 
 const Q_ALARM = `MATCH (a:Alarm {id: $id})
-OPTIONAL MATCH (a)-[c:CHAIN]->(x)
-WITH a, c, x ORDER BY c.pos
-RETURN a.kind AS kind, a.at AS at, a.summary AS summary, a.target AS target,
-       collect({pos: c.pos, id: x.id, label: labels(x)[0], sub: labels(x)[-1], state: c.state, reason: c.reason, since: c.since}) AS chain`;
+OPTIONAL MATCH (a)-[:RAISED_ON]->(t)
+RETURN a.kind AS kind, a.at AS at, a.summary AS summary, t.id AS on, labels(t) AS labels, t.kind AS eqKind`;
+
+// The QCs that worked a vessel visit in the hour before the alarm, busiest first.
+const Q_VISIT_QCS = `MATCH (v:VesselVisit {id: $id})<-[:FOR_VISIT]-(o:WorkOrder)-[l:LEG]->(q:QC)
+WHERE l.end > $at - 3600 AND l.start < $at
+RETURN q.id AS id, count(l) AS moves ORDER BY moves DESC LIMIT 4`;
+
+// The machines that worked on, or waited on, a work order.
+const Q_ORDER_EQ = `MATCH (o:WorkOrder {id: $id})
+OPTIONAL MATCH (o)<-[:LEG|WORKING_ON|WAITED_ON|WAITING_ON]-(e:Equipment)
+RETURN coalesce(o.started, o.created) AS from, collect(DISTINCT {id: e.id, kind: e.kind}) AS eqs`;
 
 export const ALARM_TITLE: Record<string, string> = {
   vessel_at_risk: 'vessel at risk',
@@ -102,7 +110,7 @@ export const ALARM_TITLE: Record<string, string> = {
 
 const fmtMin = (m: number) => (m >= 90 ? `${(m / 60).toFixed(1)} h` : `${Math.max(1, Math.round(m))} min`);
 
-/** What to trace: one machine over [from, to], or an alarm (its recorded chain, then what held up the root). */
+/** What to trace: one machine over [from, to], or an alarm (from what it was raised on, over the half hour before). */
 export type TraceTarget = { kind: 'equipment'; id: string; from: number; to: number } | { kind: 'alarm'; id: string };
 
 export async function buildTrace(relate: RelateClient, target: TraceTarget, now: number): Promise<Trace> {
@@ -256,22 +264,39 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     title = `Alarm ${target.id}: ${ALARM_TITLE[String(a.kind)] ?? a.kind}`;
     subtitle = `${simClock(at)} · ${String(a.summary).split('.')[0]}`;
     addNode({ id: target.id, kind: 'alarm', sub: String(a.kind), title: `Alarm ${target.id}`, detail: String(a.summary).split('.')[0], depth: 0, lostMin: 0, from: at, to: at });
-    const chain = (a.chain as { pos: number | null; id: string; label: string; sub: string; state: string; reason: string; since: number }[]).filter((c) => c.pos != null);
-    let prev = target.id;
-    chain.forEach((c, i) => {
-      const min = (at - Number(c.since)) / 60;
-      const kind: TraceKind = c.label === 'VesselVisit' ? 'visit' : 'equipment';
-      addNode({ id: c.id, kind, sub: c.sub, title: c.id, detail: `${c.state}: ${c.reason}`, state: c.state, depth: i + 1, lostMin: min, from: Number(c.since), to: at });
-      edges.push({ from: prev, to: c.id, label: i === 0 ? `raised on` : `waiting ${fmtMin(min)}`, minutes: min, kind: i === 0 ? 'raised' : 'chain', reason: c.reason });
-      prev = c.id;
-    });
-    // What held up the end of the chain at that moment: its stoppages and waits in the half hour before.
-    const last = chain[chain.length - 1];
-    if (last && last.label === 'Equipment') await expand(last.id, Math.min(Number(last.since), at - 1800), at, chain.length);
-    else if (last && last.label === 'VesselVisit') await describeVisit(last.id, chain.length, (at - Number(last.since)) / 60, Number(last.since), at);
+    // Start from what the alarm was raised on and let the graph find the rest: the machine itself, the
+    // QCs working the vessel, or the machines that worked on the order. The half hour before the alarm.
+    const labels = (a.labels as string[] | null) ?? [];
+    const from = at - 1800;
+    const eqNode = (id: string, sub: string, depth: number) =>
+      addNode({ id, kind: 'equipment', sub: sub === 'TRUCK' ? 'Truck' : sub, title: id, detail: '', depth, lostMin: 0, from, to: at });
+    if (labels.includes('Equipment')) {
+      eqNode(String(a.on), String(a.eqKind), 1);
+      edges.push({ from: target.id, to: String(a.on), label: 'raised on', minutes: 0, kind: 'raised' });
+      await expand(String(a.on), from, at, 1);
+    } else if (labels.includes('VesselVisit')) {
+      const vid = String(a.on);
+      await describeVisit(vid, 1, 0, from, at);
+      edges.push({ from: target.id, to: vid, label: 'raised on', minutes: 0, kind: 'raised' });
+      for (const q of await run(`${vid}: QCs working it`, Q_VISIT_QCS, { id: vid, at })) {
+        eqNode(String(q.id), 'QC', 2);
+        edges.push({ from: vid, to: String(q.id), label: `worked by (${q.moves} moves)`, minutes: 0, kind: 'raised' });
+        await expand(String(q.id), from, at, 2);
+      }
+    } else if (labels.includes('WorkOrder')) {
+      const oid = String(a.on);
+      const [o] = await run(`${oid}: machines on it`, Q_ORDER_EQ, { id: oid });
+      const ofrom = Math.min(from, Number(o?.from ?? from));
+      addNode({ id: oid, kind: 'order', sub: 'WorkOrder', title: oid, detail: 'work order', depth: 1, lostMin: 0, from: ofrom, to: at });
+      edges.push({ from: target.id, to: oid, label: 'raised on', minutes: 0, kind: 'raised' });
+      for (const e of ((o?.eqs as { id: string | null; kind: string }[]) ?? []).filter((x) => x.id)) {
+        eqNode(e.id!, e.kind, 2);
+        edges.push({ from: oid, to: e.id!, label: 'worked on it', minutes: 0, kind: 'raised' });
+        await expand(e.id!, ofrom, at, 2);
+      }
+    }
   }
   await addBusy();
-  // Chain steps keep the state recorded when the alarm fired; the rest show what they are doing now.
   await fillEquipment();
 
   // How much of the start's delay each node explains: the narrowest wait along the best path to it.
@@ -282,7 +307,7 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     for (const e of edges) {
       const b = best.get(e.from);
       if (b === undefined) continue;
-      const v = Math.min(b, e.minutes);
+      const v = Math.min(b, e.kind === 'raised' ? Infinity : e.minutes);
       if (v > (best.get(e.to) ?? -1)) {
         best.set(e.to, v);
         changed = true;
@@ -290,7 +315,7 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     }
     if (!changed) break;
   }
-  for (const n of nodes.values()) if (n.id !== startId) n.lostMin = best.get(n.id) ?? 0;
+  for (const n of nodes.values()) if (n.id !== startId) n.lostMin = Math.min(best.get(n.id) ?? 0, 1e6) === 1e6 ? 0 : (best.get(n.id) ?? 0);
 
   // Leaves end the chain: rank them by the minutes they explain.
   const hasOut = new Set(edges.map((e) => e.from));

@@ -92,8 +92,23 @@ Breakdowns, refuels and handovers only start at a decision point, between two ta
 
 The bottom panel has four tabs: **Quay timeline**, **Delay trace**, **Graph query** and **Agent**. The strip on the right of the tabs shows how far the relate graph has been synced (it follows the clock every 1.5 s; a three-week run is about 50k nodes and 140k relationships after 3 days, with a sync taking 60–80 ms).
 
+### The graph sees facts, and infers the blame
+The simulator knows exactly who waited for whom, but the graph is never told. What goes into relate is what a terminal operating system would log: a machine's status text ("waiting for RTG01", "queue at QC05"), what kind of machine it waits for, where it stands (the QC it queues at, the yard block it stands at) and the work order it is on. Cypher rules in `src/graph/infer.ts` then derive the causal `WAITED_FOR` and `WAITING_FOR` edges from those facts and the rest of the graph, each marked `inferred: true` with the `rule` that made it:
+
+| Rule | From the facts | Inferred edge |
+|---|---|---|
+| same work order | a QC waited for a truck while on order WD123; the truck leg of WD123 was done by T21 | QC → T21 |
+| same work order | a truck waited at block BA1 while on WL456; the RTG leg of WL456 was done by RTG01 | truck → RTG01 |
+| queued at the QC | a truck queued at QC05 | truck → QC05 |
+| RTG of the block | (still waiting) a truck stands at block BA1; RTG01 is assigned to BA1 | truck → RTG01 |
+| its trucks held up | (still waiting) QC05 waits for a truck; T21 and T24 of its pool are stopped or waiting elsewhere | QC05 → T21, T24 |
+| inbound cargo | a truck has nothing to load for vessel V; most boxes still missing for V `ARRIVED_ON` vessel U, whose discharge had not finished | truck → U (two hops through the boxes) |
+| yard full | a truck found no free slot | truck → *yard full* |
+
+The rules are re-run on the work orders that got new facts at each sync, so a wait whose partner has not finished its leg yet is linked as soon as it has. The simulator's own record of who was to blame is kept out of the graph and serves as the answer key: in the test run, 99.8% of truck waits are linked and every one of them agrees with the simulator. For QC waits the graph is more precise than the simulator, which only guesses which truck a waiting QC expects; the graph links the truck that actually came. Alarms carry only what fired; the trace starts from what they were raised on. The map's red "waits for" arrows still show the simulator's live view, as the world the graph observes.
+
 ### Delay trace
-Pick a truck, QC or RTG (or click **Trace its delays** in the Selected panel) and a window, or click **Trace** on any alarm. The trace follows what the machine waited for in that window, then what *that* waited for during the same minutes, until it reaches a breakdown, refuel, shift handover, a late vessel, or a machine that was simply busy elsewhere (with how many moves it made and how many others queued for it). Line thickness is minutes lost; each box says how many minutes of the original delay it explains, and the top leaves are marked **root cause**. Click any machine in the trace to trace it in turn. Every Cypher query the trace ran is listed and can be opened in the console.
+Pick a truck, QC or RTG (or click **Trace its delays** in the Selected panel) and a window, or click any alarm (a vessel alarm starts from the QCs that worked the vessel in the hour before, a QC or RTG alarm from that machine, a slow order from the machines that worked on it). The trace follows what the machine waited for in that window, then what *that* waited for during the same minutes, until it reaches a breakdown, refuel, shift handover, a late vessel, or a machine that was simply busy elsewhere (with how many moves it made and how many others queued for it). Line thickness is minutes lost; each box says how many minutes of the original delay it explains, and the top leaves are marked **root cause**. Click any machine in the trace to trace it in turn. Every Cypher query the trace ran is listed and can be opened in the console.
 
 The chains come from one path query on relate (`src/graph/paths.ts`):
 
@@ -111,7 +126,7 @@ It walks finished waits (`WAITED_FOR`) and open ones (`WAITING_FOR`) up to five 
 
 ![Tracing T15: an hour lost mostly to RTG10's 53-minute breakdown](docs/trace-truck.png)
 
-![Tracing an order alarm along its recorded chain](docs/trace-alarm.png)
+![Tracing an order alarm](docs/trace-alarm.png)
 
 ### Retrieval and memory
 Every breakdown and refuel becomes an `(:Incident)`, written by a Cypher statement at each sync while it lasts and once more when it ends (`src/graph/memory.ts`). The statement reads from the graph what the stoppage held up: direct waits on the machine (machine-minutes), everyone who waited within two hops (the impact pattern), the QCs among them and the vessels those QCs were working. It stores:
@@ -140,16 +155,17 @@ A Claude agent (Claude Agent SDK) that reads the graph with read-only Cypher (`g
 - `(:Equipment:QC|Truck|RTG)` with its state now; `(:Truck)-[:WORKS_FOR]->(:QC)`, `(:RTG)-[:ASSIGNED_TO]->(:YardBlock)`
 - `(:Container)-[:ARRIVED_ON|DEPARTS_ON|ROLLED_FROM]->(:VesselVisit)`, `-[:IN_BLOCK]->(:YardBlock)`
 - `(:WorkOrder)-[:MOVES]->(:Container)`, `-[:FOR_VISIT]->(:VesselVisit)`, and one `-[:LEG {seq, step, start, end}]->(:Equipment)` per finished step: QC → truck → RTG for discharge, truck → RTG → QC for load (the truck's leg starts first, when it is sent to the box's block)
-- `(:Equipment)-[:WAITED_FOR {start, end, durationS, reason}]->(:Equipment|:VesselVisit|:Cause)` for every wait of 30 s or more, plus `WAITING_FOR` and `WORKING_ON` for right now
+- `(:Equipment)-[:WAITED_ON {start, end, reason, on, place, order}]->(:WorkOrder|...)`: what was observed about each wait of 30 s or more (`WAITING_ON` for waits still open)
+- `(:Equipment)-[:WAITED_FOR {start, end, durationS, reason, inferred, rule}]->(:Equipment|:VesselVisit|:Cause)`: who it waited for, inferred from the facts (`WAITING_FOR` for right now), plus `WORKING_ON` for right now
 - `(:Equipment)-[:HAD]->(:Stoppage:Breakdown|Refuel|Handover)`
-- `(:Alarm {kind: vessel_at_risk|qc_starved|equipment_idle|yard_hotspot|order_overdue})-[:RAISED_ON]->(...)`, `-[:CHAIN {pos}]->(...)` and `-[:ROOT]->(...)`: the chain found when the alarm fired
+- `(:Alarm {kind: vessel_at_risk|qc_starved|equipment_idle|yard_hotspot|order_overdue})-[:RAISED_ON]->(...)`: what fired, and on what
 - `(:Incident {summary, sig})-[:OF]->(:Stoppage)`, `-[:ON]->(:Equipment)`, `-[:AT_BLOCK]->(:YardBlock)`, `-[:DELAYED]->(:VesselVisit)`: retrieval, with the vector index `incident_sig` and the full-text index `memory_text`
 - `(:Explanation {text, recommendations})-[:EXPLAINS]->(...)`, `-[:BLAMES {minutes}]->(...)`: what the agent concluded
 
 The full description, as given to the agent, is in `src/graph/model-doc.ts`.
 
 ### Delay chains
-Whenever a machine waits, it records what it is waiting for: a truck waits for an RTG, a QC waits for the next truck in its pool, a truck waits for a QC, a truck waits for a box that is still on another vessel. When that vessel is late, the chain ends at the vessel visit ("SAM-W2 still discharging, arrived 33.4 h late"). The app only shows what is known at the time: before a late vessel arrives you see how overdue it is so far, not its final delay. The map draws these "waits for" links as red arrows, and an alarm follows them to the end. A broken, refuelling or handing-over machine at the end of a chain gets a red halo. Every task, wait, state change, breakdown, refuel and alarm is also kept in logs (`tasks`, `waits`, `states`, `equipmentEvents`, `alarms`), which is what the relate graph is built from.
+Whenever a machine waits, it records what it is waiting for: a truck waits for an RTG, a QC waits for the next truck in its pool, a truck waits for a QC, a truck waits for a box that is still on another vessel. When that vessel is late, the chain ends at the vessel visit ("SAM-W2 still discharging, arrived 33.4 h late"). The app only shows what is known at the time: before a late vessel arrives you see how overdue it is so far, not its final delay. The map draws these "waits for" links as red arrows (the simulator's view). A broken, refuelling or handing-over machine at the end of a chain gets a red halo. Every task, wait, state change, breakdown, refuel and alarm is also kept in logs (`tasks`, `waits`, `states`, `equipmentEvents`, `alarms`). The relate graph is built from these logs, but only from what a terminal could observe: who a wait was for is left out and inferred in the graph (see *The graph sees facts* above).
 
 ## Code
 
@@ -164,7 +180,8 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/main.ts` | app shell, panels and controls |
 | `src/render/timeline.ts` | quay timeline, berth and yard views |
 | `src/render/schedule.ts` | weekly schedule chart, service table and matrix |
-| `src/graph/export.ts` | simulation → Cypher: the plan at the start, then what changed since the last sync |
+| `src/graph/export.ts` | simulation → Cypher: the plan at the start, then what was observed since the last sync |
+| `src/graph/infer.ts` | Cypher rules that infer who waited for whom from the wait facts |
 | `src/graph/relate.worker.ts`, `client.ts` | relate (WebAssembly) in a worker, and the sync loop |
 | `src/graph/paths.ts` | the delay-chain path query (cause and impact) and folding its rows into edges |
 | `src/graph/trace.ts`, `impact.ts` | delay trace and impact: queries and drawing |
