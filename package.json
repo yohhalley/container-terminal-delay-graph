@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Container terminal simulator with a live map, built to trace delay chains to their root cause on a relate graph",
+  "engines": {
+    "node": ">=22.6"
+  },
   "scripts": {
     "predev": "node scripts/copy-relate.mjs",
     "dev": "vite",

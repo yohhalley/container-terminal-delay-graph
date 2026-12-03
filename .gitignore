@@ -5,3 +5,4 @@ dist/
 public/relate/
 .env
 .env.local
+data/

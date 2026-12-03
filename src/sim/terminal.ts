@@ -382,7 +382,7 @@ export class Terminal {
     };
     this.ev.schedule(shiftS, nextShift);
     const tick = () => {
-      this.checkIdleAlarms();
+      this.checkAlarms();
       this.checkCutoffs();
       this.ev.after(60, tick);
     };
@@ -1083,13 +1083,32 @@ export class Terminal {
 
   // ---------------------------------------------------------------- alarms
 
+  /** Moves of one kind (discharge or load) finished in the last orderWindowH: their durations, start to end. */
+  private recentOrderS(kind: WorkOrder['kind']): number[] {
+    const since = this.now - this.cfg.alarms.orderWindowH * 3600;
+    const out: number[] = [];
+    for (let i = this.completedOrders.length - 1; i >= 0; i--) {
+      const o = this.completedOrders[i];
+      if (o.completed! < since) break;
+      if (o.kind === kind && o.started !== null) out.push(o.completed! - o.started);
+    }
+    return out;
+  }
+
+  /**
+   * Slow order: the limit is the orderPercentile of the same kind of move over the last orderWindowH (never
+   * under orderFloorMin), so it flags the outliers, not the typical load move.
+   */
   private scheduleOrderAlarm(o: WorkOrder): void {
-    const limit = this.cfg.orderAlarmMin * 60;
+    const c = this.cfg.alarms;
+    const recent = this.recentOrderS(o.kind).sort((a, b) => a - b);
+    const pct = recent.length >= 20 ? recent[Math.min(recent.length - 1, Math.floor(c.orderPercentile * recent.length))] : 0;
+    const limit = Math.max(c.orderFloorMin * 60, pct);
     this.ev.after(limit, () => {
       if (o.completed !== null || o.alarmed) return;
       o.alarmed = true;
       const holder = o.holder ?? o.qc;
-      this.raiseAlarm('order_overdue', o.id, holder, `${o.kind} of ${o.container.id} (${o.visit.vessel}) open ${this.cfg.orderAlarmMin} min`);
+      this.raiseAlarm('order_overdue', o.id, holder, `${o.kind} of ${o.container.id} (${o.visit.vessel}) open ${Math.round(limit / 60)} min, slower than ${Math.round(c.orderPercentile * 100)}% of recent ${o.kind}s`);
     });
   }
 
@@ -1106,14 +1125,75 @@ export class Terminal {
     return rtg.busy || rtg.queue.length > 0;
   }
 
-  private checkIdleAlarms(): void {
-    const limit = this.cfg.idleAlarmMin * 60;
-    for (const eq of this.allEquipment()) {
-      if (eq.alarmActive || !this.hasWork(eq)) continue;
-      const since = Math.max(eq.lastCompletion, eq.workSince, this.shiftStart);
-      if (this.now - since >= limit) {
-        eq.alarmActive = true;
-        this.raiseAlarm('equipment_idle', eq.id, eq, `${eq.id} completed nothing for ${this.cfg.idleAlarmMin} min`);
+  /** Alarm episodes still open: raised once, closed when the condition clears. */
+  private starved = new Set<string>();
+  private hotspots = new Set<string>();
+  /** Per vessel visit: how many vesselRiskMin steps past its planned stay it was last forecast. */
+  private riskLevel = new Map<string, number>();
+
+  /** Forecast for a berthed vessel: moves left, recent gross rate, and when it is likely to finish. */
+  vesselForecast(v: Visit): { left: number; rate: number; finish: number | null; due: number } {
+    const left = v.inbound.length - v.dischargeDone + (v.outbound.length - v.loadDone);
+    const windowS = Math.min(3600, this.now - (v.berthedAt ?? this.now));
+    let n = 0;
+    for (let i = this.completedOrders.length - 1; i >= 0 && this.completedOrders[i].completed! > this.now - windowS; i--) if (this.completedOrders[i].visit === v) n++;
+    const rate = windowS > 0 ? (n * 3600) / windowS : 0;
+    // Its planned stay, counted from when it actually berthed, so a vessel that arrived late is judged on
+    // the terminal's work, not on its own lateness.
+    const due = (v.berthedAt ?? v.scheduledArrival) + (v.scheduledDeparture - v.scheduledArrival);
+    return { left, rate, finish: rate > 0 ? this.now + (left / rate) * 3600 : null, due };
+  }
+
+  private checkAlarms(): void {
+    const c = this.cfg.alarms;
+    // Vessel at risk, raised again each time the forecast gets another step worse.
+    for (const v of this.visits) {
+      if (v.state !== 'berthed' || v.berthedAt === null || this.now - v.berthedAt < 1800) continue;
+      const f = this.vesselForecast(v);
+      if (f.finish === null || f.left === 0) continue;
+      const over = f.finish - f.due;
+      const level = Math.floor(over / (c.vesselRiskMin * 60));
+      if (level < 1 || level <= (this.riskLevel.get(v.id) ?? 0)) continue;
+      this.riskLevel.set(v.id, level);
+      // Explain it from its slowest QC.
+      const qcs = this.qcs.filter((q) => q.visit === v);
+      const slow = qcs.sort((a, b) => this.movesPerHour(a, 1800) - this.movesPerHour(b, 1800))[0];
+      if (!slow) continue;
+      this.raiseAlarm('vessel_at_risk', v.id, slow, `${v.id} (${v.vessel}) forecast to finish ${(over / 3600).toFixed(1)} h past its planned stay: ${f.left} moves left at ${Math.round(f.rate)}/h`);
+    }
+    for (const q of this.qcs) {
+      const working = this.hasWork(q) && q.state !== 'broken' && q.state !== 'refuel' && q.state !== 'handover';
+      // QC idle: nothing completed for qcIdleMin while it has work.
+      if (!q.alarmActive && this.hasWork(q)) {
+        const since = Math.max(q.lastCompletion, q.workSince, this.shiftStart);
+        if (this.now - since >= c.qcIdleMin * 60) {
+          q.alarmActive = true;
+          this.raiseAlarm('equipment_idle', q.id, q, `${q.id} completed nothing for ${c.qcIdleMin} min`);
+        }
+      }
+      // QC starved: working, not stopped itself, but well under its planned rate.
+      const win = c.qcStarvedWindowMin * 60;
+      const mph = this.movesPerHour(q, win);
+      const target = this.cfg.plannedQcMovesPerHour;
+      if (this.starved.has(q.id)) {
+        if (!working || mph >= target * Math.min(1, c.qcStarvedShare + 0.2)) this.starved.delete(q.id);
+      } else if (working && mph > 0 && mph < target * c.qcStarvedShare && this.now - Math.max(q.workSince, this.shiftStart) >= win) {
+        this.starved.add(q.id);
+        this.raiseAlarm('qc_starved', q.id, q, `${q.id} at ${Math.round(mph)} moves/h over ${c.qcStarvedWindowMin} min, planned ${target}`);
+      }
+    }
+    // Yard hotspot: trucks queued at one RTG.
+    const queued = new Map<string, number>();
+    for (const t of this.trucks) {
+      if (t.state === 'waiting' && t.waitingFor?.startsWith('RTG') && t.openWait && this.now - t.openWait.start >= c.hotspotMin * 60) queued.set(t.waitingFor, (queued.get(t.waitingFor) ?? 0) + 1);
+    }
+    for (const r of this.rtgs) {
+      const n = queued.get(r.id) ?? 0;
+      if (this.hotspots.has(r.id)) {
+        if (n < Math.max(1, c.hotspotTrucks - 1)) this.hotspots.delete(r.id);
+      } else if (n >= c.hotspotTrucks) {
+        this.hotspots.add(r.id);
+        this.raiseAlarm('yard_hotspot', r.id, r, `${n} trucks queued at ${r.id} (${r.block.id}) for ${c.hotspotMin}+ min`);
       }
     }
   }

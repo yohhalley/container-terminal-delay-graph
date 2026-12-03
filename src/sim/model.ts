@@ -213,7 +213,12 @@ export interface EquipmentEvent {
   end: number;
 }
 
-export type AlarmKind = 'equipment_idle' | 'order_overdue';
+/**
+ * vessel_at_risk: a berthed vessel is forecast to overrun its planned stay. qc_starved: a working QC far below
+ * its planned rate. equipment_idle: a QC with work that completed nothing (QCs only). yard_hotspot: trucks
+ * queued at one RTG. order_overdue: a move slower than nearly all recent moves of its kind.
+ */
+export type AlarmKind = 'vessel_at_risk' | 'qc_starved' | 'equipment_idle' | 'yard_hotspot' | 'order_overdue';
 
 export interface Alarm {
   id: string;

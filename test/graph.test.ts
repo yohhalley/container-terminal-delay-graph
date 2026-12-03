@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { Terminal } from '../src/sim/terminal.ts';
-import { GraphExporter } from '../src/graph/export.ts';
+import { GraphExporter, simClock } from '../src/graph/export.ts';
 import { buildTrace } from '../src/graph/trace.ts';
 import { buildImpact } from '../src/graph/impact.ts';
 import { EXAMPLES } from '../src/graph/queries.ts';
+import { Q_SIMILAR, explanationStatements } from '../src/graph/memory.ts';
+import { chainCypher } from '../src/graph/paths.ts';
 
 const require = createRequire(import.meta.url);
 const { Database } = require('@relate/relate');
@@ -72,5 +74,28 @@ if (sim.now <= T_QC05) {
   assert.ok(im.nodes.some((n) => n.kind === 'visit' && !n.future), 'reaches the vessel QC05 works');
   assert.ok(im.totals.waitingNow.includes('T21'));
   console.log('impact RTG01:', im.totals.machines, 'machines held,', Math.round(im.totals.machineMin), 'min; vessels', im.totals.visits.join(', '));
+  // The trace's chains come from one path query.
+  assert.ok(tq.queries.some((q) => q.cypher === chainCypher('cause')), 'trace uses the path query');
+
+  // Retrieval: the RTG01 breakdown is an Incident with a signature, and has look-alikes by vector search.
+  const bd = tq.roots[0].id;
+  const [inc] = q('MATCH (i:Incident {id: $id})-[:OF]->(:Stoppage) RETURN i.summary AS s, i.trucksHeld AS trucks, i.sig AS sig', { id: bd });
+  assert.ok(inc && Number(inc.trucks) > 0 && inc.sig, 'incident with what it held up and a signature');
+  const later = 3 * 86400;
+  for (let t = sim.now + 1800; t <= later; t += 1800) { sim.advanceTo(t); run(ex.delta()); }
+  const like = q(Q_SIMILAR, { id: bd, now: sim.now });
+  assert.ok(like.length > 0, 'similar incidents found');
+  console.log(`incident ${bd}: ${inc.s}\n  most like it: ${like[0].summary} (${like[0].similarity})`);
+
+  // Agent memory: an explanation links to what it explains and blames, is found by full-text search, and
+  // shows up next to the similar incident.
+  run(explanationStatements([{ id: 'EX0001', at: sim.now, run: '7/2', about: 'QC05', text: 'QC05 waited for T21, which waited for RTG01, down with a hydraulic leak.', recommendations: ['Send RTG04 to cover BA1'], blames: [{ id: String(like[0].id), minutes: 40 }], question: 'test' }], simClock));
+  assert.equal(Number(q("MATCH (:Explanation {id: 'EX0001'})-[:EXPLAINS]->(:QC {id: 'QC05'}) RETURN count(*) AS n")[0].n), 1);
+  assert.equal(Number(q("MATCH (:Explanation {id: 'EX0001'})-[:BLAMES]->(:Stoppage) RETURN count(*) AS n")[0].n), 1);
+  const ft = q("MATCH (n) SEARCH n IN (FULLTEXT INDEX memory_text FOR 'hydraulic leak' LIMIT 20) SCORE AS s RETURN n.id AS id");
+  assert.ok(ft.some((r: any) => r.id === 'EX0001'), 'explanation found by full-text search');
+  const like2 = q(Q_SIMILAR, { id: bd, now: sim.now });
+  assert.ok(like2.some((r: any) => Number(r.explained) > 0 && (r.advice as string[])[0] === 'Send RTG04 to cover BA1'), 'similar incident carries the advice given');
+  console.log('memory: explanation linked, full-text and similar-incident retrieval ok');
 }
 console.log('graph ok');

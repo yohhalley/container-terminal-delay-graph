@@ -167,6 +167,11 @@ table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .tr-summary li { margin-bottom: 4px; }
 .tr-summary.impact { list-style: none; padding-left: 0; }
 .tr-summary.impact li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.tr-similar { margin: 10px 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; }
+.tr-similar ol { padding-left: 18px; margin: 6px 0 0; }
+.tr-similar li { margin-bottom: 5px; }
+.tr-similar .sim { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tr-similar .advice { display: block; color: var(--mauve); }
 .tr-summary .risk { color: var(--coral); text-transform: uppercase; font-size: 10px; letter-spacing: .06em; }
 #tr-qlist pre, .agent-msgs pre { white-space: pre-wrap; background: #f6f7f4; border-radius: 6px; padding: 6px; font-size: 11px; margin: 4px 0; }
 .trace-graph { flex: 1; overflow: auto; position: relative; }
@@ -275,6 +280,7 @@ h2 { font-family: 'Josefin Sans', sans-serif; font-weight: 600; font-size: 11px;
 .overlay-head h2, .timeline-head h2 { font-size: 12px; }
 #alarms li:hover, #alarms li.on { background: #fbf4f2; }
 #alarms .kind { color: var(--coral); letter-spacing: 1px; }
+#alarms .kind.hot { background: var(--coral); color: #fff; padding: 0 4px; }
 .chain .node { border-radius: 0; }
 a, a.ref { color: var(--mauve); }
 #selected dt { color: var(--muted); }

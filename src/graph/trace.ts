@@ -1,9 +1,11 @@
 // Delay trace: start from a piece of equipment (over a time window) or an alarm, and follow what it
 // waited for, then what that waited for in the same stretch of time, until the chain ends in a stoppage
-// (breakdown, refuel, handover), a late vessel, or another cause. Everything is read from relate.
+// (breakdown, refuel, handover), a late vessel, or another cause. Everything is read from relate: the
+// chains themselves come from one path query (paths.ts), then one query finds the stoppages along them.
 
 import { errorText, type Envelope, type RelateClient } from './client.ts';
 import { simClock } from './export.ts';
+import { chainCypher, foldChains, pruneChains } from './paths.ts';
 
 export type TraceKind = 'equipment' | 'alarm' | 'stoppage' | 'visit' | 'cause' | 'order';
 
@@ -59,23 +61,15 @@ export interface Trace {
   mode?: 'cause' | 'impact';
 }
 
-const MAX_DEPTH = 5;
 const MAX_NODES = 40;
 const MAX_FANOUT = 5;
 
-const Q_WAITS = `MATCH (e:Equipment {id: $id})-[w:WAITED_FOR]->(x)
-WHERE w.end > $from AND w.start < $to
-RETURN labels(x)[0] AS label, labels(x) AS labels, x.id AS id, w.reason AS reason, count(*) AS times,
-       sum(CASE WHEN w.end < $to THEN w.end ELSE $to END - CASE WHEN w.start > $from THEN w.start ELSE $from END) AS totalS,
-       min(w.start) AS first, max(w.end) AS last
-ORDER BY totalS DESC LIMIT ${MAX_FANOUT}`;
-
-const Q_WAITING_NOW = `MATCH (e:Equipment {id: $id})-[w:WAITING_FOR]->(x)
-RETURN labels(x)[0] AS label, labels(x) AS labels, x.id AS id, w.reason AS reason, w.since AS since`;
-
-const Q_STOPS = `MATCH (e:Equipment {id: $id})-[:HAD]->(s:Stoppage)
-WHERE s.start < $to AND coalesce(s.end, $now) > $from
-RETURN s.id AS id, s.kind AS kind, s.start AS start, coalesce(s.end, $now) AS end, s.ongoing AS ongoing
+// The stoppages of every machine in the chains, each over the stretch of time it held the chain up.
+const Q_STOPS = `UNWIND $spans AS sp
+MATCH (e:Equipment {id: sp.id})-[:HAD]->(s:Stoppage)
+WHERE s.start < sp.to AND coalesce(s.end, $now) > sp.from
+RETURN sp.id AS eq, sp.from AS from, sp.to AS to, sp.depth AS depth,
+       s.id AS id, s.kind AS kind, s.start AS start, coalesce(s.end, $now) AS end, s.ongoing AS ongoing
 ORDER BY s.start`;
 
 const Q_DEMAND = `MATCH (e:Equipment {id: $id})
@@ -97,6 +91,14 @@ OPTIONAL MATCH (a)-[c:CHAIN]->(x)
 WITH a, c, x ORDER BY c.pos
 RETURN a.kind AS kind, a.at AS at, a.summary AS summary, a.target AS target,
        collect({pos: c.pos, id: x.id, label: labels(x)[0], sub: labels(x)[-1], state: c.state, reason: c.reason, since: c.since}) AS chain`;
+
+export const ALARM_TITLE: Record<string, string> = {
+  vessel_at_risk: 'vessel at risk',
+  qc_starved: 'QC starved',
+  equipment_idle: 'QC idle',
+  yard_hotspot: 'yard hotspot',
+  order_overdue: 'slow order',
+};
 
 const fmtMin = (m: number) => (m >= 90 ? `${(m / 60).toFixed(1)} h` : `${Math.max(1, Math.round(m))} min`);
 
@@ -154,77 +156,49 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     edges.push(e);
   };
 
-  // The stretch of time each machine has been expanded over. A machine reached again over a longer
-  // stretch (for example: first through a finished wait, then through a wait that is still open) is
-  // expanded again over the part not yet looked at, so the chain does not stop at it.
+  // The stretch of time each machine held the chain up (used to say how busy it was).
   const covered = new Map<string, { from: number; to: number }>();
-  const uncovered = (id: string, from: number, to: number): [number, number][] => {
-    const c = covered.get(id);
-    if (!c) return to > from ? [[from, to]] : [];
-    const parts: [number, number][] = [];
-    if (from < c.from) parts.push([from, Math.min(to, c.from)]);
-    if (to > c.to) parts.push([Math.max(from, c.to), to]);
-    return parts.filter(([a, b]) => b > a);
-  };
-
-  // Expand one machine over a window: its stoppages, what it waited for (finished waits), and any wait
-  // that is still open and started before the window ends.
-  const expand = async (id: string, from: number, to: number, depth: number) => {
+  const cover = (id: string, from: number, to: number) => {
     const c = covered.get(id);
     covered.set(id, c ? { from: Math.min(c.from, from), to: Math.max(c.to, to) } : { from, to });
-    const stops = await run(`${id}: stoppages`, Q_STOPS, { id, from, to });
-    for (const s of stops) {
-      const a = Math.max(from, Number(s.start));
-      const b = Math.min(to, Number(s.end));
+  };
+
+  // Every delay chain out of one machine over a window, in one path query, then the stoppages of every
+  // machine on those chains in one more.
+  const expand = async (id: string, from: number, to: number, depth: number) => {
+    cover(id, from, to);
+    const rows = await run(`${id}: delay chains (path query)`, chainCypher('cause'), { id, from, to });
+    const chains = pruneChains(foldChains(rows), id, MAX_FANOUT, Math.max(1, MAX_NODES - nodes.size));
+    for (const e of chains) {
+      addEdge({ from: e.from, to: e.to, label: '', minutes: e.minutes, times: e.times, kind: e.open ? 'waiting' : 'waited', reason: e.reason });
+      const d = depth + e.depth;
+      if (e.labels.includes('Equipment')) {
+        const sub = e.labels.find((l) => l !== 'Equipment') ?? 'Equipment';
+        addNode({ id: e.to, kind: 'equipment', sub, title: e.to, detail: '', depth: d, lostMin: e.minutes, from: e.first, to: e.last });
+        cover(e.to, e.first, e.last);
+      } else if (e.labels.includes('VesselVisit')) {
+        if (!nodes.has(e.to)) await describeVisit(e.to, d, e.minutes, e.first, e.last);
+      } else addNode({ id: e.to, kind: 'cause', sub: 'Cause', title: e.to, detail: 'no machine to blame', depth: d, lostMin: e.minutes, from: e.first, to: e.last });
+    }
+    const spans = [...covered].map(([sid, w]) => ({ id: sid, from: w.from, to: w.to, depth: nodes.get(sid)?.depth ?? depth }));
+    for (const s of await run('stoppages along the chains', Q_STOPS, { spans })) {
+      const a = Math.max(Number(s.from), Number(s.start));
+      const b = Math.min(Number(s.to), Number(s.end));
       const min = Math.max(0, b - a) / 60;
       const sid = String(s.id);
+      if (nodes.has(sid)) continue;
       addNode({
         id: sid,
         kind: 'stoppage',
         sub: String(s.kind),
         title: `${s.kind === 'breakdown' ? 'Breakdown' : s.kind === 'refuel' ? 'Refuel' : 'Shift handover'}`,
         detail: `${simClock(Number(s.start)).slice(7)} → ${s.ongoing ? 'ongoing' : simClock(Number(s.end)).slice(7)} · ${fmtMin((Number(s.end) - Number(s.start)) / 60)}`,
-        depth: depth + 1,
+        depth: Number(s.depth) + 1,
         lostMin: min,
         from: Number(s.start),
         to: Number(s.end),
       });
-      addEdge({ from: id, to: sid, label: '', minutes: min, kind: 'stopped' });
-    }
-    // Machines to look at next, with the stretch of time they held this one up.
-    const next = new Map<string, { from: number; to: number }>();
-    const visitNext = (tid: string, a: number, b: number) => {
-      const n = next.get(tid);
-      next.set(tid, n ? { from: Math.min(n.from, a), to: Math.max(n.to, b) } : { from: a, to: b });
-    };
-    const target = async (w: Record<string, unknown>, min: number, a: number, b: number) => {
-      const tid = String(w.id);
-      if (w.label === 'Equipment') {
-        const sub = (w.labels as string[]).find((l) => l !== 'Equipment') ?? 'Equipment';
-        addNode({ id: tid, kind: 'equipment', sub, title: tid, detail: '', depth: depth + 1, lostMin: min, from: a, to: b });
-        visitNext(tid, a, b);
-      } else if (w.label === 'VesselVisit') await describeVisit(tid, depth + 1, min, a, b);
-      else addNode({ id: tid, kind: 'cause', sub: 'Cause', title: tid, detail: 'no machine to blame', depth: depth + 1, lostMin: min, from: a, to: b });
-    };
-    const waits = await run(`${id}: waits`, Q_WAITS, { id, from, to });
-    for (const w of waits) {
-      const min = Number(w.totalS) / 60;
-      addEdge({ from: id, to: String(w.id), label: '', minutes: min, times: Number(w.times), kind: 'waited', reason: String(w.reason) });
-      await target(w, min, Number(w.first), Number(w.last));
-    }
-    // A wait that is still open is not a WAITED_FOR yet, only a WAITING_FOR: it counts whenever it
-    // started before the end of the window, not only when the window reaches now.
-    for (const w of await run(`${id}: waiting now`, Q_WAITING_NOW, { id })) {
-      const since = Number(w.since);
-      if (since >= to) continue;
-      const end = Math.min(to, now);
-      const min = Math.max(0, end - Math.max(from, since)) / 60;
-      addEdge({ from: id, to: String(w.id), label: '', minutes: min, kind: 'waiting', reason: String(w.reason) });
-      await target(w, min, since, now);
-    }
-    if (depth + 1 >= MAX_DEPTH) return;
-    for (const [nid, win] of next) {
-      for (const [a, b] of uncovered(nid, win.from, win.to)) if (nodes.size < MAX_NODES) await expand(nid, a, b, depth + 1);
+      addEdge({ from: String(s.eq), to: sid, label: '', minutes: min, kind: 'stopped' });
     }
   };
 
@@ -279,7 +253,7 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     const [a] = await run(`alarm ${target.id}`, Q_ALARM, { id: target.id });
     if (!a) throw new Error(`Alarm ${target.id} is not in the graph yet.`);
     const at = Number(a.at);
-    title = `Alarm ${target.id}: ${a.kind === 'order_overdue' ? 'order over the limit' : 'equipment idle'}`;
+    title = `Alarm ${target.id}: ${ALARM_TITLE[String(a.kind)] ?? a.kind}`;
     subtitle = `${simClock(at)} · ${String(a.summary).split('.')[0]}`;
     addNode({ id: target.id, kind: 'alarm', sub: String(a.kind), title: `Alarm ${target.id}`, detail: String(a.summary).split('.')[0], depth: 0, lostMin: 0, from: at, to: at });
     const chain = (a.chain as { pos: number | null; id: string; label: string; sub: string; state: string; reason: string; since: number }[]).filter((c) => c.pos != null);
@@ -342,6 +316,9 @@ const KIND_COLOR: Record<string, string> = {
   Busy: '#f4a261',
   equipment_idle: '#f44747',
   order_overdue: '#f44747',
+  vessel_at_risk: '#f44747',
+  qc_starved: '#f44747',
+  yard_hotspot: '#f44747',
 };
 
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

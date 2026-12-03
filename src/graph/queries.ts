@@ -2,7 +2,7 @@
 // are filled from the selection (or a sensible default) when an example is picked.
 
 export interface Example {
-  group: 'Vessel' | 'Container' | 'Equipment' | 'Terminal';
+  group: 'Vessel' | 'Container' | 'Equipment' | 'Terminal' | 'Retrieval and memory';
   title: string;
   cypher: string;
   params: ('eq' | 'visit' | 'box')[];
@@ -187,6 +187,52 @@ ORDER BY truckMinutes DESC LIMIT 15`,
 WHERE o.completed > $now - 6 * 3600
 RETURN o.kind AS kind, l.step AS step, count(*) AS legs, round(avg(l.durationS)) AS avgSeconds, max(l.durationS) AS maxSeconds
 ORDER BY kind, avgSeconds DESC`,
+  },
+  {
+    group: 'Retrieval and memory',
+    title: 'Like this before: incidents similar to its latest stoppage (vector search)',
+    params: ['eq'],
+    cypher: `// The latest breakdown or refuel of $eq (or, if it has none, the costliest one so far)
+MATCH (me:Incident)
+WITH me ORDER BY CASE WHEN me.machine = $eq THEN 0 ELSE 1 END, CASE WHEN me.machine = $eq THEN -me.start ELSE -me.minutesHeld END LIMIT 1
+MATCH (i:Incident)
+SEARCH i IN (VECTOR INDEX incident_sig FOR me.sig LIMIT 10) SCORE AS similarity
+WHERE i.id <> me.id
+RETURN me.summary AS thisOne, i.summary AS before, i.start AS start, round(similarity * 1000) / 1000.0 AS similarity`,
+  },
+  {
+    group: 'Retrieval and memory',
+    title: 'Hybrid: incidents like the costliest one that also slowed a vessel, and its service',
+    params: [],
+    cypher: `MATCH (worst:Incident)
+WITH worst ORDER BY worst.minutesHeld DESC LIMIT 1
+MATCH (i:Incident)
+SEARCH i IN (VECTOR INDEX incident_sig FOR worst.sig LIMIT 30) SCORE AS similarity
+WHERE i.id <> worst.id
+MATCH (i)-[:DELAYED]->(v:VesselVisit)-[:OF_SERVICE]->(s:Service)
+OPTIONAL MATCH (i)-[:AT_BLOCK]->(b:YardBlock)
+RETURN worst.summary AS costliest, i.summary AS similar, collect(DISTINCT v.id + ' (' + s.name + ')') AS vessels,
+       collect(DISTINCT b.id) AS blocks, round(similarity * 1000) / 1000.0 AS similarity
+ORDER BY similarity DESC LIMIT 8`,
+  },
+  {
+    group: 'Retrieval and memory',
+    title: 'Full-text search over incidents, explanations and alarms',
+    params: [],
+    cypher: `MATCH (n)
+SEARCH n IN (FULLTEXT INDEX memory_text FOR 'spreader fault' LIMIT 15) SCORE AS score
+RETURN labels(n)[0] AS kind, n.id AS id, coalesce(n.summary, n.text) AS text, round(score * 100) / 100.0 AS score`,
+  },
+  {
+    group: 'Retrieval and memory',
+    title: 'What the agent concluded: saved explanations and what they blame',
+    params: [],
+    cypher: `MATCH (x:Explanation)
+OPTIONAL MATCH (x)-[:EXPLAINS]->(t)
+OPTIONAL MATCH (x)-[b:BLAMES]->(c)
+RETURN x.at AS at, x.time AS written, x.about AS about, x.text AS explanation, x.recommendations AS recommended,
+       collect(DISTINCT labels(c)[-1] + ' ' + c.id + ' (' + toString(b.minutes) + ' min)') AS blames
+ORDER BY at DESC LIMIT 20`,
   },
   {
     group: 'Terminal',
