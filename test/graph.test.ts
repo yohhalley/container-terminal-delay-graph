@@ -93,9 +93,9 @@ if (sim.now <= T_QC05) {
   assert.equal(Number(q("MATCH (:Explanation {id: 'EX0001'})-[:EXPLAINS]->(:QC {id: 'QC05'}) RETURN count(*) AS n")[0].n), 1);
   assert.equal(Number(q("MATCH (:Explanation {id: 'EX0001'})-[:BLAMES]->(:Stoppage) RETURN count(*) AS n")[0].n), 1);
   const ft = q("MATCH (n) SEARCH n IN (FULLTEXT INDEX memory_text FOR 'hydraulic leak' LIMIT 20) SCORE AS s RETURN n.id AS id");
-  assert.ok(ft.some((r) => r.id === 'EX0001'), 'explanation found by full-text search');
+  assert.ok(ft.some((r: any) => r.id === 'EX0001'), 'explanation found by full-text search');
   const like2 = q(Q_SIMILAR, { id: bd, now: sim.now });
-  assert.ok(like2.some((r) => Number(r.explained) > 0 && (r.advice as string[])[0] === 'Send RTG04 to cover BA1'), 'similar incident carries the advice given');
+  assert.ok(like2.some((r: any) => Number(r.explained) > 0 && (r.advice as string[])[0] === 'Send RTG04 to cover BA1'), 'similar incident carries the advice given');
   console.log('memory: explanation linked, full-text and similar-incident retrieval ok');
 }
 console.log('graph ok');

@@ -27,10 +27,12 @@ A container terminal is a chain of machines handing boxes to each other: a quay 
 Terminal Delay Graph simulates a transshipment hub (3 berths, 9 quay cranes, 45 trucks, 12 RTGs, 24 yard blocks, 12 weekly liner services with a transshipment matrix, breakdowns, refuels, shift handovers and late vessels) on a live map. Every task, every wait and *what it waited for*, every stoppage and every alarm is written as it happens into **relate**, running as WebAssembly in a worker inside the browser.
 
 From there:
-- **Delay trace**: click any alarm, or pick a machine and a time window. The trace follows `WAITED_FOR` edges in the graph, minute window by minute window, until it reaches a root: a breakdown, a refuel, a shift handover, a late vessel, or a machine that was simply overloaded. Each root is scored by the minutes of the original delay it explains, and the chain is drawn on the map.
-- **Impact**: the same walk forwards. From a broken RTG, which trucks, quay cranes and vessels did it hold up, and for how long?
-- **Graph query**: a Cypher console on the live graph with 17 examples per vessel, container, machine and terminal (a box's journey leg by leg, breakdowns ranked by the waiting they caused, alarm root causes, rolled cargo). Every query the trace runs can be opened here.
-- **Agent**: a Claude agent that can only read the graph (schema plus read-only Cypher) explains the situation in plain language, justifies a vessel's delay with numbers, and ends with recommendations such as which RTG to cover or which loads to resequence. It sees the graph as of the app's clock and nothing from the future.
+- **Alarms that matter**: *vessel at risk* (the forecast finish passes the planned stay), *QC starved*, *QC idle* and *yard hotspot*, about 15 a shift, with slow orders listed apart.
+- **Delay trace**: click any alarm, or pick a machine and a time window. One Cypher path query on relate follows `WAITED_FOR` and `WAITING_FOR` edges, keeping only chains where each wait overlaps the one before it, until it reaches a root: a breakdown, a refuel, a shift handover, a late vessel, or a machine that was simply overloaded. Each root is scored by the minutes of the original delay it explains, and the chain is drawn on the map.
+- **Impact**: the same path query read forwards. From a broken RTG, which trucks, quay cranes and vessels did it hold up, and for how long?
+- **Like this before**: every breakdown and refuel is an `Incident` with a vector signature and a full-text summary. Under each trace, one hybrid query (vector search plus graph filters) lists the most similar past incidents and what the agent advised about them.
+- **Graph query**: a Cypher console on the live graph with 23 examples per vessel, container, machine and terminal, plus retrieval and memory. Every query the trace runs can be opened here.
+- **Agent**: a Claude agent reads the graph with read-only Cypher (or through relate's own MCP server), explains the situation in plain language, checks whether the same thing happened before, and ends with recommendations such as which RTG to cover or which loads to resequence. It saves each conclusion back into the graph as an `Explanation` linked to what it blames, so the next answer and the next trace can find it. It sees the graph as of the app's clock and nothing from the future.
 
 ## Why it is useful
 
@@ -47,17 +49,18 @@ The model is TIC 4.0 flavoured (equipment, carrier visits, job orders, tasks) so
 
 - **Simulator** (TypeScript, in the browser): a discrete-event engine with a terminal layout generated from a few parameters, road routing for trucks, a weekly berth plan with random late arrivals, cut-offs and rolled cargo, and seeded randomness so a run can be replayed exactly.
 - **Graph sync**: every 1.5 s the app turns what changed in the simulation into parameterised Cypher and writes it into relate-wasm in a module worker. A three-day run is about 50k nodes and 140k relationships; a sync takes 60 to 80 ms.
-- **Trace and impact**: Cypher on relate, one hop per query with time-window filters, merged into a weighted tree in the app.
-- **Agent sidecar**: the Claude Agent SDK, mounted on the Vite dev server. It replays the same deterministic simulation to the app's clock and writes the same Cypher into relate on Node (`@relate/relate`), then exposes two read-only tools to the agent. Writes are refused at plan time.
+- **Trace and impact**: one Cypher statement per trace: a quantified path pattern over the wait edges, with `allReduce()` carrying the overlapping time window along the path so relate prunes as it expands (a six-hour trace of a busy crane takes under 40 ms). A second statement finds the stoppages along the chains.
+- **Retrieval**: an `Incident` per breakdown and refuel, computed by a Cypher statement from the graph itself, with a feature vector in a vector index and a summary in a full-text index; a hybrid statement combines vector search, graph filters and the agent's saved advice.
+- **Agent sidecar**: the Claude Agent SDK, mounted on the Vite dev server. It replays the same deterministic simulation to the app's clock and writes the same Cypher into relate on Node (`@relate/relate`). The agent reads with read-only Cypher (writes are refused at plan time) or through `relate serve --mcp`, and writes only its own `Explanation` nodes, which are kept in a relate file so they survive restarts.
 
 ## Statement of Product capabilities, third-party tools and AI tools
 
 **relate (the Product)**
 - `@relate/relate-wasm` 1.2.0: the embedded graph engine in the browser, in a Web Worker, holding the whole terminal graph in memory and synced incrementally from the simulation.
-- `@relate/relate` 1.2.0: the same engine on Node.js for the agent sidecar and the test suite, so the browser and the agent query identical graphs.
-- Cypher: parameterised `MERGE`/`CREATE`/`SET` for the sync; `MATCH`, `OPTIONAL MATCH`, aggregation, `collect`, `EXPLAIN` and `PROFILE` for the trace, the impact view, 17 example queries and the agent's tools.
-- Graph model: timed `WAITED_FOR` / `WAITING_FOR` edges between equipment, vessel visits and causes; `LEG` edges for each step of a work order; `CHAIN` and `ROOT` edges recorded on alarms.
-- Agent use: the agent reads the graph schema and runs read-only Cypher against relate through two tools (`get_schema`, `read_cypher`); every query it runs is shown and can be reopened in the console.
+- `@relate/relate` 1.2.0: the same engine on Node.js for the agent sidecar and the tests, so the browser and the agent query identical graphs; also a single-file store (`data/agent-memory.rl`) for the agent's memory, and a directory store for the MCP mode.
+- **Graph**: parameterised Cypher for the sync; quantified path patterns with inline predicates and `allReduce()` for the delay trace and impact; `EXISTS` subqueries, `OPTIONAL MATCH`, aggregation, `EXPLAIN`/`PROFILE` for the 23 example queries. Timed `WAITED_FOR` / `WAITING_FOR` edges between equipment, vessel visits and causes; `LEG` edges for each step of a work order; `CHAIN` and `ROOT` edges on alarms.
+- **Retrieval**: `CREATE VECTOR INDEX` (cosine, 12 dimensions) over incident signatures and `CREATE FULLTEXT INDEX` over incidents, alarms and explanations, queried with the `SEARCH` clause, alone and combined with graph patterns in one statement (hybrid retrieval).
+- **Agent**: the agent reads the graph schema and runs read-only Cypher, checked by relate's plan-time query type; it writes `Explanation` nodes (`EXPLAINS`, `BLAMES`) as its memory. Optionally it connects to relate's own MCP server (`relate serve --mcp stdio --read-only`) on the sidecar's store.
 
 **Third-party tools**: TypeScript, Vite, Node.js, Zod, Canvas 2D; Google Fonts (Righteous, Josefin Sans); GitHub Actions and GitHub Pages for the hosted demo. Terminal vocabulary follows TIC 4.0 public concept definitions. No third-party data: all vessels, services and containers are simulated.
 
@@ -83,10 +86,13 @@ For the Agent tab: `cp .env.example .env`, set `ANTHROPIC_API_KEY`, restart `npm
 - Making delay causal, not just correlated: the simulator records *what* each machine is waiting for at the moment it starts waiting, including waits that are still open, so a chain like "QC05 waits for T21, which waits for RTG01, which is broken" is exact rather than inferred from timestamps.
 - Keeping the browser responsive while writing tens of thousands of nodes: relate runs in a worker and the sync only sends what changed.
 - Giving the agent the same view as the user without shipping the browser's graph to a server: the sidecar replays the seeded simulation to the same clock.
+- Path queries that stay fast: a crane makes hundreds of short waits a shift, so an unconstrained path pattern explodes. Moving the time-overlap test into `allReduce()` inside the pattern lets relate prune while it expands, from out-of-memory to under 40 ms.
+- Alarms people would act on: a fixed 10-minute order limit flagged half of all moves. Alarming on the vessel's forecast and on crane productivity, with a relative limit for slow orders, brought it to about 15 a shift.
 
 ## What's next
 
 - Score the trace against the simulator's own disruption log (the answer key) and report how often the graph blames the right root cause.
+- Text embeddings for the agent's explanations, next to the feature signatures of incidents.
 - Feed real equipment telemetry (TIC 4.0 events) instead of the simulator.
 
 ---
@@ -99,10 +105,10 @@ Record at 1920×1080, browser full screen, Seed 7, 2 blocks per RTG. Pre-run to 
 |---|---|---|
 | 0:00–0:12 | Map running at 300×, trucks moving, a few red alarms appearing in the right panel | "A container terminal is a chain of machines handing boxes to each other. When one stops, the delay spreads, and the alarm fires somewhere else." |
 | 0:12–0:27 | Zoom on a queue of trucks at an RTG; turn on Waiting links so red arrows show | "This is a live simulation of a transshipment hub: nine quay cranes, forty-five trucks, twelve yard cranes, twelve weekly services. Every wait, and what it waited for, is written into relate, running right here in the browser." |
-| 0:27–0:52 | Click **Trace** on an order or idle alarm on a QC. Clock freezes, chain lights up on the map, Delay trace tab shows root causes with minutes | "Here a quay crane has stopped. One click traces it through the graph: the crane waited for trucks, the trucks waited for RTG-ten, and RTG-ten broke down fifty-three minutes ago. That breakdown explains most of the delay." |
-| 0:52–1:07 | Press **Impact** on the broken RTG; tree fans out to trucks, QCs, vessels | "Turn it around and ask what that one breakdown is holding up: these trucks, two quay cranes, and two vessels now at risk of leaving late." |
-| 1:07–1:22 | Open *Cypher run on relate*, open one in **Graph query**, run *Breakdowns ranked by the waiting they caused* | "Every step is plain Cypher on relate, and you can open and rerun it. Here are all breakdowns this week, ranked by the waiting they caused downstream." |
-| 1:22–1:45 | **Agent** tab: ask "Explain and justify the delay of vessel visit …". Show the answer streaming and the query list | "And for the shift manager, an agent that can only read the graph explains the delay in plain language, backs every number with a query, and recommends what to do now: cover the broken RTG, move these loads to another block." |
+| 0:27–0:50 | Alarm panel on **Vessels**; click **Trace** on a *vessel at risk* alarm. Clock freezes, chain lights up on the map, Delay trace tab shows root causes with minutes | "This vessel is now forecast to overrun its berth window. One click traces it through the graph: its slowest crane waited for trucks, the trucks waited for an RTG, and that RTG broke down fifty minutes ago. It's one Cypher path query that keeps only waits that overlap in time." |
+| 0:50–1:05 | Scroll to **Like this before**; then click the breakdown to open **Impact** | "Vector search over past incidents finds the same kind of breakdown last week, and what we advised then. Turn it around, and the impact view shows everyone this breakdown is holding up right now." |
+| 1:05–1:15 | Open *Cypher run on relate*, open the path query in **Graph query** and run it | "Every step is plain Cypher on relate, and you can open and rerun it." |
+| 1:15–1:45 | **Agent** tab: ask a suggested question about the vessel. Show queries streaming, the recommendations, and "Saved to the graph as EX…" | "For the shift manager, an agent reads the same graph, checks whether this happened before, explains the delay with numbers, and recommends what to do now: cover the broken RTG, load from other blocks. Its answer is saved back into the graph, so the next trace can find it." |
 | 1:45–1:55 | Back to the map, wide shot, title card with repo URL | "Terminal Delay Graph. Patient zero for container terminal delays, built on relate." |
 
 ## Screenshots to upload
@@ -112,8 +118,9 @@ Existing ones in `docs/` (Devpost takes up to 3:2 JPG/PNG/GIF, 5 MB each):
 1. `docs/overview.png` – the terminal map with alarms (cover image)
 2. `docs/trace-truck.png` – tracing T15 to RTG10's 53-minute breakdown
 3. `docs/trace-alarm.png` – tracing an order alarm along its recorded chain
-4. Impact view from a broken RTG (to capture; a draft is in the project files as `screens/impact-rtg03.png`)
-5. `docs/query-console.png` – breakdowns ranked by downstream waiting
-6. `docs/agent.png` – the agent explaining a delay, with its queries
-7. `docs/timeline-berth.png` – quay timeline, planned against actual
-8. `docs/schedule.png` and `docs/matrix.png` – weekly services and transshipment matrix
+4. Impact view from a broken RTG with **Like this before** under it (to capture; a draft is in the project files as `screens/impact-rtg03.png`)
+5. A *vessel at risk* alarm traced to its root cause (to capture)
+6. `docs/query-console.png` – breakdowns ranked by downstream waiting
+7. `docs/agent.png` – the agent explaining a delay, with its queries
+8. `docs/timeline-berth.png` – quay timeline, planned against actual
+9. `docs/schedule.png` and `docs/matrix.png` – weekly services and transshipment matrix

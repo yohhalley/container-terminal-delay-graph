@@ -192,8 +192,9 @@ ORDER BY kind, avgSeconds DESC`,
     group: 'Retrieval and memory',
     title: 'Like this before: incidents similar to its latest stoppage (vector search)',
     params: ['eq'],
-    cypher: `MATCH (me:Incident)-[:ON]->(:Equipment {id: $eq})
-WITH me ORDER BY me.start DESC LIMIT 1
+    cypher: `// The latest breakdown or refuel of $eq (or, if it has none, the costliest one so far)
+MATCH (me:Incident)
+WITH me ORDER BY CASE WHEN me.machine = $eq THEN 0 ELSE 1 END, CASE WHEN me.machine = $eq THEN -me.start ELSE -me.minutesHeld END LIMIT 1
 MATCH (i:Incident)
 SEARCH i IN (VECTOR INDEX incident_sig FOR me.sig LIMIT 10) SCORE AS similarity
 WHERE i.id <> me.id
@@ -201,17 +202,17 @@ RETURN me.summary AS thisOne, i.summary AS before, i.start AS start, round(simil
   },
   {
     group: 'Retrieval and memory',
-    title: 'Hybrid: incidents like the costliest one, on the same blocks, that slowed a vessel',
+    title: 'Hybrid: incidents like the costliest one that also slowed a vessel, and its service',
     params: [],
-    cypher: `MATCH (worst:Incident) WHERE worst.ongoing = false
+    cypher: `MATCH (worst:Incident)
 WITH worst ORDER BY worst.minutesHeld DESC LIMIT 1
 MATCH (i:Incident)
 SEARCH i IN (VECTOR INDEX incident_sig FOR worst.sig LIMIT 30) SCORE AS similarity
 WHERE i.id <> worst.id
-MATCH (i)-[:AT_BLOCK]->(b:YardBlock)<-[:AT_BLOCK]-(worst)
-MATCH (i)-[:DELAYED]->(v:VesselVisit)
-RETURN worst.summary AS costliest, i.summary AS similar, collect(DISTINCT b.id) AS sameBlocks, collect(DISTINCT v.id) AS vessels,
-       round(similarity * 1000) / 1000.0 AS similarity
+MATCH (i)-[:DELAYED]->(v:VesselVisit)-[:OF_SERVICE]->(s:Service)
+OPTIONAL MATCH (i)-[:AT_BLOCK]->(b:YardBlock)
+RETURN worst.summary AS costliest, i.summary AS similar, collect(DISTINCT v.id + ' (' + s.name + ')') AS vessels,
+       collect(DISTINCT b.id) AS blocks, round(similarity * 1000) / 1000.0 AS similarity
 ORDER BY similarity DESC LIMIT 8`,
   },
   {
