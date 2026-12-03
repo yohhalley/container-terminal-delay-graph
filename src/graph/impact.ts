@@ -8,6 +8,7 @@ import { STOPPAGE, simClock } from './export.ts';
 import type { EquipmentEventKind } from '../sim/model.ts';
 import type { Trace, TraceEdge, TraceNode, TraceQuery } from './trace.ts';
 import { chainCypher, foldChains, pruneChains } from './paths.ts';
+import { addCost, costLine, kindOf, machineCost, ZERO_COST, type Cost } from './cost.ts';
 
 const MAX_DEPTH = 4;
 const MAX_NODES = 45;
@@ -94,6 +95,11 @@ export interface ImpactTotals {
   expectedBack: number | null;
   ongoing: boolean;
   /** Connecting vessels reached through transshipment boxes, hop 1 from the vessels slowed, hop 2 onward. */
+  /**
+   * What it has cost so far: the stopped machine standing and every machine it held up (total). Trucks of
+   * connecting vessels waiting for cargo are costed apart (knockOn): those waits have other causes too.
+   */
+  cost: { total: Cost; stopped: Cost; heldUp: Cost; knockOn: Cost };
   knockOn: { from: string; visit: string; vessel: string; hop: number; boxes: number; aboard: number; dischargeDone: number | null; cutoff: number; risk: boolean; truckMin: number }[];
 }
 
@@ -312,6 +318,17 @@ export async function buildImpact(relate: RelateClient, target: ImpactTarget, no
   }
 
   const held = [...nodes.values()].filter((n) => n.kind === 'equipment' && n.id !== eq && !n.future);
+  // Cost so far. A broken or crewless machine stands with its engine off; the others run while they wait.
+  const k0 = kindOf(sub);
+  let stopped = k0 && kind !== 'nocrew' ? machineCost(k0, (end - start) / 60, { engineOff: ['breakdown', 'nocrew', 'weather'].includes(kind) }) : ZERO_COST;
+  // A QC with no vessel to work loses no moves.
+  if (k0 === 'QC' && !visits.size) stopped = { ...stopped, lostMoves: 0, productivity: 0, total: stopped.labour + stopped.energy };
+  let heldUp = ZERO_COST;
+  for (const n of held) {
+    const k = kindOf(n.sub);
+    if (k) heldUp = addCost(heldUp, machineCost(k, n.lostMin));
+  }
+  const knockCost = knockOn.reduce((a, k) => addCost(a, machineCost('Truck', k.truckMin)), ZERO_COST);
   const totals: ImpactTotals = {
     machines: held.length,
     machineMin: held.reduce((a, n) => a + n.lostMin, 0),
@@ -321,6 +338,7 @@ export async function buildImpact(relate: RelateClient, target: ImpactTarget, no
     expectedBack,
     ongoing,
     knockOn,
+    cost: { total: addCost(stopped, heldUp), stopped, heldUp, knockOn: knockCost },
   };
   const back = ongoing ? (expectedBack != null ? `typically back about ${simClock(expectedBack).slice(7)} (avg ${fmtMin((avgS ?? 0) / 60)} over ${typ?.n} ${kind}s)` : 'no past repairs to estimate from') : `back at ${simClock(end).slice(7)}`;
   return {
@@ -341,6 +359,8 @@ const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g,
 export function impactSummary(tr: Trace & { totals: ImpactTotals }): string {
   const t = tr.totals;
   const items: string[] = [];
+  items.push(`<b>Cost so far: ${esc(costLine(t.cost.total))}</b><br><span class="muted">${esc(tr.roots[0]?.title ?? '')} itself ${esc(costLine(t.cost.stopped))} · machines held up ${esc(costLine(t.cost.heldUp))}</span>`);
+  if (t.cost.knockOn.total) items.push(`<b>Knock-on waiting</b> on connecting vessels, all causes (late arrival included): ${esc(costLine(t.cost.knockOn))}`);
   if (t.waitingNow.length) items.push(`<b>Waiting on it now:</b> ${esc(t.waitingNow.join(', '))}`);
   items.push(`<b>Held up so far:</b> ${t.machines} machine${t.machines === 1 ? '' : 's'}, ${fmtMin(t.machineMin)} of waiting in all`);
   const byId = new Map(tr.nodes.map((n) => [n.id, n]));

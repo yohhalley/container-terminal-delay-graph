@@ -7,6 +7,7 @@ import { errorText, type Envelope, type RelateClient } from './client.ts';
 import { STOPPAGE, simClock } from './export.ts';
 import type { EquipmentEventKind } from '../sim/model.ts';
 import { chainCypher, foldChains, pruneChains } from './paths.ts';
+import { costLine, kindOf, machineCost } from './cost.ts';
 
 export type TraceKind = 'equipment' | 'alarm' | 'stoppage' | 'visit' | 'cause' | 'order';
 
@@ -528,7 +529,11 @@ export function traceSummary(trace: Trace): string {
       const chain = pathTo(r.id)
         .map((id) => byId.get(id)!)
         .map((n) => (n.kind === 'stoppage' ? n.title.toLowerCase() : n.kind === 'visit' ? `${n.id} (${n.detail.split(' · ')[1] ?? ''})` : n.kind === 'cause' ? `“${n.title}”` : n.id));
-      return `<li><b>${fmtMin(r.lostMin)}</b> ${esc(chain.join(' → '))}${r.kind === 'stoppage' ? ` <span class="muted">(${esc(r.detail.split(' · ').pop())})</span>` : ''}</li>`;
+      // What those minutes cost on the first machine of the chain (the one asked about, or the alarm's).
+      const first = pathTo(r.id).map((id) => byId.get(id)!).find((n) => n.kind === 'equipment');
+      const k = first ? kindOf(first.sub) : null;
+      const cost = k ? ` <span class="cost">≈ ${esc(costLine(machineCost(k, r.lostMin)))} on ${esc(first!.id)}</span>` : '';
+      return `<li><b>${fmtMin(r.lostMin)}</b> ${esc(chain.join(' → '))}${r.kind === 'stoppage' ? ` <span class="muted">(${esc(r.detail.split(' · ').pop())})</span>` : ''}${cost}</li>`;
     })
     .join('');
 }

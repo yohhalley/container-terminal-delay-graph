@@ -16,6 +16,7 @@ import { Terminal } from '../src/sim/terminal.ts';
 import { runKey, scenarioById, scenarioConfig } from '../src/sim/scenarios.ts';
 import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts';
 import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
+import { COST_RATES, COST_SOURCES } from '../src/graph/cost.ts';
 import { explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
 
 const require = createRequire(import.meta.url);
@@ -308,6 +309,7 @@ How to work:
   - Late feeder vessel: say which boxes and connecting vessels are at risk of rolling, by the cut-off.
   - Broken QC: move its trucks to the other QCs on the vessel and say what that does to the planned departure.
   The simulation does not carry out these actions; say so if asked, and say they are advice.
+- Cost: put a dollar figure on each root cause and on each recommendation (what it would save), with these rates (US$; some sourced, some assumptions, say so if asked): labour $${COST_RATES.labourPerHour} per person-hour, ${COST_RATES.crew.QC} people per QC and 1 per RTG or truck, paid while the machine waits or stands (not for a machine without a crew); fuel/power while waiting: RTG ${COST_RATES.idleDieselPerHour.RTG} L/h and truck ${COST_RATES.idleDieselPerHour.Truck} L/h of diesel at $${COST_RATES.dieselPerLitre}/L, QC ${COST_RATES.idlePowerKWhPerHour.QC} kWh/h at $${COST_RATES.powerPerKWh}/kWh, none for a broken machine; lost productivity: a QC with work that waits or stands loses ${COST_RATES.qcMovesPerHour} moves an hour, each valued at the operator's cost per move of $${COST_RATES.costPerMove}. Count lost moves on QCs only (a yard or truck delay costs moves only through the QC it holds up), so a root cause costs the QC minutes it explains at about $${Math.round(COST_RATES.crew.QC * COST_RATES.labourPerHour + COST_RATES.qcMovesPerHour * COST_RATES.costPerMove)}/h plus the truck and RTG minutes at about $${Math.round(COST_RATES.labourPerHour)}/h. Give the total and the split (labour, fuel/power, moves lost). Basis of the rates: ${COST_SOURCES.map((c) => `${c.rate} ${c.value} (${c.basis})`).join('; ')}.
 - Answer in plain English for a terminal operations manager, short. Name equipment, vessels and boxes by id, give the chain as A → B → root cause, say which data supports each claim and how sure you are.`;
   }
 

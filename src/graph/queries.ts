@@ -8,6 +8,14 @@ export interface Example {
   params: ('eq' | 'visit' | 'box')[];
 }
 
+import { costParams } from './cost.ts';
+
+// Cost per hour of a machine held up or standing (labour, fuel/power, and for a QC the moves it should have
+// made at the cost per move), written into the queries as numbers. See cost.ts and docs/costs.md.
+// A machine without a crew costs nothing to stand (nobody is paid); its cost is in the waits it causes.
+const C = costParams();
+const perHour = (x: string) => `CASE WHEN '${'QC'}' IN labels(${x}) THEN ${C.perHourQC.toFixed(2)} WHEN 'RTG' IN labels(${x}) THEN ${C.perHourRTG.toFixed(2)} ELSE ${C.perHourTruck.toFixed(2)} END`;
+
 export const EXAMPLES: Example[] = [
   {
     group: 'Vessel',
@@ -149,6 +157,21 @@ ORDER BY minutes DESC`,
 WHERE w.end > $now - 6 * 3600
 RETURN w.rule AS rule, labels(e)[-1] AS waiter, labels(x)[-1] AS blocker, count(*) AS waits, round(sum(w.durationS) / 60.0) AS minutes
 ORDER BY minutes DESC`,
+  },
+  {
+    group: 'Terminal',
+    title: 'What delays cost: stoppages by root cause, last 24 h (US$)',
+    params: [],
+    cypher: `MATCH (e:Equipment)-[:HAD]->(s:Stoppage)
+WHERE coalesce(s.end, $now) > $now - 86400
+WITH e, s, (coalesce(s.end, $now) - s.start) / 3600.0 AS h
+OPTIONAL MATCH (other:Equipment)-[w:WAITED_FOR]->(e)
+WHERE w.start < coalesce(s.end, $now) AND w.end > s.start
+WITH e, s, h, sum(w.durationS / 3600.0 * (${perHour('other')})) AS heldUpCost, count(DISTINCT other) AS heldUp
+WITH s.kind AS kind, count(s) AS stoppages, round(sum(h)) AS hoursStood, sum(heldUp) AS machinesHeldUp,
+     round(sum(CASE WHEN s.kind = 'nocrew' THEN 0 ELSE h * (${perHour('e')}) END)) AS standingCost, round(sum(heldUpCost)) AS heldUpCost
+RETURN kind, stoppages, hoursStood, machinesHeldUp, standingCost, heldUpCost, standingCost + heldUpCost AS totalCost
+ORDER BY totalCost DESC`,
   },
   {
     group: 'Terminal',

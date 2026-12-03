@@ -146,6 +146,7 @@ table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .hist-list small { display: block; color: var(--muted); }
 #selected-panel { max-height: 60%; overflow-y: auto; }
 .muted { color: var(--muted); }
+.cost { color: var(--mauve, #8c6f6f); font-weight: 600; }
 @media (max-width: 800px) {
   main { flex-direction: column; }
   .map-wrap { min-height: 55vh; }

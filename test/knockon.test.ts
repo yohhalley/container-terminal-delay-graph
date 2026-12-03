@@ -35,6 +35,10 @@ assert.ok(im.queries.every((x) => !x.error));
 const k = im.totals.knockOn.find((x) => x.from === qc!.visit!.id && x.risk);
 assert.ok(k, `${qc!.visit!.id}'s slow discharge puts a connecting vessel at risk`);
 assert.ok(k!.aboard > 0 && k!.truckMin > 0, 'boxes still aboard, trucks already waiting for them');
+// Costs: the stopped QC and what it held up, with the knock-on waiting kept apart (it has other causes too).
+const c = im.totals.cost;
+assert.ok(c.stopped.lostMoves > 0 && c.total.total >= c.stopped.total && c.knockOn.labour > 0, 'costed');
+assert.ok(Math.abs(c.total.total - c.stopped.total - c.heldUp.total) < 1e-6, 'knock-on waiting is not in the total');
 console.log(`impact ${qc!.id} (${qc!.visit!.id}): knock-on ${im.totals.knockOn.map((x) => `${x.from} → ${x.visit} ${x.aboard}/${x.boxes} aboard${x.risk ? ', at risk' : ''}`).join('; ')}`);
 
 // The other way: a truck that waited for those boxes traces through the vessel to the QCs discharging it.
