@@ -66,29 +66,29 @@ assert.ok(ta.queries.every((q) => !q.error) && ta.nodes.length > 2, 'alarm trace
 console.log(`alarm ${alarm.id} (${alarm.kind}): simulator chain ${alarm.chain.map((c) => c.id).join(' → ')}; graph roots ${ta.roots.map((r) => r.id).join(', ')}`);
 console.log(`trace ${truck.id}: ${tr.nodes.length} nodes, roots ${tr.roots.map((r) => r.title).join(', ')}; alarm ${alarm.id}: ${ta.nodes.length} nodes`);
 // A machine in the chain that is itself waiting (an open wait, only a WAITING_FOR so far) is never "busy":
-// the trace follows its open wait. Seed 7, Day 2 15:40: QC06 waits for T29, which waits for RTG04, broken.
-const T_QC06 = 86400 + 15 * 3600 + 40 * 60;
-if (sim.now <= T_QC06) {
-  for (let t = sim.now + 1800; t < T_QC06; t += 1800) { sim.advanceTo(t); run(ex.delta()); }
-  sim.advanceTo(T_QC06);
+// the trace follows its open wait. Seed 7, Day 2 16:03: QC04 waits for T20, which waits for RTG04, broken.
+const T_QC04 = 86400 + 16 * 3600 + 3 * 60;
+if (sim.now <= T_QC04) {
+  for (let t = sim.now + 1800; t < T_QC04; t += 1800) { sim.advanceTo(t); run(ex.delta()); }
+  sim.advanceTo(T_QC04);
   run(ex.delta());
-  const tq = await buildTrace(relate, { kind: 'equipment', id: 'QC06', from: T_QC06 - 120, to: T_QC06 }, T_QC06);
+  const tq = await buildTrace(relate, { kind: 'equipment', id: 'QC04', from: T_QC04 - 120, to: T_QC04 }, T_QC04);
   const has = (a: string, b: string) => tq.edges.some((e) => e.from === a && e.to === b);
-  assert.ok(has('QC06', 'T29') && has('T29', 'RTG04'), 'QC06 → T29 → RTG04 (open wait followed)');
+  assert.ok(has('QC04', 'T20') && has('T20', 'RTG04'), 'QC04 → T20 → RTG04 (open wait followed)');
   assert.ok(tq.edges.some((e) => e.from === 'RTG04' && tq.nodes.find((n) => n.id === e.to)?.sub === 'breakdown'), 'RTG04 → breakdown');
-  assert.ok(!tq.nodes.some((n) => n.id === 'T29:busy'), 'T29 is waiting, not busy');
-  // Over the last two minutes. (Over the whole hour QC06 also waited for trucks held up at busy RTGs, and
+  assert.ok(!tq.nodes.some((n) => n.id === 'T20:busy'), 'T20 is waiting, not busy');
+  // Over the last two minutes. (Over the whole hour QC04 also waited for trucks held up at busy RTGs, and
   // those finished waits weigh more.)
   assert.equal(tq.roots[0].sub, 'breakdown', 'top root cause is the RTG04 breakdown');
-  console.log('trace QC06 at Day 2 15:40:', tq.roots.map((r) => r.id).join(', '));
-  // And the other way: from RTG04's breakdown forward to T29, QC06 and its vessel.
-  const im = await buildImpact(relate, { kind: 'equipment', id: 'RTG04' }, T_QC06);
+  console.log('trace QC04 at Day 2 16:03:', tq.roots.map((r) => r.id).join(', '));
+  // And the other way: from RTG04's breakdown forward to T20, QC04 and its vessel.
+  const im = await buildImpact(relate, { kind: 'equipment', id: 'RTG04' }, T_QC04);
   const imHas = (a: string, b: string) => im.edges.some((e) => e.from === a && e.to === b);
   assert.ok(im.queries.every((q) => !q.error));
   assert.equal(im.roots[0].sub, 'breakdown');
-  assert.ok(imHas('RTG04', 'T29') && imHas('T29', 'QC06'), 'RTG04 → T29 → QC06');
-  assert.ok(im.nodes.some((n) => n.kind === 'visit' && !n.future), 'reaches the vessel QC06 works');
-  assert.ok(im.totals.waitingNow.includes('T29'));
+  assert.ok(imHas('RTG04', 'T20') && imHas('T20', 'QC04'), 'RTG04 → T20 → QC04');
+  assert.ok(im.nodes.some((n) => n.kind === 'visit' && !n.future), 'reaches the vessel QC04 works');
+  assert.ok(im.totals.waitingNow.includes('T20'));
   console.log('impact RTG04:', im.totals.machines, 'machines held,', Math.round(im.totals.machineMin), 'min; vessels', im.totals.visits.join(', '));
   // The trace's chains come from one path query.
   assert.ok(tq.queries.some((q) => q.cypher === chainCypher('cause')), 'trace uses the path query');
@@ -113,5 +113,26 @@ if (sim.now <= T_QC06) {
   const like2 = q(Q_SIMILAR, { id: bd, now: sim.now });
   assert.ok(like2.some((r: any) => Number(r.explained) > 0 && (r.advice as string[])[0] === 'Send RTG04 to cover BA1'), 'similar incident carries the advice given');
   console.log('memory: explanation linked, full-text and similar-incident retrieval ok');
+}
+
+// Crews: shifts are in the graph with their roster, and a truck held up at a block whose own RTG had no gang
+// traces through the busy RTG covering it to that missing gang.
+if (sim.now >= 2 * 86400) {
+  const shifts = q('MATCH (s:Shift) RETURN count(s) AS n, sum(s.gangsOrdered - s.gangsPresent) AS short')[0];
+  assert.ok(Number(shifts.n) >= 8, 'shifts written');
+  const [w] = q(`MATCH (t:Truck)-[w:WAITED_FOR]->(g:RTG) WHERE w.block IS NOT NULL
+MATCH (h:RTG)-[:ASSIGNED_TO]->(:YardBlock {id: w.block}) WHERE h <> g
+MATCH (h)-[:HAD]->(s:NoCrew) WHERE s.start < w.end AND s.end > w.start
+RETURN t.id AS id, w.start AS start, w.end AS end, h.id AS home ORDER BY w.durationS DESC LIMIT 1`);
+  assert.ok(w, 'some truck waited at a block covered for an RTG without a gang');
+  const tn = await buildTrace(relate, { kind: 'equipment', id: String(w.id), from: Number(w.start), to: Number(w.end) }, sim.now);
+  assert.ok(tn.queries.every((x) => !x.error));
+  assert.ok(tn.nodes.some((n) => n.sub === 'nocrew' && n.title === `No crew on ${w.home}`), 'trace reaches the missing gang');
+  const [yp] = q("MATCH (a:Alarm {kind: 'yard_productivity'})-[:RAISED_ON]->(:Shift) RETURN a.id AS id LIMIT 1");
+  if (yp) {
+    const ty = await buildTrace(relate, { kind: 'alarm', id: String(yp.id) }, sim.now);
+    assert.ok(ty.queries.every((x) => !x.error) && ty.nodes.some((n) => n.sub === 'Shift'), 'yard productivity alarm traces from its shift');
+  }
+  console.log(`crews: ${shifts.n} shifts, ${shifts.short} gangs short in all; ${w.id} → no crew on ${w.home}: roots ${tn.roots.map((r) => r.title).join(', ')}`);
 }
 console.log('graph ok');

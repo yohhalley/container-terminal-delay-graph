@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 85847,
-  "next_rel_id": 276617,
-  "checkpoint_lsn": 3363,
-  "commit_ts": 3846,
+  "next_node_id": 85896,
+  "next_rel_id": 274715,
+  "checkpoint_lsn": 3590,
+  "commit_ts": 4068,
   "node_parts": [
     {
-      "path": "nodes/0-262144-0cb98d86ff3e4cbf540a6abab479a5c8.parquet",
+      "path": "nodes/0-262144-faa14bde434255cc9864fdda56b8d393.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 85847,
-      "bytes": 2020583
+      "rows": 85896,
+      "bytes": 1976436
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-1000000-37e49730971e7698b98390d9ce4396cc.parquet",
+      "path": "relationships/0-1000000-eb5672b18b1c7ecaa598e2cab00798a1.parquet",
       "id_lo": 0,
       "id_hi": 1000000,
-      "rows": 260766,
-      "bytes": 7208155
+      "rows": 255160,
+      "bytes": 7115255
     }
   ],
-  "bytes_per_node": 20.937789358303128,
-  "bytes_per_rel": 25.382289464380836,
+  "bytes_per_node": 20.63620971083009,
+  "bytes_per_rel": 25.21815295639808,
   "codec": "parquet",
   "indexes": [
     {
@@ -79,6 +79,11 @@
     {
       "name": "service_id",
       "label": "Service",
+      "property": "id"
+    },
+    {
+      "name": "shift_id",
+      "label": "Shift",
       "property": "id"
     },
     {
@@ -248,6 +253,17 @@
         ],
         "with_properties": []
       },
+      "shift_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Shift"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "stoppage_id": {
         "kind": "Range",
         "relationship": false,
@@ -360,6 +376,7 @@
         }
       },
       "service_id": {},
+      "shift_id": {},
       "stoppage_id": {},
       "storm_id": {},
       "vesselvisit_id": {},

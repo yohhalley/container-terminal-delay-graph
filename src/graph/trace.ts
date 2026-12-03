@@ -79,6 +79,19 @@ WITH e, count(l) AS moves, collect(DISTINCT l.block) AS blocks
 OPTIONAL MATCH (q:Equipment)-[w:WAITED_FOR]->(e) WHERE w.end > $from AND w.start < $to
 RETURN moves, blocks, count(DISTINCT q) AS queued, coalesce(sum(w.durationS), 0) AS queuedS`;
 
+// An RTG in the chain working blocks whose own RTG had no gang at the time: had that gang been there, the
+// waits at those blocks would not have been for this RTG at all. The blocks come from the waits for it and
+// the moves it made in the window.
+const Q_COVERING = `MATCH (g:RTG {id: $id})
+OPTIONAL MATCH ()-[w:WAITED_FOR]->(g) WHERE w.end > $from AND w.start < $to
+WITH g, collect(DISTINCT w.block) AS wb
+OPTIONAL MATCH ()-[l:LEG]->(g) WHERE l.end > $from AND l.start < $to
+WITH g, wb, collect(DISTINCT l.block) AS lb
+WITH g, wb + lb AS bl
+MATCH (h:RTG)-[:ASSIGNED_TO]->(b:YardBlock) WHERE b.id IN bl AND h <> g
+MATCH (h)-[:HAD]->(s:NoCrew) WHERE s.start < $to AND coalesce(s.end, $now) > $from
+RETURN h.id AS home, collect(DISTINCT b.id) AS blocks, s.id AS id, s.cause AS cause, s.start AS start, coalesce(s.end, $now) AS end, s.ongoing AS ongoing`;
+
 const Q_EQ = `MATCH (e:Equipment {id: $id})
 OPTIONAL MATCH (e)-[:WORKING_ON]->(o:WorkOrder)
 RETURN e.kind AS kind, e.state AS state, e.reason AS reason, e.since AS since, e.movesPerHour AS mph, o.id AS order`;
@@ -101,11 +114,20 @@ const Q_ORDER_EQ = `MATCH (o:WorkOrder {id: $id})
 OPTIONAL MATCH (o)<-[:LEG|WORKING_ON|WAITED_ON|WAITING_ON]-(e:Equipment)
 RETURN coalesce(o.started, o.created) AS from, collect(DISTINCT {id: e.id, kind: e.kind}) AS eqs`;
 
+const Q_SHIFT = `MATCH (s:Shift {id: $id})
+RETURN s.gangsOrdered AS go, s.gangsPresent AS gp, s.driversOrdered AS dro, s.driversPresent AS drp`;
+
+// The RTGs with a gang in a shift, fewest moves in the hour before the alarm first.
+const Q_SHIFT_RTGS = `MATCH (:Shift {id: $id})-[:CREWED]->(g:RTG)
+OPTIONAL MATCH (o:WorkOrder)-[l:LEG]->(g) WHERE l.end > $at - 3600 AND l.end <= $at
+RETURN g.id AS id, count(l) AS moves ORDER BY moves, id LIMIT 4`;
+
 export const ALARM_TITLE: Record<string, string> = {
   vessel_at_risk: 'vessel at risk',
   qc_starved: 'QC starved',
   equipment_idle: 'QC idle',
   yard_hotspot: 'yard hotspot',
+  yard_productivity: 'yard productivity drop',
   order_overdue: 'slow order',
 };
 
@@ -241,6 +263,30 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     }
   };
 
+  const addCovering = async () => {
+    for (const n of [...nodes.values()]) {
+      if (n.kind !== 'equipment' || n.sub !== 'RTG') continue;
+      const c = covered.get(n.id);
+      if (!c) continue;
+      for (const h of await run(`${n.id}: covering for an RTG without a gang`, Q_COVERING, { id: n.id, from: c.from, to: c.to })) {
+        const sid = String(h.id);
+        if (nodes.has(sid)) continue;
+        addNode({
+          id: sid,
+          kind: 'stoppage',
+          sub: 'nocrew',
+          title: `No crew on ${h.home}`,
+          detail: `${h.cause} · ${n.id} covered ${(h.blocks as string[]).join(', ')} · ${simClock(Number(h.start)).slice(7)} → ${h.ongoing ? 'ongoing' : simClock(Number(h.end)).slice(7)}`,
+          depth: n.depth + 1,
+          lostMin: n.lostMin,
+          from: Number(h.start),
+          to: Number(h.end),
+        });
+        edges.push({ from: n.id, to: sid, label: `covering for ${h.home}`, minutes: n.lostMin, kind: 'stopped' });
+      }
+    }
+  };
+
   const fillEquipment = async () => {
     for (const n of nodes.values()) {
       if (n.kind !== 'equipment' || n.detail) continue;
@@ -284,6 +330,17 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
         edges.push({ from: vid, to: String(q.id), label: `worked by (${q.moves} moves)`, minutes: 0, kind: 'raised' });
         await expand(String(q.id), from, at, 2);
       }
+    } else if (labels.includes('Shift')) {
+      // Raised on the shift: its roster, then the least productive RTGs with a gang over the hour before.
+      const sid = String(a.on);
+      const [sh] = await run(`${sid}: roster`, Q_SHIFT, { id: sid });
+      addNode({ id: sid, kind: 'cause', sub: 'Shift', title: `Shift ${sid}`, detail: sh ? `${sh.gp}/${sh.go} RTG gangs, ${sh.drp}/${sh.dro} drivers` : 'shift', depth: 1, lostMin: 0, from: at - 3600, to: at });
+      edges.push({ from: target.id, to: sid, label: 'raised on', minutes: 0, kind: 'raised' });
+      for (const g of await run(`${sid}: RTGs with a gang, by moves`, Q_SHIFT_RTGS, { id: sid, at })) {
+        addNode({ id: String(g.id), kind: 'equipment', sub: 'RTG', title: String(g.id), detail: '', depth: 2, lostMin: 0, from: at - 3600, to: at });
+        edges.push({ from: sid, to: String(g.id), label: `${g.moves} moves in the hour`, minutes: 0, kind: 'raised' });
+        await expand(String(g.id), at - 3600, at, 2);
+      }
     } else if (labels.includes('WorkOrder')) {
       const oid = String(a.on);
       const [o] = await run(`${oid}: machines on it`, Q_ORDER_EQ, { id: oid });
@@ -298,6 +355,7 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     }
   }
   await addBusy();
+  await addCovering();
   await fillEquipment();
 
   // How much of the start's delay each node explains: the narrowest wait along the best path to it.
@@ -340,6 +398,7 @@ const KIND_COLOR: Record<string, string> = {
   weather: '#4a5568',
   restow: '#f3a712',
   twistlock: '#e76f51',
+  nocrew: '#7c3aed',
   VesselVisit: '#f3a712',
   Cause: '#6b7280',
   Busy: '#f4a261',
@@ -348,6 +407,8 @@ const KIND_COLOR: Record<string, string> = {
   vessel_at_risk: '#f44747',
   qc_starved: '#f44747',
   yard_hotspot: '#f44747',
+  yard_productivity: '#f44747',
+  Shift: '#6b7280',
 };
 
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

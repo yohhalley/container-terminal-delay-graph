@@ -12,6 +12,8 @@ export interface AlarmConfig {
   /** Yard hotspot: this many trucks queued at one RTG, each for at least hotspotMin. */
   hotspotTrucks: number;
   hotspotMin: number;
+  /** Yard productivity: crewed RTGs average under this many moves per hour over the last hour, while vessels work. */
+  yardMovesPerRtgHour: number;
   /** Slow order: open longer than this percentile of the same kind of order over the last orderWindowH, and never under orderFloorMin. */
   orderPercentile: number;
   orderWindowH: number;
@@ -68,13 +70,22 @@ export interface SimConfig {
   connectionH: number;
   /** Planned QC moves per hour, used to size each service's berth window. */
   plannedQcMovesPerHour: number;
+  /** Planned RTG moves per hour, used to say how many gangs the yard's work needs. */
+  plannedRtgMovesPerHour: number;
   /** Arrival delays: share on time (within an hour), share a few hours late, the rest very late. */
   delay: { onTime: number; late: number; lateH: [number, number]; veryLateH: [number, number] };
   /** A vessel still waiting for cargo leaves this long after its planned departure; the rest rolls to the next call. */
   cutoffGraceH: number;
 
-  // Shifts and alarms
+  // Shifts, crews and alarms
   shiftH: number;
+  /**
+   * Crews ordered per shift. rtgGangs: RTG gangs ordered for each shift of the day (00-06, 06-12, …); an RTG
+   * without a gang stands still and its blocks are covered by the nearest RTG with one. Each gang and each truck
+   * driver turns up with the given probability (their own stream per shift). Gang counts are for a fleet of 12
+   * RTGs and scale with the fleet.
+   */
+  crews: { rtgGangs: number[]; gangShowUp: number; driverShowUp: number };
   handoverMin: number;
   /** Alarms. See checkAlarms in terminal.ts. */
   alarms: AlarmConfig;
@@ -132,6 +143,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   callVariation: 0.15,
   connectionH: 8,
   plannedQcMovesPerHour: 25,
+  plannedRtgMovesPerHour: 10,
   delay: { onTime: 0.55, late: 0.33, lateH: [2, 12], veryLateH: [12, 36] },
   cutoffGraceH: 2,
 
@@ -147,7 +159,9 @@ export const DEFAULT_CONFIG: SimConfig = {
     orderPercentile: 0.95,
     orderWindowH: 2,
     orderFloorMin: 10,
+    yardMovesPerRtgHour: 5,
   },
+  crews: { rtgGangs: [10, 12, 12, 11], gangShowUp: 0.95, driverShowUp: 0.97 },
 
   weather: { stormsPerWeek: 1.5, durationH: [1.5, 5], windKph: [55, 80] },
   vesselPlan: { badShare: 0.2, restow: [0.004, 0.06], twistlock: [0.002, 0.012], twistlockMin: [5, 20] },

@@ -113,7 +113,7 @@ CREATE (e)-[:WAITING_FOR {${copyLive}, rule: 'queued at the QC'}]->(q)`,
       label: 'infer open waits (RTG of the block)',
       params: {},
       cypher: `MATCH (e:Equipment)-[w:WAITING_ON {on: 'RTG'}]->()
-MATCH (g:RTG)-[:ASSIGNED_TO]->(:YardBlock {id: w.place})
+MATCH (g:RTG)-[:COVERS]->(:YardBlock {id: w.place})
 CREATE (e)-[:WAITING_FOR {${copyLive}, rule: 'RTG of the block'}]->(g)`,
     },
     {

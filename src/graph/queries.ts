@@ -190,6 +190,28 @@ ORDER BY truckMinutes DESC LIMIT 15`,
   },
   {
     group: 'Terminal',
+    title: 'Crew per shift against truck minutes waiting for RTGs',
+    params: [],
+    cypher: `MATCH (s:Shift)
+OPTIONAL MATCH (t:Truck)-[w:WAITED_FOR]->(:RTG) WHERE w.start >= s.start AND w.start < s.end
+WITH s, count(w) AS waits, round(coalesce(sum(w.durationS), 0) / 60.0) AS truckMinutes
+OPTIONAL MATCH (:Equipment)-[:HAD]->(n:NoCrew)-[:IN_SHIFT]->(s)
+RETURN s.n AS n, s.id AS shift, s.time AS start, s.gangsOrdered AS gangsOrdered, s.gangsPresent AS gangsPresent,
+       s.driversPresent + '/' + s.driversOrdered AS drivers, count(n) AS noCrewStops, waits, truckMinutes
+ORDER BY n DESC LIMIT 12`,
+  },
+  {
+    group: 'Terminal',
+    title: 'Blocks covered by another RTG right now (its own has no gang)',
+    params: [],
+    cypher: `MATCH (g:RTG)-[:COVERS]->(b:YardBlock)<-[:ASSIGNED_TO]-(home:RTG)
+WHERE g <> home
+OPTIONAL MATCH (home)-[:HAD]->(n:NoCrew {ongoing: true})
+RETURN b.id AS block, home.id AS ownRtg, n.cause AS why, g.id AS coveredBy, g.state AS coverState
+ORDER BY block`,
+  },
+  {
+    group: 'Terminal',
     title: 'Orders over the limit by step (where the time goes)',
     params: [],
     cypher: `MATCH (o:WorkOrder {overdue: true})-[l:LEG]->(e)

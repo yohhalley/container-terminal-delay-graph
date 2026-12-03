@@ -119,6 +119,116 @@ export class Terminal {
     this.buildBerthPlan();
     this.buildWeather();
     this.scheduleClock();
+    this.assignCrews();
+  }
+
+  // ---------------------------------------------------------------- crews
+
+  /** Per shift: gangs and drivers ordered and present, and which RTGs had a gang. Facts a roster records. */
+  crewLog: { shift: number; start: number; gangsOrdered: number; gangsPresent: number; driversOrdered: number; driversPresent: number; rtgs: string[] }[] = [];
+  /** Machines stopped for lack of crew while idle (nothing waiting to resume when the shift ends). */
+  private crewIdle = new Set<Equipment>();
+  private yardAlarmShift = -1;
+  private crewReason = new Map<string, string>();
+
+  /**
+   * At each shift start: how many RTG gangs were ordered for this shift of the day, how many turned up, and
+   * which drivers. Gangs go to the RTGs with the most work ahead. An RTG without a gang stops at its next
+   * decision point and its blocks go to the nearest RTG with one; its queued trucks move there too.
+   */
+  private assignCrews(): void {
+    const c = this.cfg.crews;
+    const perDay = Math.max(1, Math.round(24 / this.cfg.shiftH));
+    const rng = stream(this.cfg.seed, 'crew', String(this.shift));
+    // rtgGangs is written for a 12-RTG fleet (two blocks each); a fleet of single-block RTGs orders twice as many.
+    const base = c.rtgGangs[(this.shift % perDay) % c.rtgGangs.length] ?? 12;
+    const ordered = Math.min(this.rtgs.length, Math.round((base * this.rtgs.length) / 12));
+    let present = 0;
+    for (let i = 0; i < ordered; i++) if (rng.next() < c.gangShowUp) present++;
+    const driversPresent = new Set(this.trucks.filter(() => rng.next() < c.driverShowUp));
+    // Work ahead per block: boxes in the yard for vessels alongside or due within 12 h.
+    const soon = new Set(
+      this.visits
+        .filter((v) => v.state === 'berthed' || v.state === 'approaching' || ((v.state === 'planned' || v.state === 'anchorage') && v.eta < this.now + 12 * 3600))
+        .map((v) => v.id),
+    );
+    const perBlock = new Map<Block, number>();
+    for (const b of this.containers) if (b.loc === 'yard' && b.block && b.to && soon.has(b.to)) perBlock.set(b.block, (perBlock.get(b.block) ?? 0) + 1);
+    const work = (r: RTG) => r.queue.length * 50 + r.homeBlocks.reduce((a, b) => a + (perBlock.get(b) ?? 0), 0);
+    const ranked = [...this.rtgs].sort((a, b) => work(b) - work(a) || a.id.localeCompare(b.id));
+    const crewed = new Set(ranked.slice(0, present));
+    for (const r of this.rtgs) this.setCrew(r, crewed.has(r), ranked.indexOf(r) < ordered ? 'gang did not turn up' : 'no gang ordered');
+    for (const t of this.trucks) this.setCrew(t, driversPresent.has(t), 'driver did not turn up');
+    this.coverBlocks();
+    this.crewLog.push({
+      shift: this.shift,
+      start: this.now,
+      gangsOrdered: ordered,
+      gangsPresent: present,
+      driversOrdered: this.trucks.length,
+      driversPresent: driversPresent.size,
+      rtgs: this.rtgs.filter((r) => crewed.has(r)).map((r) => r.id),
+    });
+  }
+
+  private setCrew(eq: Equipment, has: boolean, reason: string): void {
+    eq.crewOff = !has;
+    if (!has) {
+      eq.handoverDue = false;
+      this.crewReason.set(eq.id, reason);
+      const idle = eq.kind === 'RTG' ? !eq.busy : eq.kind === 'TRUCK' ? (eq as Truck).parked && !this.crewIdle.has(eq) && eq.state !== 'waiting' : false;
+      if (idle || this.crewIdle.has(eq)) {
+        this.startCrewStop(eq);
+        this.crewIdle.add(eq);
+      }
+      return;
+    }
+    // Idle machines stood down for lack of crew are simply idle again. Anything woken while stood down went
+    // through a checkpoint, which stopped it there and resumes it at the shift change.
+    if (this.crewIdle.has(eq)) {
+      this.crewIdle.delete(eq);
+      this.setState(eq, 'idle', 'no work');
+      if (eq.kind === 'RTG' && !eq.busy && (eq as RTG).queue.length) this.rtgNext(eq as RTG);
+    }
+  }
+
+  private startCrewStop(eq: Equipment): void {
+    const until = this.shiftStart + this.cfg.shiftH * 3600;
+    if (!eq.crewStop || eq.crewStop.end <= this.now) {
+      eq.crewStop = { id: this.nextId('NC'), kind: 'nocrew', eq, start: this.now, end: until, cause: this.crewReason.get(eq.id) ?? 'no crew' };
+      this.equipmentEvents.push(eq.crewStop);
+    }
+    this.setState(eq, 'stopped', 'no crew');
+  }
+
+  /** Every block to its own RTG if that has a gang, else to the nearest RTG with one (same row first). */
+  private coverBlocks(): void {
+    const crewed = this.rtgs.filter((r) => !r.crewOff);
+    if (!crewed.length) return;
+    const cx = (b: Block) => b.geom.x0 + b.geom.length / 2;
+    for (const r of this.rtgs) r.blocks = [];
+    for (const home of this.rtgs) {
+      for (const b of home.homeBlocks) {
+        const d = (g: RTG) => Math.abs(g.homeBlocks[0].geom.row - b.geom.row) * 5000 + Math.abs(cx(g.homeBlocks[0]) - cx(b));
+        const to = !home.crewOff ? home : crewed.reduce((best, g) => (d(g) < d(best) ? g : best));
+        b.rtg = to;
+        to.blocks.push(b);
+      }
+    }
+    // Trucks queued at an RTG without a gang go to the one covering their block.
+    for (const r of this.rtgs) {
+      if (!r.crewOff || !r.queue.length) continue;
+      for (const req of r.queue.splice(0)) {
+        const g = req.block.rtg!;
+        g.queue.push(req);
+        this.setState(req.truck, 'waiting', `waiting for ${g.id}`, g.id, { on: 'RTG', place: req.block.id, order: req.order.id });
+        if (!g.busy) {
+          g.workSince = this.now;
+          g.lastCompletion = Math.max(g.lastCompletion, this.now);
+          this.rtgNext(g);
+        }
+      }
+    }
   }
 
   /** Storms over the whole plan, from the weather's own stream. QCs stop at their next decision point. */
@@ -229,6 +339,8 @@ export class Terminal {
       fuel: this.rng.range(0.4, 1),
       nextBreakdownAt: luck.exp(spec.mtbfH * 3600),
       luck,
+      crewOff: false,
+      crewStop: null,
       handoverDue: false,
       busy: false,
       lastCompletion: 0,
@@ -295,7 +407,7 @@ export class Terminal {
         const mine = row.slice(c, c + per);
         const g = mine[0].geom;
         const base = this.newEquipment(`RTG${String(this.rtgs.length + 1).padStart(2, '0')}`, 'RTG', { x: bayX(g, Math.floor(g.bays / 2)), y: g.rtgY });
-        const rtg: RTG = { ...base, blocks: mine, block: mine[0], queue: [], serving: null };
+        const rtg: RTG = { ...base, blocks: [...mine], homeBlocks: mine, block: mine[0], queue: [], serving: null };
         for (const b of mine) b.rtg = rtg;
         this.rtgs.push(rtg);
       }
@@ -459,6 +571,7 @@ export class Terminal {
       this.shiftStart = this.now;
       if (this.cfg.handoverMin > 0) for (const eq of this.allEquipment()) eq.handoverDue = true;
       for (const eq of this.allEquipment()) eq.alarmActive = false;
+      this.assignCrews();
       this.ev.after(shiftS, nextShift);
     };
     this.ev.schedule(shiftS, nextShift);
@@ -582,6 +695,13 @@ export class Terminal {
         eq.nextBreakdownAt = this.now + eq.luck.exp(spec.mtbfH * 3600);
         this.checkpoint(eq, cont);
       });
+      return;
+    }
+    if (eq.crewOff) {
+      // No gang or driver this shift: the machine stands until the next shift brings one.
+      this.startCrewStop(eq);
+      this.crewIdle.delete(eq);
+      this.ev.schedule(eq.crewStop!.end + 1, () => this.checkpoint(eq, cont));
       return;
     }
     const storm = eq.kind === 'QC' ? this.stormAt(now) : null;
@@ -1272,6 +1392,25 @@ export class Terminal {
       } else if (working && mph > 0 && mph < target * c.qcStarvedShare && this.now - Math.max(q.workSince, this.shiftStart) >= win) {
         this.starved.add(q.id);
         this.raiseAlarm('qc_starved', q.id, q, `${q.id} at ${Math.round(mph)} moves/h over ${c.qcStarvedWindowMin} min, planned ${target}`);
+      }
+    }
+    // Yard productivity: an hour into the shift, with vessels being worked, the RTGs that have a gang average
+    // fewer moves an hour than the floor. Too many gangs for the work (or the work not reaching them). Once a shift.
+    if (this.yardAlarmShift !== this.shift && this.now - this.shiftStart >= 3600 && this.visits.some((v) => v.state === 'berthed')) {
+      const crewed = this.rtgs.filter((r) => !r.crewOff);
+      const rates = crewed.map((r) => this.movesPerHour(r, 3600));
+      const total = rates.reduce((a, b) => a + b, 0);
+      const mean = crewed.length ? total / crewed.length : 0;
+      if (crewed.length > 1 && total > 0 && mean < c.yardMovesPerRtgHour) {
+        this.yardAlarmShift = this.shift;
+        const need = Math.max(1, Math.ceil(total / this.cfg.plannedRtgMovesPerHour));
+        const slow = crewed[rates.indexOf(Math.min(...rates))];
+        this.raiseAlarm(
+          'yard_productivity',
+          `SH${this.shift}`,
+          slow,
+          `Yard at ${mean.toFixed(1)} moves/h per RTG over the last hour with ${crewed.length} gangs (${Math.round(total)} moves/h in all); ${need} would cover it at ${this.cfg.plannedRtgMovesPerHour}/h`,
+        );
       }
     }
     // Yard hotspot: trucks queued at one RTG.

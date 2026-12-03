@@ -19,8 +19,8 @@ let speed = Number($<HTMLSelectElement>('speed').value);
 let selected: string | null = null;
 let highlight = new Set<string>();
 let alarmFilter = 'main';
-const ALARM_GROUP: Record<string, string> = { vessel_at_risk: 'vessel', qc_starved: 'qc', equipment_idle: 'qc', yard_hotspot: 'yard', order_overdue: 'order_overdue' };
-const ALARM_TAG: Record<string, string> = { vessel_at_risk: 'vessel at risk', qc_starved: 'QC starved', equipment_idle: 'QC idle', yard_hotspot: 'hotspot', order_overdue: 'slow order' };
+const ALARM_GROUP: Record<string, string> = { vessel_at_risk: 'vessel', qc_starved: 'qc', equipment_idle: 'qc', yard_hotspot: 'yard', yard_productivity: 'yard', order_overdue: 'order_overdue' };
+const ALARM_TAG: Record<string, string> = { vessel_at_risk: 'vessel at risk', qc_starved: 'QC starved', equipment_idle: 'QC idle', yard_hotspot: 'hotspot', yard_productivity: 'yard productivity', order_overdue: 'slow order' };
 const alarmShown = (kind: string) => (alarmFilter === 'main' ? kind !== 'order_overdue' : ALARM_GROUP[kind] === alarmFilter);
 let activeAlarm: string | null = null;
 let matrixMode: MatrixMode = 'plan';
@@ -241,9 +241,12 @@ function renderSelected(): void {
   }
   if (eq.kind === 'RTG') {
     const r = eq as RTG;
-    rows.push(['Blocks', r.blocks.map((b) => b.id).join(', ')]);
+    const own = r.homeBlocks.map((b) => b.id).join(', ');
+    const covers = r.blocks.filter((b) => !r.homeBlocks.includes(b)).map((b) => b.id);
+    rows.push(['Blocks', r.crewOff ? `${own} (covered by others: no gang this shift)` : own + (covers.length ? ` + covering ${covers.join(', ')}` : '')]);
     rows.push(['Queue', `${r.queue.length} trucks`]);
   }
+  if (eq.kind === 'TRUCK' && eq.crewOff) rows.push(['Crew', 'no driver this shift']);
   rows.push(['Last task done', fmtDur(sim.now - eq.lastCompletion) + ' ago']);
   rows.push(['Moves/h', `${Math.round(sim.movesPerHour(eq))}`]);
   const stopped = STOPPED_STATES.includes(eq.state);

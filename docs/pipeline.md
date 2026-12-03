@@ -32,7 +32,7 @@ flowchart LR
 `GraphExporter` (`src/graph/export.ts`) turns the simulator's state into parameterised Cypher statements. It does not stream events one by one: it keeps a cursor into each of the simulator's append-only logs and, at each sync, writes everything after the cursor.
 
 - **`init()`**, once: indexes (including the vector and full-text indexes), services and the `TRANSSHIPS_TO` matrix, berths, every planned vessel visit with its window and cut-off, yard blocks, the fleet with `AT_BERTH`, `WORKS_FOR` and `ASSIGNED_TO`, every box with `ARRIVED_ON`, `DEPARTS_ON` and `IN_BLOCK`, the `yard full` cause and the clock.
-- **`delta()`**, at each sync, in this order: new work orders; finished legs (`LEG`) and the blocks they used; boxes that moved; completed orders; rolled boxes; finished waits of 30 s or more as `WAITED_ON` facts; stoppages started and ended; alarms with `RAISED_ON`; snapshots of vessel visits and equipment; the open waits (`WAITING_ON`) and `WORKING_ON`, deleted and rewritten; then the **inference rules**, then the **incidents**, then the clock.
+- **`delta()`**, at each sync, in this order: new work orders; finished legs (`LEG`) and the blocks they used; boxes that moved; completed orders; rolled boxes; finished waits of 30 s or more as `WAITED_ON` facts; storms; new shifts with their roster (`Shift`, `CREWED`); stoppages started and ended, with no-crew stops linked `IN_SHIFT`; alarms with `RAISED_ON`; snapshots of vessel visits and equipment; the open waits (`WAITING_ON`), `WORKING_ON` and `COVERS`, deleted and rewritten; then the **inference rules**, then the **incidents**, then the clock.
 - **Only what is known then.** A vessel's `delayH` is written once it has arrived (before that, `overdueH` says how late it is so far). A stoppage's end is written when the repair is done. A wait is written as what was observed, never who was to blame.
 - **Cadence.** In the browser the sync runs every 1.5 s of wall time against wherever the clock is (`src/main.ts`), in a web worker running relate's WebAssembly build (`src/graph/relate.worker.ts`, `client.ts`). A sync of three days' graph takes 60–80 ms. The committed stores are built by syncing every 30 simulated minutes (`scripts/build-stores.ts`). The agent sidecar syncs once per question, to the app's clock. All three write the same statements.
 
@@ -132,7 +132,7 @@ Run on `QC03` from Week 1 Tue 14:14 to 15:37 (the span of RTG01's breakdown `BD1
 
 `buildTrace` in `src/graph/trace.ts` then:
 
-1. Picks where to start. For a machine, the window chosen in the UI. For an alarm, the half hour before it, from what it was `RAISED_ON`: the machine itself; for a vessel, the QCs that worked it in the hour before (by `LEG` count); for a slow order, every machine that worked or waited on it.
+1. Picks where to start. For a machine, the window chosen in the UI. For an alarm, the half hour before it, from what it was `RAISED_ON`: the machine itself; for a vessel, the QCs that worked it in the hour before (by `LEG` count); for a slow order, every machine that worked or waited on it; for a yard productivity alarm, the shift's roster and its four least busy RTGs with a gang.
 2. Runs the path query, keeps the strongest edges (at most 5 out of each machine, 40 nodes).
 3. Finds the stoppages of every machine on the chains during the stretch it held the chain up, in one more query:
    ```cypher
@@ -142,6 +142,7 @@ Run on `QC03` from Week 1 Tue 14:14 to 15:37 (the span of RTG01's breakdown `BD1
    RETURN sp.id AS eq, s.id AS id, s.kind AS kind, s.start AS start, coalesce(s.end, $now) AS end, s.ongoing AS ongoing
    ```
 4. Marks a machine that held others up without waiting or stopping itself as **busy**, with its moves and how many others queued for it (`LEG` and `WAITED_FOR` counts in the window).
+   An RTG on the chains that worked blocks whose own RTG (`ASSIGNED_TO`) had a `NoCrew` stoppage at the time gets that stoppage as a cause too ("covering for RTG09"): with a gang on RTG09, the waits at those blocks would not have been for this RTG at all.
 5. Scores every leaf (a stoppage, a late vessel, a cause, a busy machine) by the minutes of the original delay it explains: the narrowest hop on the best path to it. The top leaf, and up to two more that explain at least a minute, are marked **root cause**.
 
 Every statement the trace ran is listed under it in the app and opens in the query console.

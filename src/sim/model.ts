@@ -24,6 +24,10 @@ export interface Equipment {
   motion: Motion;
   fuel: number;
   nextBreakdownAt: number;
+  /** No crew this shift: stops at its next decision point (or now, if idle) until the shift ends. */
+  crewOff: boolean;
+  /** The 'nocrew' stoppage under way, if any. */
+  crewStop: EquipmentEvent | null;
   /** This machine's own stream for breakdowns, repairs, refuel and handover times (see streams.ts). */
   luck: Rng;
   handoverDue: boolean;
@@ -79,7 +83,10 @@ export interface RtgRequest {
 
 export interface RTG extends Equipment {
   kind: 'RTG';
+  /** The blocks it serves now: its own, plus any it covers for an RTG without a gang. */
   blocks: Block[];
+  /** Its own blocks. */
+  homeBlocks: Block[];
   block: Block;
   queue: RtgRequest[];
   serving: RtgRequest | null;
@@ -243,7 +250,7 @@ export interface EquipmentEvent {
   cause?: string;
 }
 
-export type EquipmentEventKind = 'breakdown' | 'refuel' | 'handover' | 'weather' | 'restow' | 'twistlock';
+export type EquipmentEventKind = 'breakdown' | 'refuel' | 'handover' | 'weather' | 'restow' | 'twistlock' | 'nocrew';
 
 /** A storm: QCs stop between start and end. */
 export interface Storm {
@@ -258,7 +265,7 @@ export interface Storm {
  * its planned rate. equipment_idle: a QC with work that completed nothing (QCs only). yard_hotspot: trucks
  * queued at one RTG. order_overdue: a move slower than nearly all recent moves of its kind.
  */
-export type AlarmKind = 'vessel_at_risk' | 'qc_starved' | 'equipment_idle' | 'yard_hotspot' | 'order_overdue';
+export type AlarmKind = 'vessel_at_risk' | 'qc_starved' | 'equipment_idle' | 'yard_hotspot' | 'yard_productivity' | 'order_overdue';
 
 export interface Alarm {
   id: string;
