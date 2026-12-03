@@ -46,6 +46,7 @@
         <button id="sched-btn" class="primary">Schedule &amp; matrix</button>
       </div>
     </header>
+    <div class="kpibar" id="equipment" aria-label="Equipment by state"></div>
     <main>
       <section class="stage">
       <div class="map-wrap">
@@ -165,13 +166,9 @@
           <h2 style="margin-top:10px">Last hour</h2>
           <div id="history"></div>
         </div>
-        <div class="panel">
-          <h2>Berth plan</h2>
+        <div class="panel" id="berth-panel">
+          <h2><button id="berth-toggle" class="collapse" aria-expanded="true" title="Show or hide the berth plan"><span class="chev">▾</span> Berth plan</button><span id="berth-brief" class="brief"></span></h2>
           <div id="vessels"></div>
-        </div>
-        <div class="panel">
-          <h2>Equipment</h2>
-          <div id="equipment"></div>
         </div>
         <div class="panel grow">
           <h2>Alarms <span id="alarm-count" class="pill"></span></h2>

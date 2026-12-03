@@ -62,8 +62,9 @@ SET w.inferred = true`,
 }
 
 /** Which inbound vessel a truck waiting to load for vessel v is really waiting for (two hops through the boxes). */
-const inbound = (since: string) => `MATCH (v)<-[:DEPARTS_ON]-(c:Container)-[:ARRIVED_ON]->(u:VesselVisit)
-OPTIONAL MATCH (d:WorkOrder {kind: 'discharge'})-[:MOVES]->(c)
+// No labels on the far side of these hops: relate is much faster without them (about 30x here).
+const inbound = (since: string) => `MATCH (v)<-[:DEPARTS_ON]-(c)-[:ARRIVED_ON]->(u)
+OPTIONAL MATCH (c)<-[:MOVES]-(d) WHERE d.kind = 'discharge'
 WITH e, w, u, c, d WHERE d IS NULL OR d.completed IS NULL OR d.completed > ${since}
 WITH e, w, u, count(DISTINCT c) AS boxes ORDER BY boxes DESC
 WITH e, w, collect({u: u, boxes: boxes})[0] AS top
@@ -100,7 +101,7 @@ SET w.inferred = true`,
 
 /** Waits still open: WAITING_ON facts become WAITING_FOR edges (both are rewritten at every sync). */
 export function inferLive(): Statement[] {
-  const stalled = "['waiting', 'broken', 'refuel', 'handover']";
+  const stalled = "['waiting', 'broken', 'refuel', 'handover', 'stopped']";
   return [
     {
       label: 'infer open waits (QC queue)',
@@ -113,7 +114,7 @@ CREATE (e)-[:WAITING_FOR {${copyLive}, rule: 'queued at the QC'}]->(q)`,
       label: 'infer open waits (RTG of the block)',
       params: {},
       cypher: `MATCH (e:Equipment)-[w:WAITING_ON {on: 'RTG'}]->()
-MATCH (g:RTG)-[:ASSIGNED_TO]->(:YardBlock {id: w.place})
+MATCH (g:RTG)-[:COVERS]->(:YardBlock {id: w.place})
 CREATE (e)-[:WAITING_FOR {${copyLive}, rule: 'RTG of the block'}]->(g)`,
     },
     {

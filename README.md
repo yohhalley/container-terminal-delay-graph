@@ -11,7 +11,7 @@ A transshipment hub simulator with a live terminal map, built for the [Relate by
 | **Question** | *Why is this happening, which machine started it, and what will it hit next?* The cause is usually two or three machines away from the alarm. |
 | **Today** | Equipment dashboards show states (working, idle, fault) per machine. Finding the cause means radioing drivers and scrolling event logs, and by the time it is found the delay has usually spread further. |
 | **With this** | One click on the alarm traces the chain of waits back to its root (a broken RTG, a refuel at the wrong moment, a late feeder) in under a second, shows which vessels and boxes are at risk downstream, recalls similar past incidents and what was done about them, and an agent proposes the next action. |
-| **Value** | Minutes saved per alarm are crane minutes on the quay: the decision to send a spare RTG or resequence a load happens while it still protects the vessel's departure. After the shift, the same graph answers "which incidents cost us the most" and settles delay disputes with a shipping line. |
+| **Value** | Every root cause and every stoppage's impact comes with a cost: an hour of a QC with work standing costs about $5,400 in labour and lost moves, an hour of a truck or RTG held up about $170 ([how](docs/costs.md)). Minutes saved per alarm are crane minutes on the quay: the decision to send a spare RTG or resequence a load happens while it still protects the vessel's departure. After the shift, the same graph answers "which incidents cost us the most" and settles delay disputes with a shipping line. |
 
 As the simulation runs, everything it does is written into **relate**, an embedded graph database running in the browser (WebAssembly). The app uses relate's graph, retrieval and agent sides together:
 
@@ -25,6 +25,7 @@ As the simulation runs, everything it does is written into **relate**, an embedd
 
 - [How the simulation works](docs/simulation.md): the terminal, weekly services and the transshipment matrix, how a box moves, waits, breakdowns, refuels, shifts, alarms, seeds and the three scenarios.
 - [The ontology](docs/ontology.md): every node and relationship type with its properties, a diagram, the mapping to TIC 4.0 terms, the inference rules and the indexes.
+- [What delays cost](docs/costs.md): labour, fuel/power and QC moves lost, the rates and their sources, and where costs show in the app.
 - [From simulator events to answers](docs/pipeline.md): how the graph is filled at each sync, how the rules infer who waited for whom, and how the delay trace, impact, retrieval and agent read it, with example Cypher run on the committed store.
 
 ## Try it
@@ -78,9 +79,9 @@ Pick one in the header, then **Restart**:
 
 | Scenario | What changes | 3 days, seed 7 |
 |---|---|---|
-| **Grounded** (default) | 12 weekly services, about half the vessels on time, breakdowns every 30 to 60 operating hours per machine | 92 breakdowns, 547 alarms |
-| **Stress: berth overlap** | all 14 services, bigger exchanges and more late arrivals, so all three berths work at once for long stretches | 111 breakdowns, 776 alarms, a graph two thirds larger |
-| **Stress: heavy disruption** | machines break down twice as often and take longer to repair, trucks and RTGs refuel more often, a third of the vessels very late | 186 breakdowns, 636 alarms |
+| **Grounded** (default) | 12 weekly services, about half the vessels on time, breakdowns every 30 to 60 operating hours per machine | 98 breakdowns, 568 alarms |
+| **Stress: berth overlap** | all 14 services, bigger exchanges and more late arrivals, so all three berths work at once for long stretches | 138 breakdowns, 828 alarms, a graph two thirds larger |
+| **Stress: heavy disruption** | machines break down twice as often and take longer to repair, trucks and RTGs refuel more often, a third of the vessels very late, twice the storms, 40% of stowage plans wrong | 227 breakdowns, 684 alarms |
 
 The presets are in `src/sim/scenarios.ts`.
 
@@ -104,16 +105,22 @@ The presets are in `src/sim/scenarios.ts`.
 | RTGs | one per 2 neighbouring blocks (12), 3 minutes to change block | |
 | Weekly schedule | 12 liner services, each calling once a week in a fixed berth window sized from its volume, with a rotation of 4 vessels; 3 simulated weeks. A vessel waits at anchorage when all berths are taken | `buildBerthPlan` |
 | Transshipment matrix | `matrix[i][j]` = boxes one call of service *i* discharges for service *j* (100 to 2000 per call, ±15% call to call). Each box waits in the yard for *j*'s next call at least 8 h later. The week before the start is not simulated: its boxes are the yard inventory at t = 0 | `buildBerthPlan`, `matrixActual` |
+| Hot transshipment | 5% of a call's boxes for another service (15% in the berth-overlap scenario) go to that service's vessel already alongside, not its next call, so the two vessels work together and a slow discharge on one holds up loading on the other | `buildBerthPlan`, `config.hotTransship` |
 | Late vessels | each call arrives on time (55%, within an hour), 2 to 12 h late (33%) or 12 to 36 h late (12%) | `config.delay` |
 | Cut-off and rolled cargo | a vessel whose only remaining loads are boxes still on a late feeder leaves 2 h after its planned departure; those boxes roll to the next call of its service | `checkCutoffs` |
 | Discharge | QC lifts from the vessel → sets on a truck → truck drives to a block → RTG stacks it | `qcNext`, `truckToYard`, `rtgHandle` |
 | Load | truck drives to the box's block → RTG puts it on the truck → truck queues at the QC → QC puts it on the vessel | `truckNext`, `qcServe` |
 | Breakdowns | random time between failures per kind (QC 60 h, truck 30 h, RTG 45 h) and a random repair time | `checkpoint` |
+| Storms | about 1.5 a week, 1.5 to 5 h each: every QC with work stops at its next decision point until the wind drops | `buildWeather`, `config.weather` |
+| Stowage plans | 20% of calls have a wrong plan. Boxes stowed under others need restows (1 to 3 boxes moved away and back, two extra cycles each): 0.4% of boxes with a good plan, 6% with a bad one. Discharged boxes can have a jammed twistlock that stops the QC for 5 to 20 min: 0.2% and 1.2% | `drawStowage`, `vesselPlanDelay`, `config.vesselPlan` |
 | Refuel | trucks drive to the fuel station below 12% fuel; RTGs get a fuel bowser | `refuel` |
 | Shifts | every 6 simulated hours, each machine stops about 10 minutes for the handover | `scheduleClock` |
-| Alarms | **Vessel at risk**: a berthed vessel's forecast finish (moves left at the last hour's rate) passes its planned stay, counted from berthing, by 30 min, and again at each further 30 min. **QC starved**: a working QC under half its planned 25 moves/h over 30 min without being stopped itself. **QC idle**: a QC with work completed nothing for 15 min. **Yard hotspot**: 4 or more trucks queued at one RTG for 5 min or more. **Slow order**: a move slower than 95% of the same kind of move over the last 2 h (never under 10 min); these are listed apart from the main feed. Each is raised once per episode. In the two-week test run this is about 15 alarms a shift outside slow orders, against more than 500 a shift with the earlier fixed 10-minute order limit | `checkAlarms`, `scheduleOrderAlarm`, `config.alarms` |
+| Crews | RTG gangs ordered per shift of the day: 10, 12, 12 and 11 of 12 RTGs (00-06, 06-12, 12-18, 18-24); each gang turns up with 95% chance and each truck driver with 97% (own stream per shift). Gangs go to the RTGs with the most work ahead. An RTG without a gang stands still for the shift (a `NoCrew` stoppage) and its blocks go to the nearest RTG with one; a truck without a driver stands still too | `assignCrews`, `coverBlocks`, `config.crews` |
+| Alarms | **Vessel at risk**: a berthed vessel's forecast finish (moves left at the last hour's rate) passes its planned stay, counted from berthing, by 30 min, and again at each further 30 min. **QC starved**: a working QC under half its planned 25 moves/h over 30 min without being stopped itself. **QC idle**: a QC with work completed nothing for 15 min. **Yard hotspot**: 4 or more trucks queued at one RTG for 5 min or more. **Yard productivity**: an hour into a shift, with vessels working, the RTGs with a gang average under 5 moves/h (too many gangs for the work), once a shift; it says how many gangs would cover the work at 10 moves/h. **Slow order**: a move slower than 95% of the same kind of move over the last 2 h (never under 10 min); these are listed apart from the main feed. Each is raised once per episode. In the two-week test run this is about 15 alarms a shift outside slow orders, against more than 500 a shift with the earlier fixed 10-minute order limit | `checkAlarms`, `scheduleOrderAlarm`, `config.alarms` |
 
-Breakdowns, refuels and handovers only start at a decision point, between two tasks, so a box is never dropped half-way.
+Breakdowns, refuels, handovers, weather stops and no-crew stops only start at a decision point, between two tasks, so a box is never dropped half-way.
+
+**Disruptions have their own random streams** (`src/sim/streams.ts`). Each machine's breakdowns, repair times, refuel and handover times, the storms and each call's stowage come from a stream keyed by the seed and what they happen to, not from the generator that drives operations. So the same machines break down at the same times whatever the terminal does about it, which is what makes a "what if" comparison fair, and `sim.disruptionLog()` is the answer key for scoring the graph's traces (it never goes into the graph).
 
 ## The graph, the trace and the agent
 
@@ -149,11 +156,16 @@ WHERE allReduce(iv = [$from, $to], r IN w |
 ...
 ```
 
-It walks finished waits (`WAITED_FOR`) and open ones (`WAITING_FOR`) up to five hops. `allReduce()` carries the stretch of time along the path, narrowing it at each hop to the part that overlaps the wait before, and drops the path as soon as that stretch is empty. Because relate checks it while it expands the path, a busy QC over six hours answers in under 40 ms; the same query with the check in an outer `WHERE` ran out of memory. One more query finds the stoppages of every machine on the chains. **Impact** is the same pattern read the other way (`<-[...]-`), from a stopped machine to everyone it held up, then to their QCs and vessels.
+It walks finished waits (`WAITED_FOR`) and open ones (`WAITING_FOR`) up to five hops. `allReduce()` carries the stretch of time along the path, narrowing it at each hop to the part that overlaps the wait before, and drops the path as soon as that stretch is empty. Because relate checks it while it expands the path, a busy QC over six hours answers in under 40 ms; the same query with the check in an outer `WHERE` ran out of memory. One more query finds the stoppages of every machine on the chains. **Impact** is the same pattern read the other way (`<-[...]-`), from a stopped machine to everyone it held up, then to their QCs and vessels. Then it crosses to other vessels (the blast radius): the transshipment boxes the slowed vessel brings for connecting vessels (`(:VesselVisit)<-[:ARRIVED_ON]-(:Container)-[:DEPARTS_ON]->(:VesselVisit)`), how many are still aboard, when its discharge will be done at its current rate, and whether that leaves the connecting vessel enough time before its cut-off; trucks already waiting for those boxes are counted. A connecting vessel at risk is followed one hop further. The delay trace crosses the same way back: a truck waiting for boxes on another vessel leads to that vessel's late arrival and to the QCs discharging it, and on to why they were slow.
 
 ![Tracing T15: an hour lost mostly to RTG10's 53-minute breakdown](docs/trace-truck.png)
 
 ![Tracing an order alarm](docs/trace-alarm.png)
+
+### Try the fix
+Under the impact of a QC or RTG breakdown, **Try the fix** re-runs the whole terminal twice from the start, as it happened and with a fix for that one breakdown, and compares them up to 4 h after the repair: moves done, QC and truck waiting, its cost, boxes rolled and moves left per vessel. For a QC the other QCs on the vessel spread over its bays, joined by an idle QC from the next berth; for an RTG a spare RTG with a standby gang takes its blocks. Disruptions come from their own random streams, so both runs have the same breakdowns, storms and late vessels; only the response differs. Both runs take a few hundred milliseconds in the browser. The answer is not always yes: a QC pulled from the next berth can cost that vessel more than it saves. The agent has the same tool (`try_fix`) and uses it to put a measured number on its recommendations. How the fixes work: [docs/simulation.md](docs/simulation.md#fixes-and-try-the-fix).
+
+![Try the fix: a spare RTG for RTG12's breakdown](docs/try-fix.png)
 
 ### Retrieval and memory
 Every breakdown and refuel becomes an `(:Incident)`, written by a Cypher statement at each sync while it lasts and once more when it ends (`src/graph/memory.ts`). The statement reads from the graph what the stoppage held up: direct waits on the machine (machine-minutes), everyone who waited within two hops (the impact pattern), the QCs among them and the vessels those QCs were working. It stores:
@@ -164,12 +176,14 @@ Every breakdown and refuel becomes an `(:Incident)`, written by a Cypher stateme
 Under each trace and impact, **Like this before** runs one hybrid statement: vector search from this incident's signature, filtered through the graph to finished incidents on the same kind of machine, joined through `BLAMES` to whatever the agent concluded and advised about them. The *Retrieval and memory* examples in the query console show the same building blocks on their own (vector, hybrid with the vessels and services hit, full-text, saved explanations).
 
 ### Graph query
-A Cypher console on the in-browser graph with 23 examples, grouped by **retrieval and memory** (above), **vessel** (plan against actual, what held up its QCs and trucks, QC moves per hour), **container** (its journey leg by leg, where from and to, rolled or not), **equipment** (last-hour waits and stoppages, moves per hour, who waited for it, alarms and roots) and **terminal** (who waits on whom now, alarm root causes, breakdowns ranked by downstream waiting, late vessels holding trucks, rolled boxes, RTG pressure per block, where overdue orders spend their time). `$eq`, `$visit` and `$box` are filled from the selection; `$now` is always the simulation time. Time columns show as week, day and clock.
+A Cypher console on the in-browser graph with 27 examples, grouped by **retrieval and memory** (above), **vessel** (plan against actual, what held up its QCs and trucks, QC moves per hour), **container** (its journey leg by leg, where from and to, rolled or not), **equipment** (last-hour waits and stoppages, moves per hour, who waited for it, alarms and roots) and **terminal** (who waits on whom now, alarm root causes, what delays cost by root cause, breakdowns ranked by downstream waiting, crews per shift, blocks covered by another RTG, late vessels holding trucks, rolled boxes, RTG pressure per block, where overdue orders spend their time). `$eq`, `$visit` and `$box` are filled from the selection; `$now` is always the simulation time. Time columns show as week, day and clock.
 
 ![Breakdowns ranked by the waiting they caused downstream](docs/query-console.png)
 
 ### Agent
 A Claude agent (Claude Agent SDK) that reads the graph with read-only Cypher (`get_schema`, `read_cypher`; writes are refused at plan time). The Node sidecar re-runs the same deterministic simulation to the app's clock and writes the same Cypher into `@relate/relate`, so the agent sees what the browser sees and nothing from the future. Suggested questions name the selection and the most delayed vessel alongside. Every query the agent runs is shown and can be opened in the console.
+
+**Try the fix.** `try_fix` re-runs the simulation with and without a fix for a QC or RTG breakdown and returns moves, waiting and cost both ways, so a recommendation comes with a measured saving (or the finding that the fix would not help). It is a projection: it runs past the app's clock.
 
 **Memory.** The agent has one tool that writes: `record_explanation`. When it has an answer it saves it as an `(:Explanation)` with its text and recommendations, linked by `EXPLAINS` to what was asked about and by `BLAMES {minutes}` to the root causes. Before answering about a breakdown or refuel it looks up similar incidents (vector index) and earlier explanations (full-text index), and says whether this happened before and what was advised then. Explanations are kept in a relate file, `data/agent-memory.rl`, so they survive a restart; the sidecar replays them into its graph as the clock passes them, and the browser writes the same nodes into its own graph, where **Like this before** shows the advice next to the similar incident.
 
@@ -179,13 +193,14 @@ A Claude agent (Claude Agent SDK) that reads the graph with read-only Cypher (`g
 
 ### Graph model
 - `(:VesselVisit)-[:OF_SERVICE]->(:Service)-[:TRANSSHIPS_TO {boxesPerCall}]->(:Service)`, `(:VesselVisit)-[:AT_BERTH]->(:Berth)`
-- `(:Equipment:QC|Truck|RTG)` with its state now; `(:Truck)-[:WORKS_FOR]->(:QC)`, `(:RTG)-[:ASSIGNED_TO]->(:YardBlock)`
+- `(:Equipment:QC|Truck|RTG)` with its state now; `(:Truck)-[:WORKS_FOR]->(:QC)`, `(:RTG)-[:ASSIGNED_TO]->(:YardBlock)` (its own blocks) and `-[:COVERS]->(:YardBlock)` (what it works now)
+- `(:Shift {gangsOrdered, gangsPresent, driversOrdered, driversPresent})-[:CREWED]->(:RTG)`: the roster
 - `(:Container)-[:ARRIVED_ON|DEPARTS_ON|ROLLED_FROM]->(:VesselVisit)`, `-[:IN_BLOCK]->(:YardBlock)`
 - `(:WorkOrder)-[:MOVES]->(:Container)`, `-[:FOR_VISIT]->(:VesselVisit)`, and one `-[:LEG {seq, step, start, end}]->(:Equipment)` per finished step: QC → truck → RTG for discharge, truck → RTG → QC for load (the truck's leg starts first, when it is sent to the box's block)
 - `(:Equipment)-[:WAITED_ON {start, end, reason, on, place, order}]->(:WorkOrder|...)`: what was observed about each wait of 30 s or more (`WAITING_ON` for waits still open)
 - `(:Equipment)-[:WAITED_FOR {start, end, durationS, reason, inferred, rule}]->(:Equipment|:VesselVisit|:Cause)`: who it waited for, inferred from the facts (`WAITING_FOR` for right now), plus `WORKING_ON` for right now
-- `(:Equipment)-[:HAD]->(:Stoppage:Breakdown|Refuel|Handover)`
-- `(:Alarm {kind: vessel_at_risk|qc_starved|equipment_idle|yard_hotspot|order_overdue})-[:RAISED_ON]->(...)`: what fired, and on what
+- `(:Equipment)-[:HAD]->(:Stoppage:Breakdown|Refuel|Handover|WeatherStop|Restow|Twistlock|NoCrew)`, with `-[:ON_VISIT]->(:VesselVisit)` for restows and twistlocks, `-[:DURING]->(:Storm)` for weather stops and `-[:IN_SHIFT]->(:Shift)` for no-crew stops
+- `(:Alarm {kind: vessel_at_risk|qc_starved|equipment_idle|yard_hotspot|yard_productivity|order_overdue})-[:RAISED_ON]->(...)`: what fired, and on what
 - `(:Incident {summary, sig})-[:OF]->(:Stoppage)`, `-[:ON]->(:Equipment)`, `-[:AT_BLOCK]->(:YardBlock)`, `-[:DELAYED]->(:VesselVisit)`: retrieval, with the vector index `incident_sig` and the full-text index `memory_text`
 - `(:Explanation {text, recommendations})-[:EXPLAINS]->(...)`, `-[:BLAMES {minutes}]->(...)`: what the agent concluded
 
@@ -204,6 +219,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/sim/model.ts` | types: equipment, blocks, containers, visits, work orders, tasks, waits, alarms (TIC 4.0 names where they exist) |
 | `src/sim/terminal.ts` | the simulation |
 | `src/sim/scenarios.ts` | the three scenarios |
+| `src/sim/whatif.ts` | "Try the fix": the same run with and without a fix for one breakdown |
 | `src/render/map.ts` | canvas map |
 | `src/main.ts` | app shell, panels and controls |
 | `src/render/timeline.ts` | quay timeline, berth and yard views |
@@ -218,6 +234,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `server/agent.ts`, `vite-plugin.ts` | agent sidecar (Claude Agent SDK, read-only relate tools) mounted on the Vite dev and preview servers |
 | `test/sim.test.ts` | headless run with checks |
 | `test/graph.test.ts` | graph export into relate (Node), inferred waits against the simulator's ground truth, example queries and traces |
+| `test/knockon.test.ts`, `test/fixes.test.ts` | cross-vessel knock-on; fixes on every scenario and "Try the fix" |
 | `test/stores.test.ts`, `scripts/build-stores.ts` | the committed relate stores: built by `npm run stores`, opened and queried by the test |
 
 The simulation runs on the main thread: two simulated weeks take well under a second in Node.

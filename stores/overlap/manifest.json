@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 85585,
-  "next_rel_id": 278429,
-  "checkpoint_lsn": 3242,
-  "commit_ts": 3733,
+  "next_node_id": 86181,
+  "next_rel_id": 277727,
+  "checkpoint_lsn": 3709,
+  "commit_ts": 4152,
   "node_parts": [
     {
-      "path": "nodes/0-262144-949c966002c2041926d8966f65c19be6.parquet",
+      "path": "nodes/0-262144-697d16295dd1a725c7489a25a7da1ce4.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 85585,
-      "bytes": 2000827
+      "rows": 86181,
+      "bytes": 1995343
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-1000000-2ac8fe25b4e5b4d678d2ead551b273c9.parquet",
+      "path": "relationships/0-1000000-1ab8afa1aff4fc83c7a339d5668db949.parquet",
       "id_lo": 0,
       "id_hi": 1000000,
-      "rows": 262496,
-      "bytes": 7340533
+      "rows": 257724,
+      "bytes": 7198809
     }
   ],
-  "bytes_per_node": 20.767858366532447,
-  "bytes_per_rel": 25.670600881488177,
+  "bytes_per_node": 20.739607831282065,
+  "bytes_per_rel": 25.19467868376192,
   "codec": "parquet",
   "indexes": [
     {
@@ -82,8 +82,18 @@
       "property": "id"
     },
     {
+      "name": "shift_id",
+      "label": "Shift",
+      "property": "id"
+    },
+    {
       "name": "stoppage_id",
       "label": "Stoppage",
+      "property": "id"
+    },
+    {
+      "name": "storm_id",
+      "label": "Storm",
       "property": "id"
     },
     {
@@ -243,11 +253,33 @@
         ],
         "with_properties": []
       },
+      "shift_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Shift"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "stoppage_id": {
         "kind": "Range",
         "relationship": false,
         "labels": [
           "Stoppage"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "storm_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Storm"
         ],
         "properties": [
           "id"
@@ -344,7 +376,9 @@
         }
       },
       "service_id": {},
+      "shift_id": {},
       "stoppage_id": {},
+      "storm_id": {},
       "vesselvisit_id": {},
       "workorder_id": {},
       "yardblock_id": {}

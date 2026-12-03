@@ -5,7 +5,8 @@ The simulator is a discrete-event model of a transshipment terminal, written in 
 ## Engine, randomness and seeds
 
 - **Clock.** `src/sim/engine.ts` is a priority queue of callbacks ordered by time, with an insertion counter to break ties. `advanceTo(t)` runs every event up to `t`. The map interpolates movement between events, so it draws smoothly at any speed from 1× to 1200× without simulating every frame. Time is seconds from Monday 00:00 of week 1; a run covers 3 weeks.
-- **One random stream.** `Rng` is a seeded mulberry32 generator. Every random draw (berth plan, matrix, arrival delays, fuel levels, crane cycle times, failure times, repair times, slot choices) comes from that one stream, in the order events happen. The same scenario, seed and blocks-per-RTG setting therefore always give the same run, to the second.
+- **Operations stream.** `Rng` is a seeded mulberry32 generator. The berth plan, matrix, arrival delays, starting fuel levels, crane and RTG cycle times and slot choices come from one main stream, in the order events happen.
+- **Disruption streams.** Disruptions draw from their own streams (`src/sim/streams.ts`), keyed by the seed and what they happen to: each machine's breakdown times, repair times, refuel and handover durations (`Equipment.luck`), the storms (one weather stream), each call's stowage (one stream per vessel visit) and each shift's crew (one stream per shift). So the same machines break down at the same times whatever the terminal does about it, which makes a "what if" run comparable with the original. The same scenario, seed and blocks-per-RTG setting always give the same run, to the second.
 - **Why it matters.** The agent sidecar does not receive the browser's graph: it re-runs the same simulation headless to the app's clock and writes the same Cypher, and gets an identical graph (`server/agent.ts`). The committed stores are rebuilt the same way (`scripts/build-stores.ts`), with seed 7.
 - **Kept out of the stream.** The fault cause of a breakdown ("hydraulic leak", "spreader fault"…) is picked by hashing the stoppage id (`stoppageCause` in `src/graph/memory.ts`), so adding labels never changes a run.
 
@@ -31,6 +32,8 @@ Built once in `buildBerthPlan`:
 3. **Calls.** One visit per service per week (`AE1-W1`, `AE1-W2`, `AE1-W3`), plus week 0, which is not simulated: its discharged boxes are the yard inventory at the start, already waiting for their outbound vessel.
 4. **Boxes.** Each discharged box is booked onto the next call of its target service that arrives at least 8 h later. So every box has an inbound and an outbound visit, and late inbound vessels can make outbound ones wait.
 5. **Arrival delays.** Every call draws its actual arrival: on time within ±1 h (55%), 2–12 h late (33%), or 12–36 h late (12%).
+
+**Hot transshipment.** A share of each call's boxes for another service (`hotTransship.share`, 5%; 15% in the berth-overlap scenario) go to that service's vessel already alongside when this one arrives (berthed earlier, leaving at least 10 h later) instead of its next call. Those two vessels work together: the second's loading waits on the first's discharge, its trucks wait with `on: 'Vessel'`, and if the boxes are not ashore by its cut-off they roll. The choice comes from its own stream per call and service, so it does not move the rest of the plan. In the three-day overlap store this gives 1,794 hot boxes and about 150 truck waits for cargo still aboard another vessel.
 
 ## Vessel calls
 
@@ -88,15 +91,33 @@ A machine is `waiting` whenever it cannot go on without someone else. Each wait 
 
 ## Disruptions
 
-Breakdowns, handovers and refuels only start at a **decision point** (`checkpoint`), between two tasks, so a box is never dropped half-way. A machine that is due to stop finishes its current move first.
+Breakdowns, handovers, refuels, weather stops and no-crew stops only start at a **decision point** (`checkpoint`), between two tasks, so a box is never dropped half-way. A machine that is due to stop finishes its current move first.
 
 | Disruption | How it is drawn | Default |
 |---|---|---|
 | **Breakdown** | Each machine draws its next failure time from an exponential distribution with mean MTBF; once that time has passed, it breaks down at its next decision point, for a repair time drawn uniformly. Then a new failure time is drawn. | QC: MTBF 60 h, repair 30–120 min. Truck: 30 h, 20–60 min. RTG: 45 h, 30–90 min. |
 | **Refuel** | Trucks burn fuel per metre driven (a 60 km tank), RTGs per move (350 moves). Below 12%, at a decision point and not carrying a box, the machine refuels. Starting fuel is random between 40% and 100%. | Truck: drive to the fuel station, 8–15 min. RTG: bowser comes to it, 15–25 min. |
 | **Shift handover** | Every 6 simulated hours every machine is flagged; at its next decision point it stops for 10 min × 0.6–1.4. | 6 h shifts, 10 min |
+| **Crew shortfall** | At each shift start (`assignCrews`): RTG gangs ordered for that shift of the day, how many turn up, and which truck drivers turn up (crew stream). Gangs go to the RTGs with the most work ahead (queued trucks, then yard boxes for vessels alongside or due within 12 h). An RTG or truck without a crew stops at its next decision point (state `stopped`, a `nocrew` stoppage to the end of the shift; idle ones at once). `coverBlocks` gives each block of an RTG without a gang to the nearest RTG with one, and moves its queued trucks there. The roster is kept in `crewLog`. | Gangs ordered 10, 12, 12, 11 of 12 (scaled with the fleet); 95% of gangs and 97% of drivers turn up |
 | **Late vessel** | The arrival delay drawn in the berth plan. Shows up downstream as trucks waiting for cargo, anchorage queues and rolled boxes. | 55% / 33% / 12% |
+| **Storm** | Storms are drawn over the whole plan with exponential gaps (weather stream). During one, every QC with work stops at its next decision point (state `stopped`) until the wind drops. | 1.5 a week, 1.5–5 h, 55–80 km/h (heavy: 3 a week) |
+| **Wrong stowage plan** | Per call (its own stream): whether the plan is wrong, then per box whether it needs a restow (1–3 boxes stowed on top moved away and back, two extra QC cycles each) and, on discharge, whether its twistlock jams (the QC stops while lashers free it). | 20% of calls (heavy: 40%). Restows: 0.4% of boxes with a good plan, 6% with a bad one. Twistlocks: 0.2% / 1.2%, 5–20 min |
 | **Yard full** | Emerges when no block has a free slot. | |
+
+**The answer key.** `sim.disruptionLog()` lists every disruption the simulator injected up to now: each machine stoppage (breakdown, refuel, handover, weather stop, restow, twistlock, no crew), each storm, each vessel that arrived more than an hour late and each call with a wrong stowage plan. Together with the blockers above it is what the graph's traces are scored against, and none of it is written to the graph.
+
+## Fixes and "Try the fix"
+
+`config.fixes` holds what the terminal does about a stoppage. All of it is off by default, so the plain runs, the committed stores and every count in these docs are without it.
+
+| Fix | What the simulator does |
+|---|---|
+| **QC cover** (`qcCover`) | When a QC breaks down with work left, the vessel's other QCs take over its bays (`rebalance`): the bays left are split again into contiguous stretches over the cranes still working, sorted along the quay, so the neighbour takes the nearest bays and so on down the line (QC04 covers QC03's bays, QC03 covers QC02's…). Loads already sent to the broken QC are redirected, its trucks are shared out, and a QC of the next berth that is idle (its berth empty or its vessel not yet alongside) joins as a helper, one per berth. When the repair is done the helper finishes the box in hand and goes home, and the bays are split again. Every change is logged in `qcCovers`. |
+| **Spare RTG** (`spareRtgs`, `rtgCover`) | Spare RTGs with a standby gang wait out of the way. When an RTG is out of service, `coverBlocks` gives its blocks to a spare if there is one, else to the nearest working RTG, and moves its queued trucks there. Spares are built without drawing from the main random stream, so a run with a spare matches the run without it until the spare first moves. |
+| **Faster repair** (`minRepairMin`) | The shortest repair a breakdown can have once a fix applies (0 lets the fix act from the first minute). |
+| **Only** (`only`) | Apply the fixes to these stoppage ids only (`null`: to all). |
+
+**Try the fix** (`src/sim/whatif.ts`, `tryFix`) runs the same scenario and seed twice from the start: as it happened, and with the fix applied to one QC or RTG breakdown only. Disruptions come from their own streams, so both runs have the same breakdowns, storms, late vessels and crews; only what the terminal did about that stoppage differs. It compares them from the stoppage's start to 4 h after the repair, terminal-wide: moves done, machine-minutes of waiting by kind, what the waiting cost ([costs](costs.md)), boxes rolled, and moves left on each vessel alongside. Both runs together take 100–350 ms. The fix does not always pay: on grounded, seed 7, the spare RTG saved money on 4 of the 7 longest RTG breakdowns of the first two and a half days (up to about $16k and 87 more moves) and cost $500–1,500 more on the other 3, and QC cover saved a little on two of three QC breakdowns and cost a little on the third, where the trucks spread over more cranes waited longer. `test/fixes.test.ts` runs every scenario with all fixes on and checks the bookkeeping, and checks that the "as run" side of `tryFix` matches a plain run.
 
 ## Alarms
 
@@ -108,6 +129,7 @@ Checked every simulated minute (`checkAlarms`), except slow orders, which are sc
 | **QC starved** (`qc_starved`) | A QC with work, not stopped itself, makes fewer than half its planned 25 moves/h over 30 min. Clears at 70% of plan. | the QC |
 | **QC idle** (`equipment_idle`) | A QC with work completed nothing for 15 min (counted from its last move, the start of its work or the shift, whichever is latest). | the QC |
 | **Yard hotspot** (`yard_hotspot`) | 4 or more trucks have each waited 5 min or more for the same RTG. | the RTG |
+| **Yard productivity** (`yard_productivity`) | An hour or more into a shift, with a vessel berthed, the RTGs with a gang average under 5 moves/h over the last hour (and the yard moved something). Too many gangs for the work reaching the yard. Once a shift; the summary says how many gangs would cover the work at the planned 10 moves/h. | the shift |
 | **Slow order** (`order_overdue`) | A move is still open after the 95th percentile of the same kind of move (discharge or load) completed over the last 2 h, and never under 10 min. Listed apart from the main feed. | the work order |
 
 ## Scenarios
@@ -116,14 +138,14 @@ Each scenario is a set of overrides on the defaults (`src/sim/scenarios.ts`). Se
 
 | Scenario | Overrides | 3 days, seed 7 |
 |---|---|---|
-| **Grounded** (`grounded`, default) | none | 92 breakdowns, 547 alarms |
-| **Stress: berth overlap** (`overlap`) | 14 services; 600–2200 boxes per call; 40% on time, 45% 2–12 h late, the rest 12–30 h late | 111 breakdowns, 776 alarms |
-| **Stress: heavy disruption** (`heavy`) | MTBF halved for every machine, longer repairs (QC 45–150, truck 30–75, RTG 45–120 min); 40 km truck tank; 250 moves per RTG tank; 40% on time, 27% late, 33% very late | 186 breakdowns, 636 alarms |
+| **Grounded** (`grounded`, default) | none | 119 breakdowns, 639 alarms |
+| **Stress: berth overlap** (`overlap`) | 14 services; 600–2200 boxes per call; 40% on time, 45% 2–12 h late, the rest 12–30 h late; 15% hot transshipment | 139 breakdowns, 895 alarms |
+| **Stress: heavy disruption** (`heavy`) | MTBF halved for every machine, longer repairs (QC 45–150, truck 30–75, RTG 45–120 min); 40 km truck tank; 250 moves per RTG tank; 40% on time, 27% late, 33% very late | 226 breakdowns, 727 alarms |
 
 The counts are from `stores/stores.json`.
 
 ## What the simulation keeps
 
-Besides the live state of every machine, vessel and box, `Terminal` keeps append-only logs that the graph export reads with cursors: finished tasks (`closedTasks`), finished waits (`closedWaits`), completed and rolled orders, equipment events (breakdowns, refuels, handovers) and alarms. It also keeps per-machine histories for the timeline and "last hour" panels (`eqStates`, `eqActivity`, `qcTrack`, `rtgTrack`, `yardWait`), which do not go into the graph.
+Besides the live state of every machine, vessel and box, `Terminal` keeps append-only logs that the graph export reads with cursors: finished tasks (`closedTasks`), finished waits (`closedWaits`), completed and rolled orders, equipment events (every stoppage), the crew roster (`crewLog`) and alarms. It also keeps per-machine histories for the timeline and "last hour" panels (`eqStates`, `eqActivity`, `qcTrack`, `rtgTrack`, `yardWait`), which do not go into the graph.
 
 Two weeks of simulation take well under a second on Node (`npm test` runs two weeks with invariant checks in `test/sim.test.ts`).

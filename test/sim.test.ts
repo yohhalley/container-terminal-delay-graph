@@ -51,5 +51,25 @@ for (const v of gone) {
   assert.equal(v.dischargeDone, v.inbound.length, `${v.id} discharge complete`);
   assert.equal(v.loadDone + v.rolled, v.outbound.length, `${v.id} load complete or rolled`);
 }
+// Disruptions from their own streams: storms stop every QC with work, restows and twistlocks happen on QCs
+// and name their vessel visit, and all of it is in the answer key.
+const weather = sim.equipmentEvents.filter((e) => e.kind === 'weather');
+const storms = sim.storms.filter((s) => s.start < sim.now);
+if (storms.length) assert.ok(weather.length > 0, 'QCs stop in storms');
+for (const e of weather) {
+  const s = sim.storms.find((x) => x.id === e.storm)!;
+  assert.ok(e.eq.kind === 'QC' && e.start >= s.start && e.end === s.end, `${e.id} inside ${s.id}`);
+}
+for (const e of sim.equipmentEvents.filter((x) => x.kind === 'restow' || x.kind === 'twistlock')) assert.ok(e.eq.kind === 'QC' && sim.callById.has(e.visit!), `${e.id} on a QC, for a visit`);
+const log = sim.disruptionLog();
+console.log('Answer key:', log.reduce((m: Record<string, number>, d) => ((m[d.kind] = (m[d.kind] ?? 0) + 1), m), {}));
+assert.ok(log.some((d) => d.kind === 'restow') && log.some((d) => d.kind === 'twistlock'));
+// Breakdowns come from each machine's own stream: a run with other operations (another blocks-per-RTG)
+// breaks the same machines at the same first times.
+{
+  const other = new Terminal({ seed: sim.cfg.seed, blocksPerRtg: sim.cfg.blocksPerRtg === 2 ? 1 : 2 });
+  const first = (t: Terminal) => t.qcs.map((q) => Math.round(q.luck.exp(1) * 1e6));
+  assert.deepEqual(first(new Terminal({ seed: sim.cfg.seed })), first(other), 'per-machine streams do not depend on operations');
+}
 for (const b of sim.blocks) for (const c of b.bayCount) assert.ok(c >= 0 && c <= b.capacityPerBay, `block ${b.id} bay count ${c}`);
 console.log('\nAll checks passed.');

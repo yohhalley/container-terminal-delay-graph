@@ -26,6 +26,9 @@ flowchart LR
     QC -- AT_BERTH --> Berth
     Truck -- WORKS_FOR --> QC
     RTG -- ASSIGNED_TO --> YardBlock
+    RTG -- COVERS --> YardBlock
+    Shift -- CREWED --> RTG
+    Stoppage -- IN_SHIFT --> Shift
     Container -- ARRIVED_ON --> VesselVisit
     Container -- DEPARTS_ON --> VesselVisit
     Container -- "ROLLED_FROM {at}" --> VesselVisit
@@ -56,7 +59,7 @@ flowchart LR
   end
 ```
 
-`Equipment` always carries a second label, `QC`, `Truck` or `RTG`; the diagram shows the sub-label where a relationship only applies to one kind. `Stoppage` likewise carries `Breakdown`, `Refuel` or `Handover`.
+`Equipment` always carries a second label, `QC`, `Truck` or `RTG`; the diagram shows the sub-label where a relationship only applies to one kind. `Stoppage` likewise carries `Breakdown`, `Refuel`, `Handover`, `WeatherStop`, `Restow`, `Twistlock` or `NoCrew`.
 
 ## Mapping to TIC 4.0
 
@@ -77,6 +80,10 @@ flowchart LR
 | `Stoppage:Breakdown` | Fault | Our extension: a stoppage node with a start, end and cause. |
 | `Stoppage:Refuel` | Energy | Our extension. |
 | `Stoppage:Handover` | (shift change) | Our extension; shifts are 6 simulated hours. |
+| `Stoppage:WeatherStop`, `Storm` | (none) | Our extension: a QC stopped for wind over its limit, during a storm. |
+| `Stoppage:Restow`, `Stoppage:Twistlock` | (none) | Our extension: QC delays caused by the vessel's stowage plan (boxes stowed on top, jammed twistlocks). |
+| `Stoppage:NoCrew`, `Shift`, `COVERS` | (none) | Our extension: the crew roster per shift, machines standing for lack of a gang or driver, and which RTG works each block meanwhile. |
+| `Equipment.state = 'stopped'` | (none) | Our extension: stopped by the weather, a jammed twistlock, a restow or the lack of a crew, not by a fault of its own. |
 | `Alarm`, `WAITED_ON`, `WAITED_FOR`, `Incident`, `Explanation`, `Cause` | (none) | Specific to delay analysis. |
 
 The TIC 4.0 rows are our reading of their definitions, not a certified mapping.
@@ -91,11 +98,13 @@ Times are simulation seconds from Monday 00:00 of week 1. Properties marked *(no
 | `VesselVisit` | `id`, `vessel`, `week`, `scheduledArrival`, `scheduledDeparture`, `plannedArrival` (text), `cutoff` (planned departure + 2 h), `plannedDischarge`, `plannedLoad`; *(now)* `state` (planned, anchorage, approaching, berthed, departing, gone), `arrivedAt`, `berthedAt`, `departedAt`, `delayH` (only once arrived), `overdueH` (before arrival: hours late so far), `anchorageReason`, `dischargeDone`, `loadDone`, `rolled`, `berth` | at start, then each sync | `AE1-W2` |
 | `Berth` | `id`, `index` | at start | `B1` |
 | `YardBlock` | `id`, `row`, `bays`, `capacity` (boxes) | at start | `BA1` |
-| `Equipment` + `QC` / `Truck` / `RTG` | `id`, `kind`; *(now)* `state` (idle, driving, working, waiting, broken, refuel, handover), `reason` (status text), `since`, `fuel` (0 to 1, not for QCs), `movesPerHour` (last 15 min), `order`, `box`, `block`, `idleAlarm`, `lastCompletion` | at start, then each sync | `QC05`, `T21`, `RTG01` |
+| `Equipment` + `QC` / `Truck` / `RTG` | `id`, `kind`; *(now)* `state` (idle, driving, working, waiting, broken, refuel, handover, stopped), `reason` (status text), `since`, `fuel` (0 to 1, not for QCs), `movesPerHour` (last 15 min), `order`, `box`, `block`, `idleAlarm`, `lastCompletion` | at start, then each sync | `QC05`, `T21`, `RTG01` |
 | `Container` | `id`, `origin` (visit id, `…-W0` for boxes already in the yard at the start), `destination`; *(now)* `loc` (vessel, qc, truck, yard, loaded), `bay` | at start, then when it moves | `TCLU0001234` |
 | `WorkOrder` | `id` (`WD…` discharge, `WL…` load), `kind`, `created`, `started`, `completed`, `durationS`, `overdue`, `alarmed`, `rolled`, `rolledAt` | when the vessel berths, updated as it runs | `WD4012` |
-| `Stoppage` + `Breakdown` / `Refuel` / `Handover` | `id` (`BD…`, `RF…`, `HO…`), `kind`, `cause` (e.g. "hydraulic leak", "low fuel", "shift change"), `start`, `end`, `durationS`, `shift`, `ongoing` | when it starts, closed when it ends | `BD13610` |
-| `Alarm` | `id`, `kind` (vessel_at_risk, qc_starved, equipment_idle, yard_hotspot, order_overdue), `at`, `time`, `shift`, `target`, `summary`, `block` | when it fires | `AL28255` |
+| `Stoppage` + `Breakdown` / `Refuel` / `Handover` / `WeatherStop` / `Restow` / `Twistlock` / `NoCrew` | `id` (`BD…`, `RF…`, `HO…`, `WX…`, `RS…`, `TL…`, `NC…`), `kind` (`breakdown`, `refuel`, `handover`, `weather`, `restow`, `twistlock`, `nocrew`), `cause` (e.g. "hydraulic leak", "low fuel", "shift change", "high wind 64 km/h", "2 boxes stowed on top", "twistlock jammed", "no gang ordered", "gang did not turn up", "driver did not turn up"), `start`, `end`, `durationS`, `shift`, `box` (restow and twistlock), `ongoing` | when it starts, closed when it ends | `BD13980` |
+| `Storm` | `id` (`ST…`), `start`, `end`, `windKph`, `ongoing` | when the wind goes over the QC limit, closed when it drops | `ST1` |
+| `Shift` | `id` (`SH…`), `n`, `start`, `end`, `time`, `gangsOrdered`, `gangsPresent`, `driversOrdered`, `driversPresent` | at the shift's start | `SH5` |
+| `Alarm` | `id`, `kind` (vessel_at_risk, qc_starved, equipment_idle, yard_hotspot, yard_productivity, order_overdue), `at`, `time`, `shift`, `target`, `summary`, `block` | when it fires | `AL28255` |
 | `Cause` | `id` | at start (`yard full`), or merged for a wait with no other place to hang | `yard full` |
 | `Incident` | `id` (= the stoppage id), `kind`, `cause`, `machine`, `machineKind`, `start`, `end`, `ongoing`, `durationMin`, `trucksHeld`, `qcsHeld`, `minutesHeld`, `vessels`, `blocks`, `summary`, `sig` (12-number vector) | each sync while the stoppage lasts, once more when it ends | `BD13610` |
 | `Explanation` | `id`, `at`, `time`, `run`, `about`, `question`, `text`, `recommendations`, `summary` | by the agent's `record_explanation` tool | `EX0001` |
@@ -111,7 +120,7 @@ Times are simulation seconds from Monday 00:00 of week 1. Properties marked *(no
 | `OF_SERVICE` | VesselVisit → Service | | The call belongs to this service. |
 | `AT_BERTH` | VesselVisit → Berth, QC → Berth | | Where the visit lies once it is alongside; the QC's fixed berth. |
 | `WORKS_FOR` | Truck → QC | | Each QC has its own pool of trucks. |
-| `ASSIGNED_TO` | RTG → YardBlock | | The blocks an RTG serves. |
+| `ASSIGNED_TO` | RTG → YardBlock | | The RTG's own blocks, from the plan. |
 | `ARRIVED_ON` | Container → VesselVisit | | The inbound visit (missing for boxes already in the yard at the start). |
 | `DEPARTS_ON` | Container → VesselVisit | | The outbound visit; moved to the next call when the box rolls. |
 | `ROLLED_FROM` | Container → VesselVisit | `at` | The visit that left without it. |
@@ -129,8 +138,13 @@ Times are simulation seconds from Monday 00:00 of week 1. Properties marked *(no
 | `WAITED_ON` | Equipment → WorkOrder, VesselVisit, QC or Cause | `start`, `end`, `durationS`, `reason`, `on` (QC, Truck, RTG, Vessel, Yard), `place`, `order`, `shift`, `block`, `inferred` | **A fact**: a finished wait of 30 s or more. `on` is the kind of thing waited for; `place` is the QC the machine queued at or the yard block it stood at. Attached to the work order when there is one, else to the outbound vessel (waiting for cargo), else to the QC, else to a `Cause`. `inferred` is set once a rule has used it. |
 | `WAITING_ON` | Equipment → WorkOrder, VesselVisit or Equipment | `since`, `reason`, `on`, `place`, `order` | **A fact** about a wait still open. Deleted and rewritten at every sync. |
 | `WORKING_ON` | Equipment → WorkOrder | | Busy with this order right now. Rewritten at every sync. |
-| `HAD` | Equipment → Stoppage | | A breakdown, refuel or handover of that machine. |
-| `RAISED_ON` | Alarm → Equipment, VesselVisit or WorkOrder | | What the alarm fired on: a vessel for `vessel_at_risk`, a QC for `qc_starved` and `equipment_idle`, an RTG for `yard_hotspot`, a work order for `order_overdue`. |
+| `HAD` | Equipment → Stoppage | | A stoppage of that machine: breakdown, refuel, handover, weather stop, restow, jammed twistlock or no crew. |
+| `IN_SHIFT` | Stoppage:NoCrew → Shift | | The shift the machine had no crew in. |
+| `CREWED` | Shift → RTG | | The RTG had a gang in that shift. |
+| `COVERS` | RTG → YardBlock | | *(now)* The RTG working that block: its own, or the nearest RTG with a gang while its own has none. Replaced at each sync. |
+| `ON_VISIT` | Stoppage → VesselVisit | | A restow or jammed twistlock: the vessel visit whose stowage plan caused it. |
+| `DURING` | Stoppage → Storm | | A weather stop: the storm it happened in. |
+| `RAISED_ON` | Alarm → Equipment, VesselVisit, WorkOrder or Shift | | What the alarm fired on: a vessel for `vessel_at_risk`, a QC for `qc_starved` and `equipment_idle`, an RTG for `yard_hotspot`, a work order for `order_overdue`, a shift for `yard_productivity`. |
 
 ### Inferred causality
 
@@ -145,7 +159,7 @@ The rules, all in `src/graph/infer.ts`:
 |---|---|---|---|
 | `same work order` | finished waits | a QC waited (`on: 'Truck'`) while on order WD123, and WD123's truck `LEG` went to T21; or a truck waited (`on: 'RTG'`) on WL456 and its RTG `LEG` went to RTG01 | QC → T21, truck → RTG01 |
 | `queued at the QC` | finished and open | a truck waited with `on: 'QC'`, `place: 'QC05'` | truck → QC05 |
-| `RTG of the block` | open | a truck stands at block BA1 (`on: 'RTG'`, `place: 'BA1'`); RTG01 is `ASSIGNED_TO` BA1 | truck → RTG01 |
+| `RTG of the block` | open | a truck stands at block BA1 (`on: 'RTG'`, `place: 'BA1'`); RTG01 `COVERS` BA1 now (its own block, or covering for an RTG without a gang) | truck → RTG01 |
 | `its trucks held up` / `its trucks on their way` | open | QC05 waits for a truck; the trucks that `WORKS_FOR` it and are not idle or queued at it: the stopped or waiting ones if any, otherwise all on their way | QC05 → T21, T24 |
 | `inbound cargo` | finished and open | a truck waits to load for visit V with nothing in the yard; among V's boxes (`DEPARTS_ON` V) whose discharge had not finished when the wait began, most `ARRIVED_ON` visit U | truck → U (two hops through the boxes) |
 | `yard full` | finished and open | a truck found no free slot (`on: 'Yard'`) | truck → `Cause {id: 'yard full'}` |
@@ -165,7 +179,7 @@ The rules, all in `src/graph/infer.ts`:
 
 | Index | On | Used by |
 |---|---|---|
-| `<label>_id` (range) | `id` of Service, VesselVisit, Berth, YardBlock, Equipment, Container, WorkOrder, Alarm, Stoppage, Cause, Clock, Incident, Explanation | every `MATCH … {id: …}` |
+| `<label>_id` (range) | `id` of Service, VesselVisit, Berth, YardBlock, Equipment, Container, WorkOrder, Alarm, Stoppage, Cause, Clock, Storm, Shift, Incident, Explanation | every `MATCH … {id: …}` |
 | `incident_sig` (vector, 12 dimensions, cosine) | `Incident.sig` | "like this before" |
 | `memory_text` (full-text) | `summary` and `text` of Incident, Explanation and Alarm | the agent's recall, the query console |
 
@@ -189,14 +203,15 @@ The incident signature is plain features, not a text embedding, so it needs no m
 | Nodes | | Relationships | |
 |---|---|---|---|
 | Container | 41,086 | ARRIVED_ON | 35,500 |
-| WorkOrder | 8,664 | DEPARTS_ON | 35,406 |
-| Stoppage | 653 (92 breakdowns, 123 refuels, 438 handovers) | LEG | 20,476 |
-| Alarm | 547 | WAITED_ON | 13,660 |
-| Incident | 215 | WAITED_FOR | 13,655 |
-| Equipment | 66 (9 QCs, 45 trucks, 12 RTGs) | MOVES, FOR_VISIT, PLANNED_ON | 8,664 each |
-| VesselVisit | 36 | AT_BLOCK | 6,899 |
-| YardBlock | 24 | IN_BLOCK | 5,927 |
-| Service | 12 | HAD | 653 |
-| Berth | 3 | RAISED_ON | 547 |
+| WorkOrder | 8,676 | DEPARTS_ON | 35,448 |
+| Stoppage | 778 (119 breakdowns, 115 refuels, 443 handovers, 56 restows, 10 twistlocks, 35 no crew) | LEG | 19,749 |
+| Alarm | 639 | WAITED_ON | 13,663 |
+| Incident | 335 | WAITED_FOR | 13,650 |
+| Equipment | 66 (9 QCs, 45 trucks, 12 RTGs) | MOVES, FOR_VISIT, PLANNED_ON | 8,676 each |
+| VesselVisit | 36 | AT_BLOCK | 6,689 |
+| YardBlock | 24 | IN_BLOCK | 5,911 |
+| Shift | 13 | HAD | 778 |
+| Service | 12 | CREWED | 138 |
+| Berth | 3 | RAISED_ON | 639 |
 
-Of the 13,660 wait facts, all but 5 have an inferred `WAITED_FOR` (8,413 trucks waiting for an RTG and 2,199 QCs waiting for a truck by `same work order`, 3,043 trucks by `queued at the QC`). The other two stores are listed in `stores/stores.json`.
+Of the 13,663 wait facts, all but 13 have an inferred `WAITED_FOR` (8,471 trucks waiting for an RTG and 2,503 QCs waiting for a truck by `same work order`, 2,671 trucks by `queued at the QC`, 5 trucks by `inbound cargo`). There is no storm in the first three days of seed 7 (the first is around day 7), so this store has no `Storm` yet; `stores/heavy` has more of everything. The other two stores are listed in `stores/stores.json`.

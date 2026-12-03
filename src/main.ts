@@ -6,7 +6,7 @@ import { MapRenderer, STATE_COLORS } from './render/map.ts';
 import { Timeline, type TimelineMode } from './render/timeline.ts';
 import { historyHtml } from './render/history.ts';
 import { matrixTable, scheduleSvg, serviceTable, type MatrixMode } from './render/schedule.ts';
-import type { EqKind, EqState, Equipment, QC, RTG, Truck } from './sim/model.ts';
+import { STOPPED_STATES, type EqKind, type EqState, type Equipment, type QC, type RTG, type Truck } from './sim/model.ts';
 import { GraphSync } from './graph/client.ts';
 import { simClock } from './graph/export.ts';
 import { initAgent, initConsole, initTrace, type GraphUiContext } from './graph/ui.ts';
@@ -19,8 +19,8 @@ let speed = Number($<HTMLSelectElement>('speed').value);
 let selected: string | null = null;
 let highlight = new Set<string>();
 let alarmFilter = 'main';
-const ALARM_GROUP: Record<string, string> = { vessel_at_risk: 'vessel', qc_starved: 'qc', equipment_idle: 'qc', yard_hotspot: 'yard', order_overdue: 'order_overdue' };
-const ALARM_TAG: Record<string, string> = { vessel_at_risk: 'vessel at risk', qc_starved: 'QC starved', equipment_idle: 'QC idle', yard_hotspot: 'hotspot', order_overdue: 'slow order' };
+const ALARM_GROUP: Record<string, string> = { vessel_at_risk: 'vessel', qc_starved: 'qc', equipment_idle: 'qc', yard_hotspot: 'yard', yard_productivity: 'yard', order_overdue: 'order_overdue' };
+const ALARM_TAG: Record<string, string> = { vessel_at_risk: 'vessel at risk', qc_starved: 'QC starved', equipment_idle: 'QC idle', yard_hotspot: 'hotspot', yard_productivity: 'yard productivity', order_overdue: 'slow order' };
 const alarmShown = (kind: string) => (alarmFilter === 'main' ? kind !== 'order_overdue' : ALARM_GROUP[kind] === alarmFilter);
 let activeAlarm: string | null = null;
 let matrixMode: MatrixMode = 'plan';
@@ -175,24 +175,42 @@ function renderVessels(): void {
       </div>`;
     });
   $('vessels').innerHTML = rows.join('');
+  const alongside = sim.visits.filter((v) => v.state === 'berthed').length;
+  const anchored = sim.visits.filter((v) => v.state === 'anchorage').length;
+  const next = sim.visits.find((v) => v.state === 'planned');
+  $('berth-brief').textContent = berthOpen
+    ? ''
+    : [`${alongside} alongside`, anchored ? `${anchored} at anchor` : '', next ? `next ${next.vessel} ${fmtTime(next.scheduledArrival)}` : ''].filter(Boolean).join(' · ');
 }
 
-const ORDER: EqState[] = ['working', 'driving', 'waiting', 'idle', 'refuel', 'handover', 'broken'];
+const ORDER: EqState[] = ['working', 'driving', 'waiting', 'idle', 'refuel', 'handover', 'stopped', 'broken'];
 const KIND_LABEL: Record<EqKind, string> = { QC: 'QCs', TRUCK: 'Trucks', RTG: 'RTGs' };
 
+// Equipment by state, in the bar under the header: per kind a stacked bar and the count in each state.
 function renderEquipment(): void {
   const counts = sim.counts();
   $('equipment').innerHTML = (Object.keys(counts) as EqKind[])
     .map((k) => {
       const c = counts[k];
       const total = ORDER.reduce((a, s) => a + c[s], 0);
-      const segs = ORDER.filter((s) => c[s] > 0)
-        .map((s) => `<i title="${c[s]} ${s}" style="width:${(c[s] / total) * 100}%;background:${STATE_COLORS[s]}"></i>`)
-        .join('');
-      const broken = c.broken ? `<span style="color:#f44747">${c.broken}✕</span>` : `${total}`;
-      return `<div class="eqrow"><span>${KIND_LABEL[k]}</span><div class="stack">${segs}</div><span style="text-align:right">${broken}</span></div>`;
+      const shown = ORDER.filter((s) => c[s] > 0);
+      const segs = shown.map((s) => `<i title="${c[s]} ${s}" style="width:${(c[s] / total) * 100}%;background:${STATE_COLORS[s]}"></i>`).join('');
+      const nums = shown.map((s) => `<span class="kn${s === 'broken' ? ' hot' : ''}" title="${c[s]} ${s}"><i style="background:${STATE_COLORS[s]}"></i>${c[s]} ${s}</span>`).join('');
+      return `<div class="kpi"><b>${KIND_LABEL[k]} <small>${total}</small></b><div class="stack">${segs}</div><div class="knums">${nums}</div></div>`;
     })
     .join('');
+}
+
+// Berth plan: collapsible; collapsed, its heading keeps a one-line summary.
+let berthOpen = true;
+try { berthOpen = localStorage.getItem('berthPlanOpen') !== '0'; } catch { /* storage blocked */ }
+function setBerthOpen(open: boolean): void {
+  berthOpen = open;
+  $('vessels').hidden = !open;
+  $('berth-panel').classList.toggle('collapsed', !open);
+  $('berth-toggle').setAttribute('aria-expanded', String(open));
+  try { localStorage.setItem('berthPlanOpen', open ? '1' : '0'); } catch { /* storage blocked */ }
+  renderVessels();
 }
 
 let lastAlarmRender = '';
@@ -241,12 +259,15 @@ function renderSelected(): void {
   }
   if (eq.kind === 'RTG') {
     const r = eq as RTG;
-    rows.push(['Blocks', r.blocks.map((b) => b.id).join(', ')]);
+    const own = r.homeBlocks.map((b) => b.id).join(', ');
+    const covers = r.blocks.filter((b) => !r.homeBlocks.includes(b)).map((b) => b.id);
+    rows.push(['Blocks', r.crewOff ? `${own} (covered by others: no gang this shift)` : own + (covers.length ? ` + covering ${covers.join(', ')}` : '')]);
     rows.push(['Queue', `${r.queue.length} trucks`]);
   }
+  if (eq.kind === 'TRUCK' && eq.crewOff) rows.push(['Crew', 'no driver this shift']);
   rows.push(['Last task done', fmtDur(sim.now - eq.lastCompletion) + ' ago']);
   rows.push(['Moves/h', `${Math.round(sim.movesPerHour(eq))}`]);
-  const stopped = eq.state === 'broken' || eq.state === 'refuel' || eq.state === 'handover';
+  const stopped = STOPPED_STATES.includes(eq.state);
   $('selected').innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
     <div class="sel-actions"><button data-act="trace">Trace its delays</button><button data-act="ask">Ask the agent why</button><button data-act="query">Query it</button>${
       stopped ? `<button data-act="impact">Show its impact</button><button data-act="ask-impact">Ask the agent what it affects</button>` : ''
@@ -307,6 +328,8 @@ function setSched(open: boolean): void {
   if (open) renderSchedule();
 }
 $('sched-btn').addEventListener('click', () => setSched(!schedOpen));
+$('berth-toggle').addEventListener('click', () => setBerthOpen(!berthOpen));
+setBerthOpen(berthOpen);
 $('sched-close').addEventListener('click', () => setSched(false));
 document.querySelectorAll<HTMLButtonElement>('#matrix-tabs button').forEach((b) =>
   b.addEventListener('click', () => {

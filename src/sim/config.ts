@@ -12,6 +12,8 @@ export interface AlarmConfig {
   /** Yard hotspot: this many trucks queued at one RTG, each for at least hotspotMin. */
   hotspotTrucks: number;
   hotspotMin: number;
+  /** Yard productivity: crewed RTGs average under this many moves per hour over the last hour, while vessels work. */
+  yardMovesPerRtgHour: number;
   /** Slow order: open longer than this percentile of the same kind of order over the last orderWindowH, and never under orderFloorMin. */
   orderPercentile: number;
   orderWindowH: number;
@@ -66,18 +68,53 @@ export interface SimConfig {
   callVariation: number;
   /** A box needs at least this long in the yard between its two vessels. */
   connectionH: number;
+  /**
+   * Hot transshipment: this share of a call's boxes for another service go to that service's vessel already
+   * alongside (berthed before it, leaving at least minH after it arrives), instead of its next call. Those
+   * vessels work together, and a delay discharging one can hold up the other's loading.
+   */
+  hotTransship: { share: number; minH: number };
+  /**
+   * What the terminal does about a long breakdown ("Try the fix"). Off by default: the plain run is the
+   * baseline. qcCover: the other QCs on the vessel spread over the broken QC's bays, joined by an idle QC
+   * from the next berth if there is one (each shifts along the quay towards the gap). rtgCover: the broken
+   * RTG's blocks go to a spare RTG (spareRtgs, with a standby gang) or the nearest RTG with a gang.
+   * Applied to breakdowns of at least minRepairMin, or only to the stoppage ids in `only`.
+   */
+  fixes: { qcCover: boolean; rtgCover: boolean; spareRtgs: number; minRepairMin: number; only: string[] | null };
   /** Planned QC moves per hour, used to size each service's berth window. */
   plannedQcMovesPerHour: number;
+  /** Planned RTG moves per hour, used to say how many gangs the yard's work needs. */
+  plannedRtgMovesPerHour: number;
   /** Arrival delays: share on time (within an hour), share a few hours late, the rest very late. */
   delay: { onTime: number; late: number; lateH: [number, number]; veryLateH: [number, number] };
   /** A vessel still waiting for cargo leaves this long after its planned departure; the rest rolls to the next call. */
   cutoffGraceH: number;
 
-  // Shifts and alarms
+  // Shifts, crews and alarms
   shiftH: number;
+  /**
+   * Crews ordered per shift. rtgGangs: RTG gangs ordered for each shift of the day (00-06, 06-12, …); an RTG
+   * without a gang stands still and its blocks are covered by the nearest RTG with one. Each gang and each truck
+   * driver turns up with the given probability (their own stream per shift). Gang counts are for a fleet of 12
+   * RTGs and scale with the fleet.
+   */
+  crews: { rtgGangs: number[]; gangShowUp: number; driverShowUp: number };
   handoverMin: number;
   /** Alarms. See checkAlarms in terminal.ts. */
   alarms: AlarmConfig;
+
+  /** Storms: QCs stop while the wind is over their limit. Drawn per week from their own stream. */
+  weather: { stormsPerWeek: number; durationH: [number, number]; windKph: [number, number] };
+  /** Stowage plans: a share of calls has a bad plan, with more boxes to dig out (restow) and stuck twistlocks. */
+  vesselPlan: {
+    badShare: number;
+    /** Share of a call's boxes that need restows, for a good and a bad plan. */
+    restow: [number, number];
+    /** Share of a call's discharged boxes with a jammed twistlock, for a good and a bad plan. */
+    twistlock: [number, number];
+    twistlockMin: [number, number];
+  };
 
   // Breakdowns and fuel
   breakdown: { qc: BreakdownSpec; truck: BreakdownSpec; rtg: BreakdownSpec };
@@ -119,7 +156,10 @@ export const DEFAULT_CONFIG: SimConfig = {
   maxMoves: 2000,
   callVariation: 0.15,
   connectionH: 8,
+  hotTransship: { share: 0.05, minH: 10 },
+  fixes: { qcCover: false, rtgCover: false, spareRtgs: 0, minRepairMin: 30, only: null },
   plannedQcMovesPerHour: 25,
+  plannedRtgMovesPerHour: 10,
   delay: { onTime: 0.55, late: 0.33, lateH: [2, 12], veryLateH: [12, 36] },
   cutoffGraceH: 2,
 
@@ -135,7 +175,12 @@ export const DEFAULT_CONFIG: SimConfig = {
     orderPercentile: 0.95,
     orderWindowH: 2,
     orderFloorMin: 10,
+    yardMovesPerRtgHour: 5,
   },
+  crews: { rtgGangs: [10, 12, 12, 11], gangShowUp: 0.95, driverShowUp: 0.97 },
+
+  weather: { stormsPerWeek: 1.5, durationH: [1.5, 5], windKph: [55, 80] },
+  vesselPlan: { badShare: 0.2, restow: [0.004, 0.06], twistlock: [0.002, 0.012], twistlockMin: [5, 20] },
 
   breakdown: {
     qc: { mtbfH: 60, mttrMin: [30, 120] },

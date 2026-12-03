@@ -2,11 +2,15 @@
 // Names follow TIC 4.0 where it has one (CarrierVisit, CHE, JobOrder, Task, Cargo).
 
 import type { BlockGeom, Motion } from './layout.ts';
+import type { Rng } from './config.ts';
 
 export type EqKind = 'QC' | 'TRUCK' | 'RTG';
 
 /** Equipment states. working/idle come from TIC 4.0; breakdown, refuel and handover are our extension. */
-export type EqState = 'idle' | 'driving' | 'working' | 'waiting' | 'broken' | 'refuel' | 'handover';
+export type EqState = 'idle' | 'driving' | 'working' | 'waiting' | 'broken' | 'refuel' | 'handover' | 'stopped';
+
+/** States in which a machine cannot work for reasons of its own (or the weather), not because it waits for another. */
+export const STOPPED_STATES: readonly EqState[] = ['broken', 'refuel', 'handover', 'stopped'];
 
 export interface Equipment {
   id: string;
@@ -20,6 +24,14 @@ export interface Equipment {
   motion: Motion;
   fuel: number;
   nextBreakdownAt: number;
+  /** No crew this shift: stops at its next decision point (or now, if idle) until the shift ends. */
+  crewOff: boolean;
+  /** The 'nocrew' stoppage under way, if any. */
+  crewStop: EquipmentEvent | null;
+  /** Broken and covered under a fix (see SimConfig.fixes): its work has gone to other machines until repaired. */
+  outOfService?: boolean;
+  /** This machine's own stream for breakdowns, repairs, refuel and handover times (see streams.ts). */
+  luck: Rng;
   handoverDue: boolean;
   busy: boolean;
   /** Last time it finished a task, for the idle alarm. */
@@ -50,6 +62,9 @@ export interface QC extends Equipment {
   truckQueue: Truck[];
   trucks: Truck[];
   done: boolean;
+  /** Under a fix: the QC out of service this one came from another berth to cover, and whether it is leaving. */
+  helping?: QC;
+  leaving?: boolean;
 }
 
 export interface Truck extends Equipment {
@@ -73,7 +88,12 @@ export interface RtgRequest {
 
 export interface RTG extends Equipment {
   kind: 'RTG';
+  /** The blocks it serves now: its own, plus any it covers for an RTG without a gang. */
   blocks: Block[];
+  /** Its own blocks. */
+  homeBlocks: Block[];
+  /** A spare RTG with a standby gang, no blocks of its own, sent to cover a broken RTG's blocks. */
+  spare?: boolean;
   block: Block;
   queue: RtgRequest[];
   serving: RtgRequest | null;
@@ -99,6 +119,10 @@ export interface Container {
   bay: number;
   vesselBay: number;
   reserved: boolean;
+  /** Bad stowage: boxes on top to move away and back before this one can be lifted (0 for most boxes). */
+  restow: number;
+  /** A twistlock that jams when this box is discharged: minutes the QC stops (0 for most boxes). */
+  twistlockMin: number;
 }
 
 export type VisitState = 'planned' | 'anchorage' | 'approaching' | 'berthed' | 'departing' | 'gone';
@@ -141,6 +165,8 @@ export interface Visit {
   departedAt: number | null;
   inbound: Container[];
   outbound: Container[];
+  /** The stowage plan was wrong (ground truth: more restows and jammed twistlocks). */
+  badPlan: boolean;
   dischargeDone: number;
   loadDone: number;
   orders: WorkOrder[];
@@ -220,10 +246,25 @@ export interface ActivityRecord {
 
 export interface EquipmentEvent {
   id: string;
-  kind: 'breakdown' | 'refuel' | 'handover';
+  kind: EquipmentEventKind;
   eq: Equipment;
   start: number;
   end: number;
+  /** Weather: the storm; restow and twistlock: the vessel visit and box. */
+  storm?: string;
+  visit?: string;
+  box?: string;
+  cause?: string;
+}
+
+export type EquipmentEventKind = 'breakdown' | 'refuel' | 'handover' | 'weather' | 'restow' | 'twistlock' | 'nocrew';
+
+/** A storm: QCs stop between start and end. */
+export interface Storm {
+  id: string;
+  start: number;
+  end: number;
+  windKph: number;
 }
 
 /**
@@ -231,7 +272,7 @@ export interface EquipmentEvent {
  * its planned rate. equipment_idle: a QC with work that completed nothing (QCs only). yard_hotspot: trucks
  * queued at one RTG. order_overdue: a move slower than nearly all recent moves of its kind.
  */
-export type AlarmKind = 'vessel_at_risk' | 'qc_starved' | 'equipment_idle' | 'yard_hotspot' | 'order_overdue';
+export type AlarmKind = 'vessel_at_risk' | 'qc_starved' | 'equipment_idle' | 'yard_hotspot' | 'yard_productivity' | 'order_overdue';
 
 export interface Alarm {
   id: string;

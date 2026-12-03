@@ -16,7 +16,9 @@ import { Terminal } from '../src/sim/terminal.ts';
 import { runKey, scenarioById, scenarioConfig } from '../src/sim/scenarios.ts';
 import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts';
 import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
+import { COST_RATES, COST_SOURCES } from '../src/graph/cost.ts';
 import { explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
+import { tryFix } from '../src/sim/whatif.ts';
 
 const require = createRequire(import.meta.url);
 const { Database } = require('@relate/relate');
@@ -226,6 +228,23 @@ export class AgentSidecar {
             return asText({ saved: rec.id });
           },
         ),
+        tool(
+          'try_fix',
+          'Re-run the terminal simulation twice, as it happened and with a fix for one QC or RTG breakdown (QC: the other QCs on the vessel spread over its bays, joined by an idle QC from the next berth if there is one; RTG: a spare RTG with a standby gang takes its blocks), to 4 h after the repair, and compare moves, waiting, cost and boxes rolled terminal-wide. A projection: it runs past the current time. Use it to put a measured number on a recommendation.',
+          { stoppage: z.string().describe('Breakdown id (BD…) of a QC or an RTG') },
+          async ({ stoppage }) => {
+            const sim = this.sim!;
+            const ev = sim.equipmentEvents.find((e) => e.id === stoppage);
+            if (!ev || ev.start > sim.now || ev.kind !== 'breakdown' || (ev.eq.kind !== 'QC' && ev.eq.kind !== 'RTG')) return asText({ error: `${stoppage} is not a QC or RTG breakdown so far` });
+            const t = performance.now();
+            const r = tryFix(sim.cfg, { id: ev.id, machine: ev.eq.id, start: ev.start }, Math.max(sim.now, ev.end) + 4 * 3600);
+            const brief = (x: typeof r.asRun) => ({ moves: x.moves, waitMin: Object.fromEntries(Object.entries(x.waitMin).map(([k, v]) => [k, Math.round(v)])), costUsd: Math.round(x.cost.total), rolled: x.rolled, vessels: x.vessels.map((v) => ({ id: v.id, movesLeft: v.left, departed: v.departedAt === null ? null : simClock(v.departedAt) })) });
+            const out = { stoppage: r.stoppage, machine: r.machine, fix: r.action, from: simClock(r.from), to: simClock(r.horizon), asRun: brief(r.asRun), withFix: brief(r.withFix), savedUsd: Math.round(r.asRun.cost.total - r.withFix.cost.total), log: r.log.slice(0, 6) };
+            emit({ type: 'tool_result', name: 'try_fix', env: { rows: [out], rowCount: 1, elapsed_ms: performance.now() - t } });
+            return asText(out);
+          },
+          { annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } },
+        ),
       ],
     });
     // relate's own MCP server over the store on disk, read-only.
@@ -286,25 +305,30 @@ Rules of the terminal:
 - Scenario: ${scenarioById(c.scenario).name}. ${scenarioById(c.scenario).description}
 - Discharge: QC lifts the box off the vessel, sets it on a truck, the truck drives to a yard block, an RTG stacks it. Load is the reverse: a truck is sent to the box's block, the RTG picks the box onto it, the truck drives to the QC, the QC puts it on the vessel.
 - Each QC has ${c.trucksPerQc} trucks of its own. Each RTG serves ${c.blocksPerRtg} block(s); moving between blocks takes ${Math.round(c.rtgBlockChangeS / 60)} min.
-- Alarms (Alarm.kind): vessel_at_risk when a berthed vessel's forecast finish (moves left at its gross rate over the last hour) passes its planned stay, counted from berthing, by ${c.alarms.vesselRiskMin} min, and again at each further ${c.alarms.vesselRiskMin} min; qc_starved when a working QC makes under ${Math.round(c.alarms.qcStarvedShare * 100)}% of the planned ${c.plannedQcMovesPerHour} moves/h over ${c.alarms.qcStarvedWindowMin} min without being stopped itself; equipment_idle when a QC with work completes nothing for ${c.alarms.qcIdleMin} min; yard_hotspot when ${c.alarms.hotspotTrucks}+ trucks have queued at one RTG for ${c.alarms.hotspotMin}+ min; order_overdue when a move is slower than ${Math.round(c.alarms.orderPercentile * 100)}% of the same kind of move over the last ${c.alarms.orderWindowH} h (never under ${c.alarms.orderFloorMin} min). Vessel at risk is the one that matters most; trace it to the QC and then to the root cause.
-- Equipment breaks down, refuels (trucks and RTGs) and hands over at each shift change (${c.handoverMin} min).
+- Alarms (Alarm.kind): vessel_at_risk when a berthed vessel's forecast finish (moves left at its gross rate over the last hour) passes its planned stay, counted from berthing, by ${c.alarms.vesselRiskMin} min, and again at each further ${c.alarms.vesselRiskMin} min; qc_starved when a working QC makes under ${Math.round(c.alarms.qcStarvedShare * 100)}% of the planned ${c.plannedQcMovesPerHour} moves/h over ${c.alarms.qcStarvedWindowMin} min without being stopped itself; equipment_idle when a QC with work completes nothing for ${c.alarms.qcIdleMin} min; yard_hotspot when ${c.alarms.hotspotTrucks}+ trucks have queued at one RTG for ${c.alarms.hotspotMin}+ min; yard_productivity (raised on a Shift, once a shift) when, an hour into the shift with vessels working, the RTGs with a gang average under ${c.alarms.yardMovesPerRtgHour} moves/h: too many gangs for the work reaching the yard (plan is ${c.plannedRtgMovesPerHour} moves/h per RTG); order_overdue when a move is slower than ${Math.round(c.alarms.orderPercentile * 100)}% of the same kind of move over the last ${c.alarms.orderWindowH} h (never under ${c.alarms.orderFloorMin} min). Vessel at risk is the one that matters most; trace it to the QC and then to the root cause.
+- Equipment breaks down, refuels (trucks and RTGs) and hands over at each shift change (${c.handoverMin} min). QCs stop in storms (wind over their limit; about ${c.weather.stormsPerWeek} a week). A wrong stowage plan makes a QC restow (move boxes stowed on top away and back) and jam twistlocks; these are the vessel's fault, not the crane's: blame the vessel visit (ON_VISIT) and say so.
 - A vessel leaves at its cut-off (planned departure + ${c.cutoffGraceH} h) when the only boxes left to load have not reached the yard, usually because the vessel bringing them is late. Those boxes roll to the service's next call.
-- Root causes are what a chain of waits ends in: a breakdown, a refuel, a shift handover, an RTG busy elsewhere (too few RTGs for the blocks), a late vessel whose boxes have not arrived, a full yard, or simply too many trucks queuing at one place.
+- Root causes are what a chain of waits ends in: a breakdown, a refuel, a shift handover, a storm, a bad stowage plan (restows, jammed twistlocks), an RTG busy elsewhere (too few RTGs for the blocks), a late vessel whose boxes have not arrived, a full yard, or simply too many trucks queuing at one place.
 
 How to work:
 - Start from the thing asked about. For equipment, read its current state and WAITING_FOR, then its WAITED_FOR waits and HAD stoppages in the period asked (default: the last hour, WHERE w.end > $now - 3600). Follow WAITED_FOR from what it waited for, within the same time window, until you reach a stoppage, a vessel or a Cause. WAITED_FOR and WAITING_FOR are inferred by rules from the observed wait facts (WAITED_ON / WAITING_ON); say which rule linked a step when it matters (w.rule), and check the facts if a link looks doubtful. An alarm says only what fired: start from what it was RAISED_ON (for a vessel, the QCs that worked it in the hour before) and trace from there.
 - At every step of the chain also check WAITING_FOR and the machine's state: a wait that is still open is only a WAITING_FOR edge, not a WAITED_FOR yet. Never call a machine "busy" while it is itself waiting or broken; keep following until the chain ends, e.g. "QC05 is waiting because T21 is waiting because RTG01 is broken down (62 min so far)". A machine is only the root cause as "busy" when it had no wait and no stoppage in that time and others queued for it.
 - For a vessel visit, compare planned and actual arrival (delayH or overdueH), time at anchorage (berthedAt - arrivedAt), productivity of its QCs (LEG counts per hour), the waits of its QCs and their trucks, and boxes rolled.
 - Quantify: minutes lost per cause, number of alarms, moves per hour. Prefer aggregates and LIMIT; one statement per call; use parameters.
+- Cross-vessel knock-on (blast radius): some transshipment boxes go to a vessel already alongside, so a vessel slow to discharge holds up another's loading. From a slowed vessel V, find the connecting vessels W through (V)<-[:ARRIVED_ON]-(:Container)-[:DEPARTS_ON]->(W), how many of those boxes are still aboard (Container.loc 'vessel'), V's discharge left (plannedDischarge - dischargeDone) at its last hour's rate, and W's cut-off; trucks of W's QCs WAITED_FOR / WAITING_FOR V (rule 'inbound cargo') show it is already biting. Say which boxes may roll and which vessel may leave late, and follow W's own connections one hop further if W is at risk. In a cause trace, a truck waiting for V leads to V's QCs and why they were slow.
 - For the impact of a stoppage (forward, from the root cause): find who is WAITING_FOR the stopped machine now and who WAITED_FOR it since the stoppage started, then who waited for those, up to the QCs and the vessel visits they work. A truck held up means its QC (WORKS_FOR) is next. For an RTG, count the boxes still in its blocks (loc 'yard', IN_BLOCK) per departing vessel and compare each vessel's cut-off with when the RTG is likely back: the average durationS of finished stoppages of the same kind for that machine type is the estimate. Say which boxes are at risk of rolling.
 - Memory: when the root is a breakdown or refuel, look up similar past incidents with the incident_sig vector index (from the Incident with the stoppage's id) and any Explanation that BLAMES them, and say whether this happened before and what was advised then. Use the memory_text full-text index to find what was concluded earlier about a machine or vessel. When you have your answer, call record_explanation once: about = the id asked about, a two or three sentence explanation with the chain, your recommendations, and the root causes it blames by id (stoppage ids like BD… where there is one) with minutes.
 - After the cause, recommend what the shift manager can do now, ranked by how much waiting it saves, and back each one with numbers from the graph. Typical actions:
   - Broken or refuelling RTG: send another RTG to cover its block(s): find RTGs that are idle or have little queued work (state, WAITING_FOR and recent LEG counts, (:RTG)-[:ASSIGNED_TO]->(:YardBlock)), and say what it would leave uncovered; or bring a spare crane in if none can be spared.
+  - Short of crew (a NoCrew stoppage, or a busy RTG covering blocks whose own RTG had no gang): compare Shift.gangsOrdered and gangsPresent with the work ahead (yard boxes for vessels alongside or due within 12 h, by block) and recommend how many RTG gangs to order for the next shift, e.g. 'order 1 extra RTG gang for the 18:00 shift'. A NoCrew stoppage's cause says whether the gang was not ordered or did not turn up.
+  - Yard productivity drop: too many gangs for the work; say how many the next shift needs at ${c.plannedRtgMovesPerHour} moves/h each and how many could be released or moved.
   - Resequence the vessel: load first from blocks whose RTG is working, while the broken one is repaired. Find the vessel's boxes still in the yard and their blocks ((:Container {loc: 'yard'})-[:DEPARTS_ON]->(:VesselVisit), -[:IN_BLOCK]->(:YardBlock)) and count how many could be loaded meanwhile.
   - Too many trucks queued at one RTG or QC: move trucks to another QC, or spread the plan across more blocks.
   - Late feeder vessel: say which boxes and connecting vessels are at risk of rolling, by the cut-off.
   - Broken QC: move its trucks to the other QCs on the vessel and say what that does to the planned departure.
   The simulation does not carry out these actions; say so if asked, and say they are advice.
+- Try the fix: for a QC or RTG breakdown that matters, call try_fix with its id before recommending cover. It re-runs the terminal with and without the cover and gives moves, waiting and cost both ways; quote the measured saving, and if the fix did not help (it can, e.g. a QC pulled from the next berth slows that vessel), say so and recommend something else.
+- Cost: put a dollar figure on each root cause and on each recommendation (what it would save), with these rates (US$; some sourced, some assumptions, say so if asked): labour $${COST_RATES.labourPerHour} per person-hour, ${COST_RATES.crew.QC} people per QC and 1 per RTG or truck, paid while the machine waits or stands (not for a machine without a crew); fuel/power while waiting: RTG ${COST_RATES.idleDieselPerHour.RTG} L/h and truck ${COST_RATES.idleDieselPerHour.Truck} L/h of diesel at $${COST_RATES.dieselPerLitre}/L, QC ${COST_RATES.idlePowerKWhPerHour.QC} kWh/h at $${COST_RATES.powerPerKWh}/kWh, none for a broken machine; lost productivity: a QC with work that waits or stands loses ${COST_RATES.qcMovesPerHour} moves an hour, each valued at the operator's cost per move of $${COST_RATES.costPerMove}. Count lost moves on QCs only (a yard or truck delay costs moves only through the QC it holds up), so a root cause costs the QC minutes it explains at about $${Math.round(COST_RATES.crew.QC * COST_RATES.labourPerHour + COST_RATES.qcMovesPerHour * COST_RATES.costPerMove)}/h plus the truck and RTG minutes at about $${Math.round(COST_RATES.labourPerHour)}/h. Give the total and the split (labour, fuel/power, moves lost). Basis of the rates: ${COST_SOURCES.map((c) => `${c.rate} ${c.value} (${c.basis})`).join('; ')}.
 - Answer in plain English for a terminal operations manager, short. Name equipment, vessels and boxes by id, give the chain as A → B → root cause, say which data supports each claim and how sure you are.`;
   }
 
@@ -332,7 +356,7 @@ How to work:
         options: {
           mcpServers: this.mcpServers(),
           tools: [],
-          allowedTools: this.mcpCommand ? ['mcp__relate', 'mcp__memory__record_explanation'] : ['mcp__relate__get_schema', 'mcp__relate__read_cypher', 'mcp__memory__record_explanation'],
+          allowedTools: this.mcpCommand ? ['mcp__relate', 'mcp__memory__record_explanation', 'mcp__memory__try_fix'] : ['mcp__relate__get_schema', 'mcp__relate__read_cypher', 'mcp__memory__record_explanation', 'mcp__memory__try_fix'],
           permissionMode: 'dontAsk',
           strictMcpConfig: true,
           settingSources: [],

@@ -7,6 +7,8 @@
 //   (:Service)-[:TRANSSHIPS_TO {boxesPerCall}]->(:Service)
 //   (:VesselVisit)-[:OF_SERVICE]->(:Service), (:VesselVisit)-[:AT_BERTH]->(:Berth)
 //   (:Equipment:QC)-[:AT_BERTH]->(:Berth), (:Equipment:Truck)-[:WORKS_FOR]->(:QC), (:Equipment:RTG)-[:ASSIGNED_TO]->(:YardBlock)
+//   (:RTG)-[:COVERS]->(:YardBlock)   now, replaced at every sync (another RTG covers a block whose own RTG has no gang)
+//   (:Shift {n, start, end, gangsOrdered, gangsPresent, driversOrdered, driversPresent})-[:CREWED]->(:RTG)
 //   (:Container)-[:ARRIVED_ON]->(:VesselVisit), (:Container)-[:DEPARTS_ON]->(:VesselVisit), (:Container)-[:ROLLED_FROM]->(:VesselVisit)
 //   (:Container)-[:IN_BLOCK]->(:YardBlock)
 //   (:WorkOrder)-[:MOVES]->(:Container), -[:FOR_VISIT]->(:VesselVisit), -[:PLANNED_ON]->(:QC)
@@ -19,14 +21,26 @@
 //   (:Equipment)-[:WAITED_FOR {start, end, durationS, reason, shift, block, inferred: true, rule}]->(:Equipment|:VesselVisit|:Cause)
 //   (:Equipment)-[:WAITING_FOR {since, reason, inferred: true, rule}]->(...)   now, replaced at every sync
 //   (:Equipment)-[:WORKING_ON]->(:WorkOrder)             now, replaced at every sync
-//   (:Equipment)-[:HAD]->(:Stoppage:Breakdown|:Refuel|:Handover {id, kind, cause, start, end, durationS, ongoing})
+//   (:Equipment)-[:HAD]->(:Stoppage:Breakdown|:Refuel|:Handover|:WeatherStop|:Restow|:Twistlock|:NoCrew {id, kind, cause, start, end, durationS, ongoing})
+//   (:Stoppage)-[:ON_VISIT]->(:VesselVisit), -[:DURING]->(:Storm), (:Stoppage:NoCrew)-[:IN_SHIFT]->(:Shift)
 //   (:Incident {summary, sig})-[:OF]->(:Stoppage), -[:ON]->(:Equipment), -[:AT_BLOCK]->(:YardBlock), -[:DELAYED]->(:VesselVisit)   see memory.ts
 //   (:Explanation {text, recommendations})-[:EXPLAINS]->(...), -[:BLAMES {minutes}]->(...)   written by the agent, see memory.ts
-//   (:Alarm)-[:RAISED_ON]->(:Equipment|:VesselVisit|:WorkOrder)   what fired; the simulator's own chain stays out (answer key)
+//   (:Alarm)-[:RAISED_ON]->(:Equipment|:VesselVisit|:WorkOrder|:Shift)   what fired; the simulator's own chain stays out (answer key)
 //   (:Clock {id: 'sim', t, shift, day, time})
 
 import type { Terminal } from '../sim/terminal.ts';
-import type { Equipment, QC, RTG, Truck, Visit, WorkOrder } from '../sim/model.ts';
+import type { Equipment, EquipmentEventKind, QC, RTG, Truck, Visit, WorkOrder } from '../sim/model.ts';
+
+/** Each kind of stoppage: its second label in the graph and how it is named in traces. */
+export const STOPPAGE: Record<EquipmentEventKind, { label: string; title: string }> = {
+  breakdown: { label: 'Breakdown', title: 'Breakdown' },
+  refuel: { label: 'Refuel', title: 'Refuel' },
+  handover: { label: 'Handover', title: 'Shift handover' },
+  weather: { label: 'WeatherStop', title: 'Weather stop' },
+  restow: { label: 'Restow', title: 'Restow (stowage plan)' },
+  twistlock: { label: 'Twistlock', title: 'Jammed twistlock' },
+  nocrew: { label: 'NoCrew', title: 'No crew' },
+};
 import { incidentStatement, memoryIndexes, stoppageCause } from './memory.ts';
 import { inferByOrder, inferLive, inferOrderless } from './infer.ts';
 
@@ -59,7 +73,10 @@ export class GraphExporter {
   private rollCur = 0;
   private eventCur = 0;
   private alarmCur = 0;
+  private shiftCur = 0;
   private openEvents = new Set<string>();
+  private stormsSeen = new Set<string>();
+  private stormsEnded = new Set<string>();
   private eqIds: Set<string>;
   synced = -1;
 
@@ -74,7 +91,7 @@ export class GraphExporter {
   init(): Statement[] {
     const sim = this.sim;
     const out: Statement[] = [];
-    for (const l of ['Service', 'VesselVisit', 'Berth', 'YardBlock', 'Equipment', 'Container', 'WorkOrder', 'Alarm', 'Stoppage', 'Cause', 'Clock']) {
+    for (const l of ['Service', 'VesselVisit', 'Berth', 'YardBlock', 'Equipment', 'Container', 'WorkOrder', 'Alarm', 'Stoppage', 'Cause', 'Clock', 'Storm', 'Shift']) {
       out.push({ label: `index ${l}.id`, cypher: `CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`, params: {} });
     }
     out.push(...memoryIndexes());
@@ -141,7 +158,7 @@ export class GraphExporter {
     out.push({
       label: 'RTGs assigned to blocks',
       cypher: 'UNWIND $rows AS r MATCH (g:RTG {id: r.id}), (b:YardBlock {id: r.b}) CREATE (g)-[:ASSIGNED_TO]->(b)',
-      params: { rows: sim.rtgs.flatMap((g) => g.blocks.map((b) => ({ id: g.id, b: b.id }))) },
+      params: { rows: sim.rtgs.flatMap((g) => g.homeBlocks.map((b) => ({ id: g.id, b: b.id }))) },
     });
     // Boxes: every box the plan knows about, with where it is now.
     const boxes = sim.containers.map((c) => ({
@@ -276,17 +293,46 @@ CREATE (e)-[:WAITED_ON {start: r.start, end: r.end, durationS: r.dur, reason: r.
     push('waits (facts) at a QC', waitCypher('MATCH (x:QC {id: r.place})'), rows.filter((r) => !r.order && !r.visit && r.on === 'QC' && r.place));
     push('waits (facts) other', waitCypher('MERGE (x:Cause {id: r.reason})'), rows.filter((r) => !r.order && !r.visit && !(r.on === 'QC' && r.place)));
 
-    // Breakdowns, refuels and handovers: written when they start, closed when they end.
+    // Storms, as a weather station reports them: when the wind went over the QC limit, and when it dropped.
+    const storms = sim.storms.filter((s) => s.start <= now && !this.stormsSeen.has(s.id));
+    for (const s of storms) this.stormsSeen.add(s.id);
+    push('storms started', 'UNWIND $rows AS r CREATE (:Storm {id: r.id, start: r.start, windKph: r.wind, ongoing: true})', storms.map((s) => ({ id: s.id, start: s.start, wind: s.windKph })));
+    const calm = sim.storms.filter((s) => this.stormsSeen.has(s.id) && s.end <= now && !this.stormsEnded.has(s.id));
+    for (const s of calm) this.stormsEnded.add(s.id);
+    push('storms ended', 'UNWIND $rows AS r MATCH (s:Storm {id: r.id}) SET s.end = r.end, s.ongoing = false', calm.map((s) => ({ id: s.id, end: s.end })));
+
+    // Shifts, as the roster records them: gangs and drivers ordered and present, and which RTGs had a gang.
+    const shifts = sim.crewLog.slice(this.shiftCur);
+    this.shiftCur = sim.crewLog.length;
+    push(
+      'shifts',
+      `UNWIND $rows AS r CREATE (s:Shift {id: r.id, n: r.n, start: r.start, end: r.end, time: r.time, gangsOrdered: r.go, gangsPresent: r.gp, driversOrdered: r.dro, driversPresent: r.drp})
+WITH s, r UNWIND r.rtgs AS g MATCH (x:RTG {id: g}) CREATE (s)-[:CREWED]->(x)`,
+      shifts.map((l) => ({ id: `SH${l.shift}`, n: l.shift, start: l.start, end: l.start + shiftS, time: simClock(l.start), go: l.gangsOrdered, gp: l.gangsPresent, dro: l.driversOrdered, drp: l.driversPresent, rtgs: l.rtgs })),
+    );
+
+    // Stoppages: breakdowns, refuels, handovers, weather stops, restows jammed twistlocks and
+    // machines without a crew (linked to their shift). Written when they
+    // start, closed when they end. Restows and twistlocks are logged with the vessel visit, weather stops with the storm.
     const evs = sim.equipmentEvents.slice(this.eventCur);
     this.eventCur = sim.equipmentEvents.length;
-    const kindLabel = { breakdown: 'Breakdown', refuel: 'Refuel', handover: 'Handover' } as const;
-    for (const k of ['breakdown', 'refuel', 'handover'] as const) {
+    for (const k of Object.keys(STOPPAGE) as EquipmentEventKind[]) {
       push(
-        `${k}s started`,
-        `UNWIND $rows AS r MATCH (e:Equipment {id: r.eq}) CREATE (e)-[:HAD]->(:Stoppage:${kindLabel[k]} {id: r.id, kind: r.kind, cause: r.cause, start: r.start, shift: r.shift, ongoing: true})`,
-        evs.filter((e) => e.kind === k).map((e) => ({ id: e.id, eq: e.eq.id, kind: k, cause: stoppageCause(e.id, k), start: e.start, shift: Math.floor(e.start / shiftS) })),
+        `${k} stoppages started`,
+        `UNWIND $rows AS r MATCH (e:Equipment {id: r.eq}) CREATE (e)-[:HAD]->(s:Stoppage:${STOPPAGE[k].label} {id: r.id, kind: r.kind, cause: r.cause, start: r.start, shift: r.shift, box: r.box, ongoing: true})
+WITH s, r OPTIONAL MATCH (v:VesselVisit {id: r.visit}) OPTIONAL MATCH (w:Storm {id: r.storm})
+FOREACH (_ IN CASE WHEN v IS NULL THEN [] ELSE [1] END | CREATE (s)-[:ON_VISIT]->(v))
+FOREACH (_ IN CASE WHEN w IS NULL THEN [] ELSE [1] END | CREATE (s)-[:DURING]->(w))`,
+        evs
+          .filter((e) => e.kind === k)
+          .map((e) => ({ id: e.id, eq: e.eq.id, kind: k, cause: e.cause ?? stoppageCause(e.id, k), start: e.start, shift: Math.floor(e.start / shiftS), box: e.box ?? null, visit: e.visit ?? null, storm: e.storm ?? null })),
       );
     }
+    push(
+      'no-crew stoppages in their shift',
+      'UNWIND $rows AS r MATCH (s:Stoppage {id: r.id}), (h:Shift {id: r.shift}) CREATE (s)-[:IN_SHIFT]->(h)',
+      evs.filter((e) => e.kind === 'nocrew').map((e) => ({ id: e.id, shift: `SH${Math.floor(e.start / shiftS)}` })),
+    );
     for (const e of evs) this.openEvents.add(e.id);
     const ended = sim.equipmentEvents.filter((e) => this.openEvents.has(e.id) && e.end <= now);
     for (const e of ended) this.openEvents.delete(e.id);
@@ -315,6 +361,11 @@ CREATE (e)-[:WAITED_ON {start: r.start, end: r.end, durationS: r.dur, reason: r.
       alarms.filter((a) => a.kind === 'vessel_at_risk').map((a) => ({ id: a.id, target: a.target })),
     );
     push(
+      'alarms on shifts',
+      'UNWIND $rows AS r MATCH (a:Alarm {id: r.id}), (s:Shift {id: r.target}) CREATE (a)-[:RAISED_ON]->(s)',
+      alarms.filter((a) => a.kind === 'yard_productivity').map((a) => ({ id: a.id, target: a.target })),
+    );
+    push(
       'alarms on orders',
       `UNWIND $rows AS r MATCH (a:Alarm {id: r.id}), (o:WorkOrder {id: r.target}) SET o.alarmed = true CREATE (a)-[:RAISED_ON]->(o)`,
       alarms.filter((a) => a.kind === 'order_overdue').map((a) => ({ id: a.id, target: a.target })),
@@ -331,7 +382,13 @@ WITH v, r WHERE r.berth IS NOT NULL MATCH (b:Berth {id: r.berth}) MERGE (v)-[:AT
       sim.visits.map((v) => this.visitRow(v)),
     );
     const eqs = sim.allEquipment();
-    out.push({ label: 'clear live links', cypher: 'MATCH (:Equipment)-[l:WAITING_FOR|WAITING_ON|WORKING_ON]->() DELETE l', params: {} });
+    out.push({ label: 'clear live links', cypher: 'MATCH (:Equipment)-[l:WAITING_FOR|WAITING_ON|WORKING_ON|COVERS]->() DELETE l', params: {} });
+    // Which RTG covers each block now: its own, or the nearest one with a gang while its own has none.
+    push(
+      'RTGs covering blocks now',
+      'UNWIND $rows AS r MATCH (g:RTG {id: r.id}), (b:YardBlock {id: r.b}) CREATE (g)-[:COVERS]->(b)',
+      sim.rtgs.flatMap((g) => g.blocks.map((b) => ({ id: g.id, b: b.id }))),
+    );
     push(
       'equipment now',
       `UNWIND $rows AS r MATCH (e:Equipment {id: r.id})

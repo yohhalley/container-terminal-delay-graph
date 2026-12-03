@@ -146,6 +146,7 @@ table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .hist-list small { display: block; color: var(--muted); }
 #selected-panel { max-height: 60%; overflow-y: auto; }
 .muted { color: var(--muted); }
+.cost { color: var(--mauve, #8c6f6f); font-weight: 600; }
 @media (max-width: 800px) {
   main { flex-direction: column; }
   .map-wrap { min-height: 55vh; }
@@ -308,3 +309,27 @@ header { gap: 12px; padding: 8px 14px; }
 header button { padding: 5px 10px 3px; }
 @media (max-width: 1750px) { .brand span { display: none; } }
 @media (max-width: 1350px) { .brand { letter-spacing: 2px; font-size: 15px; } }
+.fix-table { border-collapse: collapse; margin: 6px 0; font-size: 12px; }
+.fix-table th, .fix-table td { padding: 2px 8px; text-align: right; border-bottom: 1px solid #e5e7eb; }
+.fix-table td:first-child, .fix-table th:first-child { text-align: left; }
+.fix-table .good { color: #2a9d8f; font-weight: 600; }
+.fix-table .bad { color: #f44747; font-weight: 600; }
+.tr-summary li.fix { list-style: none; margin-top: 8px; }
+
+/* Equipment KPIs in a bar under the header; the berth plan collapses. */
+.kpibar { display: flex; gap: 28px; align-items: center; padding: 6px 16px; background: #fff; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.kpi { display: grid; grid-template-columns: auto 140px auto; gap: 10px; align-items: center; }
+.kpi > b { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--mauve); font-weight: 600; white-space: nowrap; }
+.kpi > b small { color: var(--ink); letter-spacing: 0; font-size: 13px; margin-left: 2px; }
+.kpi .stack { height: 10px; }
+.knums { display: flex; gap: 10px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.kn { display: inline-flex; align-items: center; gap: 4px; }
+.kn i { width: 8px; height: 8px; display: inline-block; }
+.kn.hot { color: var(--coral); font-weight: 700; }
+button.collapse { background: none; border: 0; padding: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+button.collapse:hover { color: var(--coral); }
+button.collapse .chev { display: inline-block; transition: transform .15s; font-size: 10px; }
+#berth-panel.collapsed .chev { transform: rotate(-90deg); }
+#berth-panel.collapsed h2 { margin: 0; }
+#berth-panel .brief { margin-left: auto; color: var(--muted); letter-spacing: 0.5px; text-transform: none; font-weight: 400; font-size: 12px; }
+@media (max-width: 1100px) { .kpi { grid-template-columns: auto 90px; } .knums { grid-column: 1 / -1; } }

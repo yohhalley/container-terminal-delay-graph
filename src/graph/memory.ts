@@ -19,7 +19,7 @@ export const SIG_DIMS = 12;
 
 /** Fault causes, chosen from the stoppage id so the simulation's random stream is untouched. */
 const CAUSES: Record<string, string[]> = {
-  breakdown: ['spreader fault', 'hydraulic leak', 'engine fault', 'electrical fault', 'tyre puncture', 'hoist brake fault', 'twistlock jam', 'sensor fault'],
+  breakdown: ['spreader fault', 'hydraulic leak', 'engine fault', 'electrical fault', 'tyre puncture', 'hoist brake fault', 'spreader lock fault', 'sensor fault'],
   refuel: ['low fuel'],
   handover: ['shift change'],
 };
