@@ -1,5 +1,6 @@
 // relate runs here, in a module worker, so the page stays responsive while the graph is written.
-// The engine files are served unchanged from /relate/ (scripts/copy-relate.mjs).
+// The engine files are served unchanged from <base>/relate/ (scripts/copy-relate.mjs); <base> is / locally
+// and the repository path on GitHub Pages (BASE_PATH in vite.config.ts).
 
 interface RelateDb {
   execute(query: string, params_json?: string | null): string;
@@ -11,7 +12,7 @@ interface RelateModule {
   RelateDb: new () => RelateDb;
 }
 
-const engine = (file: string) => new URL(`/relate/${file}`, self.location.origin).href;
+const engine = (file: string) => new URL(`${import.meta.env.BASE_URL}relate/${file}`, self.location.origin).href;
 let relate: RelateModule;
 let isWasmTrap: ((e: unknown) => boolean) | null = null;
 let db: RelateDb | null = null;

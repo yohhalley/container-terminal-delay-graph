@@ -6,16 +6,29 @@ As the simulation runs, everything it does is written into **relate**, an embedd
 
 ![Terminal overview](docs/overview.png)
 
-## Run it
+## Try it
+
+**In the browser, nothing to install:** https://neo4j-hackaton.github.io/container-terminal-delay-graph/ (the simulator, map, timeline, relate graph, delay trace, impact view and query console all run client-side; only the Agent tab needs a local install).
+
+**Locally** (Node.js 22.6 or newer, npm, a recent Chrome, Edge or Firefox):
 
 ```bash
+git clone https://github.com/neo4j-hackaton/container-terminal-delay-graph
+cd container-terminal-delay-graph
 npm install
-npm run dev        # http://localhost:5173 (copies the relate engine to public/relate first)
-npm test           # headless two-week run with invariant checks, then the graph export, example queries and traces
-npm run build
+npm run dev        # open http://localhost:5173 (copies the relate engine to public/relate first)
 ```
 
-The **Agent** tab needs a Claude credential for the Node sidecar: copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY_FILE`), or be logged in to Claude Code on the machine. Optionally set `AGENT_MODEL`. Everything else works without it.
+Optional checks: `npm test` (headless two-week run with invariant checks, then the graph export into relate on Node, the example queries and traces; about 10 s) and `npm run build` (type check and static build in `dist/`, which runs from any static file server).
+
+**The Agent tab** needs a Claude credential for the Node sidecar: `cp .env.example .env`, set `ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY_FILE`), and restart `npm run dev`. Being logged in to Claude Code on the same machine also works. Optionally set `AGENT_MODEL`. Without a credential the agent says so and everything else works.
+
+### A three-minute tour for judges
+1. Set **Speed** to 1200× and let it run to about Day 2 (around a minute). Seed 7 is the default and is what the screenshots use.
+2. Click a red **Trace** link on any alarm in the right panel. The clock freezes, the chain is drawn on the map, and the **Delay trace** tab shows each root cause with the minutes of delay it explains.
+3. Click a machine in the trace to trace it in turn, or press **Impact** on a broken RTG to see who it held up downstream.
+4. Open **Graph query**, pick an example (try *Breakdowns ranked by the waiting they caused*) and press Run. Every query the trace ran is listed and opens here.
+5. With a key set, open **Agent** and pick a suggested question.
 
 Controls: play or pause (space), speed from 1× to 1200×, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
 

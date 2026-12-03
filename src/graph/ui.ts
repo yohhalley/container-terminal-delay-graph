@@ -301,7 +301,8 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
       $('agent-status').textContent = `Claude Agent SDK · reads its own relate copy of the graph with read-only Cypher · model: ${s.model}${s.hasKey ? '' : ' · no ANTHROPIC_API_KEY in .env (a Claude Code login also works)'}`;
     })
     .catch(() => {
-      $('agent-status').innerHTML = 'The agent needs the Node sidecar: start the app with <code>npm run dev</code> or <code>npm run preview</code>, not as static files.';
+      $('agent-status').innerHTML =
+        'The agent runs in a small Node sidecar, so it is not part of this static demo. Everything else on the page works here. To ask the agent, clone the repository and run <code>npm install && npm run dev</code> with an <code>ANTHROPIC_API_KEY</code> (see the README).';
       askBtn.disabled = true;
     });
 
