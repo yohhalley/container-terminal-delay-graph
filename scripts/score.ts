@@ -188,6 +188,8 @@ const summary = {
   traceMsMedian: Math.round(ms[Math.floor(ms.length / 2)] ?? 0), traceMsP95: Math.round(ms[Math.floor(ms.length * 0.95)] ?? 0),
   table: lines,
 };
-writeFileSync(new URL('../docs/scoring.json', import.meta.url), JSON.stringify({ summary, runs, cases: all }, null, 1));
+// Cases as rows under caseColumns, to keep the file small.
+const caseColumns = Object.keys(all[0] ?? {}) as (keyof Case)[];
+writeFileSync(new URL('../docs/scoring.json', import.meta.url), JSON.stringify({ summary, runs, caseColumns, cases: all.map((c) => caseColumns.map((k) => c[k])) }));
 console.log(lines.join('\n'));
 console.log(`\n${totalAlarms} alarms; ${known} with a disruption at the end of the simulator's chain; ${all.length} traced. Trace median ${summary.traceMsMedian} ms, p95 ${summary.traceMsP95} ms.`);
