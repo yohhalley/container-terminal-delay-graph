@@ -79,6 +79,18 @@ export interface SimConfig {
   /** Alarms. See checkAlarms in terminal.ts. */
   alarms: AlarmConfig;
 
+  /** Storms: QCs stop while the wind is over their limit. Drawn per week from their own stream. */
+  weather: { stormsPerWeek: number; durationH: [number, number]; windKph: [number, number] };
+  /** Stowage plans: a share of calls has a bad plan, with more boxes to dig out (restow) and stuck twistlocks. */
+  vesselPlan: {
+    badShare: number;
+    /** Share of a call's boxes that need restows, for a good and a bad plan. */
+    restow: [number, number];
+    /** Share of a call's discharged boxes with a jammed twistlock, for a good and a bad plan. */
+    twistlock: [number, number];
+    twistlockMin: [number, number];
+  };
+
   // Breakdowns and fuel
   breakdown: { qc: BreakdownSpec; truck: BreakdownSpec; rtg: BreakdownSpec };
   truckFuelKm: number;
@@ -136,6 +148,9 @@ export const DEFAULT_CONFIG: SimConfig = {
     orderWindowH: 2,
     orderFloorMin: 10,
   },
+
+  weather: { stormsPerWeek: 1.5, durationH: [1.5, 5], windKph: [55, 80] },
+  vesselPlan: { badShare: 0.2, restow: [0.004, 0.06], twistlock: [0.002, 0.012], twistlockMin: [5, 20] },
 
   breakdown: {
     qc: { mtbfH: 60, mttrMin: [30, 120] },

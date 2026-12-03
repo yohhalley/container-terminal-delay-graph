@@ -2,11 +2,15 @@
 // Names follow TIC 4.0 where it has one (CarrierVisit, CHE, JobOrder, Task, Cargo).
 
 import type { BlockGeom, Motion } from './layout.ts';
+import type { Rng } from './config.ts';
 
 export type EqKind = 'QC' | 'TRUCK' | 'RTG';
 
 /** Equipment states. working/idle come from TIC 4.0; breakdown, refuel and handover are our extension. */
-export type EqState = 'idle' | 'driving' | 'working' | 'waiting' | 'broken' | 'refuel' | 'handover';
+export type EqState = 'idle' | 'driving' | 'working' | 'waiting' | 'broken' | 'refuel' | 'handover' | 'stopped';
+
+/** States in which a machine cannot work for reasons of its own (or the weather), not because it waits for another. */
+export const STOPPED_STATES: readonly EqState[] = ['broken', 'refuel', 'handover', 'stopped'];
 
 export interface Equipment {
   id: string;
@@ -20,6 +24,8 @@ export interface Equipment {
   motion: Motion;
   fuel: number;
   nextBreakdownAt: number;
+  /** This machine's own stream for breakdowns, repairs, refuel and handover times (see streams.ts). */
+  luck: Rng;
   handoverDue: boolean;
   busy: boolean;
   /** Last time it finished a task, for the idle alarm. */
@@ -99,6 +105,10 @@ export interface Container {
   bay: number;
   vesselBay: number;
   reserved: boolean;
+  /** Bad stowage: boxes on top to move away and back before this one can be lifted (0 for most boxes). */
+  restow: number;
+  /** A twistlock that jams when this box is discharged: minutes the QC stops (0 for most boxes). */
+  twistlockMin: number;
 }
 
 export type VisitState = 'planned' | 'anchorage' | 'approaching' | 'berthed' | 'departing' | 'gone';
@@ -141,6 +151,8 @@ export interface Visit {
   departedAt: number | null;
   inbound: Container[];
   outbound: Container[];
+  /** The stowage plan was wrong (ground truth: more restows and jammed twistlocks). */
+  badPlan: boolean;
   dischargeDone: number;
   loadDone: number;
   orders: WorkOrder[];
@@ -220,10 +232,25 @@ export interface ActivityRecord {
 
 export interface EquipmentEvent {
   id: string;
-  kind: 'breakdown' | 'refuel' | 'handover';
+  kind: EquipmentEventKind;
   eq: Equipment;
   start: number;
   end: number;
+  /** Weather: the storm; restow and twistlock: the vessel visit and box. */
+  storm?: string;
+  visit?: string;
+  box?: string;
+  cause?: string;
+}
+
+export type EquipmentEventKind = 'breakdown' | 'refuel' | 'handover' | 'weather' | 'restow' | 'twistlock';
+
+/** A storm: QCs stop between start and end. */
+export interface Storm {
+  id: string;
+  start: number;
+  end: number;
+  windKph: number;
 }
 
 /**

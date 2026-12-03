@@ -33,7 +33,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 'heavy',
     name: 'Stress: heavy disruption',
-    description: 'Machines break down twice as often and take longer to repair, trucks burn fuel faster, and a third of the vessels are very late.',
+    description: 'Machines break down twice as often and take longer to repair, trucks burn fuel faster, a third of the vessels are very late, storms come twice as often and 40% of stowage plans are wrong.',
     overrides: {
       breakdown: {
         qc: { mtbfH: d.breakdown.qc.mtbfH / 2, mttrMin: [45, 150] },
@@ -42,6 +42,8 @@ export const SCENARIOS: Scenario[] = [
       },
       truckFuelKm: 40,
       rtgFuelMoves: 250,
+      weather: { ...d.weather, stormsPerWeek: 3 },
+      vesselPlan: { ...d.vesselPlan, badShare: 0.4 },
       delay: { onTime: 0.4, late: 0.27, lateH: [2, 12], veryLateH: [12, 36] },
     },
   },

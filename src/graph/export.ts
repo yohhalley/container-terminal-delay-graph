@@ -26,7 +26,17 @@
 //   (:Clock {id: 'sim', t, shift, day, time})
 
 import type { Terminal } from '../sim/terminal.ts';
-import type { Equipment, QC, RTG, Truck, Visit, WorkOrder } from '../sim/model.ts';
+import type { Equipment, EquipmentEventKind, QC, RTG, Truck, Visit, WorkOrder } from '../sim/model.ts';
+
+/** Each kind of stoppage: its second label in the graph and how it is named in traces. */
+export const STOPPAGE: Record<EquipmentEventKind, { label: string; title: string }> = {
+  breakdown: { label: 'Breakdown', title: 'Breakdown' },
+  refuel: { label: 'Refuel', title: 'Refuel' },
+  handover: { label: 'Handover', title: 'Shift handover' },
+  weather: { label: 'WeatherStop', title: 'Weather stop' },
+  restow: { label: 'Restow', title: 'Restow (stowage plan)' },
+  twistlock: { label: 'Twistlock', title: 'Jammed twistlock' },
+};
 import { incidentStatement, memoryIndexes, stoppageCause } from './memory.ts';
 import { inferByOrder, inferLive, inferOrderless } from './infer.ts';
 
@@ -60,6 +70,8 @@ export class GraphExporter {
   private eventCur = 0;
   private alarmCur = 0;
   private openEvents = new Set<string>();
+  private stormsSeen = new Set<string>();
+  private stormsEnded = new Set<string>();
   private eqIds: Set<string>;
   synced = -1;
 
@@ -74,7 +86,7 @@ export class GraphExporter {
   init(): Statement[] {
     const sim = this.sim;
     const out: Statement[] = [];
-    for (const l of ['Service', 'VesselVisit', 'Berth', 'YardBlock', 'Equipment', 'Container', 'WorkOrder', 'Alarm', 'Stoppage', 'Cause', 'Clock']) {
+    for (const l of ['Service', 'VesselVisit', 'Berth', 'YardBlock', 'Equipment', 'Container', 'WorkOrder', 'Alarm', 'Stoppage', 'Cause', 'Clock', 'Storm']) {
       out.push({ label: `index ${l}.id`, cypher: `CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`, params: {} });
     }
     out.push(...memoryIndexes());
@@ -276,15 +288,28 @@ CREATE (e)-[:WAITED_ON {start: r.start, end: r.end, durationS: r.dur, reason: r.
     push('waits (facts) at a QC', waitCypher('MATCH (x:QC {id: r.place})'), rows.filter((r) => !r.order && !r.visit && r.on === 'QC' && r.place));
     push('waits (facts) other', waitCypher('MERGE (x:Cause {id: r.reason})'), rows.filter((r) => !r.order && !r.visit && !(r.on === 'QC' && r.place)));
 
-    // Breakdowns, refuels and handovers: written when they start, closed when they end.
+    // Storms, as a weather station reports them: when the wind went over the QC limit, and when it dropped.
+    const storms = sim.storms.filter((s) => s.start <= now && !this.stormsSeen.has(s.id));
+    for (const s of storms) this.stormsSeen.add(s.id);
+    push('storms started', 'UNWIND $rows AS r CREATE (:Storm {id: r.id, start: r.start, windKph: r.wind, ongoing: true})', storms.map((s) => ({ id: s.id, start: s.start, wind: s.windKph })));
+    const calm = sim.storms.filter((s) => this.stormsSeen.has(s.id) && s.end <= now && !this.stormsEnded.has(s.id));
+    for (const s of calm) this.stormsEnded.add(s.id);
+    push('storms ended', 'UNWIND $rows AS r MATCH (s:Storm {id: r.id}) SET s.end = r.end, s.ongoing = false', calm.map((s) => ({ id: s.id, end: s.end })));
+
+    // Stoppages: breakdowns, refuels, handovers, weather stops, restows and jammed twistlocks. Written when they
+    // start, closed when they end. Restows and twistlocks are logged with the vessel visit, weather stops with the storm.
     const evs = sim.equipmentEvents.slice(this.eventCur);
     this.eventCur = sim.equipmentEvents.length;
-    const kindLabel = { breakdown: 'Breakdown', refuel: 'Refuel', handover: 'Handover' } as const;
-    for (const k of ['breakdown', 'refuel', 'handover'] as const) {
+    for (const k of Object.keys(STOPPAGE) as EquipmentEventKind[]) {
       push(
-        `${k}s started`,
-        `UNWIND $rows AS r MATCH (e:Equipment {id: r.eq}) CREATE (e)-[:HAD]->(:Stoppage:${kindLabel[k]} {id: r.id, kind: r.kind, cause: r.cause, start: r.start, shift: r.shift, ongoing: true})`,
-        evs.filter((e) => e.kind === k).map((e) => ({ id: e.id, eq: e.eq.id, kind: k, cause: stoppageCause(e.id, k), start: e.start, shift: Math.floor(e.start / shiftS) })),
+        `${k} stoppages started`,
+        `UNWIND $rows AS r MATCH (e:Equipment {id: r.eq}) CREATE (e)-[:HAD]->(s:Stoppage:${STOPPAGE[k].label} {id: r.id, kind: r.kind, cause: r.cause, start: r.start, shift: r.shift, box: r.box, ongoing: true})
+WITH s, r OPTIONAL MATCH (v:VesselVisit {id: r.visit}) OPTIONAL MATCH (w:Storm {id: r.storm})
+FOREACH (_ IN CASE WHEN v IS NULL THEN [] ELSE [1] END | CREATE (s)-[:ON_VISIT]->(v))
+FOREACH (_ IN CASE WHEN w IS NULL THEN [] ELSE [1] END | CREATE (s)-[:DURING]->(w))`,
+        evs
+          .filter((e) => e.kind === k)
+          .map((e) => ({ id: e.id, eq: e.eq.id, kind: k, cause: e.cause ?? stoppageCause(e.id, k), start: e.start, shift: Math.floor(e.start / shiftS), box: e.box ?? null, visit: e.visit ?? null, storm: e.storm ?? null })),
       );
     }
     for (const e of evs) this.openEvents.add(e.id);

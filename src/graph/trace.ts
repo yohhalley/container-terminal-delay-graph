@@ -4,7 +4,8 @@
 // chains themselves come from one path query (paths.ts), then one query finds the stoppages along them.
 
 import { errorText, type Envelope, type RelateClient } from './client.ts';
-import { simClock } from './export.ts';
+import { STOPPAGE, simClock } from './export.ts';
+import type { EquipmentEventKind } from '../sim/model.ts';
 import { chainCypher, foldChains, pruneChains } from './paths.ts';
 
 export type TraceKind = 'equipment' | 'alarm' | 'stoppage' | 'visit' | 'cause' | 'order';
@@ -199,7 +200,7 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
         id: sid,
         kind: 'stoppage',
         sub: String(s.kind),
-        title: `${s.kind === 'breakdown' ? 'Breakdown' : s.kind === 'refuel' ? 'Refuel' : 'Shift handover'}`,
+        title: STOPPAGE[s.kind as EquipmentEventKind]?.title ?? String(s.kind),
         detail: `${simClock(Number(s.start)).slice(7)} → ${s.ongoing ? 'ongoing' : simClock(Number(s.end)).slice(7)} · ${fmtMin((Number(s.end) - Number(s.start)) / 60)}`,
         depth: Number(s.depth) + 1,
         lostMin: min,
@@ -336,6 +337,9 @@ const KIND_COLOR: Record<string, string> = {
   breakdown: '#f44747',
   refuel: '#8e44ad',
   handover: '#b08968',
+  weather: '#4a5568',
+  restow: '#f3a712',
+  twistlock: '#e76f51',
   VesselVisit: '#f3a712',
   Cause: '#6b7280',
   Busy: '#f4a261',

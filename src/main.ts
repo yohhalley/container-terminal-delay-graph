@@ -6,7 +6,7 @@ import { MapRenderer, STATE_COLORS } from './render/map.ts';
 import { Timeline, type TimelineMode } from './render/timeline.ts';
 import { historyHtml } from './render/history.ts';
 import { matrixTable, scheduleSvg, serviceTable, type MatrixMode } from './render/schedule.ts';
-import type { EqKind, EqState, Equipment, QC, RTG, Truck } from './sim/model.ts';
+import { STOPPED_STATES, type EqKind, type EqState, type Equipment, type QC, type RTG, type Truck } from './sim/model.ts';
 import { GraphSync } from './graph/client.ts';
 import { simClock } from './graph/export.ts';
 import { initAgent, initConsole, initTrace, type GraphUiContext } from './graph/ui.ts';
@@ -177,7 +177,7 @@ function renderVessels(): void {
   $('vessels').innerHTML = rows.join('');
 }
 
-const ORDER: EqState[] = ['working', 'driving', 'waiting', 'idle', 'refuel', 'handover', 'broken'];
+const ORDER: EqState[] = ['working', 'driving', 'waiting', 'idle', 'refuel', 'handover', 'stopped', 'broken'];
 const KIND_LABEL: Record<EqKind, string> = { QC: 'QCs', TRUCK: 'Trucks', RTG: 'RTGs' };
 
 function renderEquipment(): void {
@@ -246,7 +246,7 @@ function renderSelected(): void {
   }
   rows.push(['Last task done', fmtDur(sim.now - eq.lastCompletion) + ' ago']);
   rows.push(['Moves/h', `${Math.round(sim.movesPerHour(eq))}`]);
-  const stopped = eq.state === 'broken' || eq.state === 'refuel' || eq.state === 'handover';
+  const stopped = STOPPED_STATES.includes(eq.state);
   $('selected').innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
     <div class="sel-actions"><button data-act="trace">Trace its delays</button><button data-act="ask">Ask the agent why</button><button data-act="query">Query it</button>${
       stopped ? `<button data-act="impact">Show its impact</button><button data-act="ask-impact">Ask the agent what it affects</button>` : ''

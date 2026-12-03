@@ -3,6 +3,7 @@
 
 import { DEFAULT_CONFIG, Rng, type SimConfig, type BreakdownSpec } from './config.ts';
 import { EventQueue } from './engine.ts';
+import { stream } from './streams.ts';
 import { GEOM, bayX, buildLayout, makeMotion, motionAt, pathLength, route, type Layout, type Point } from './layout.ts';
 import type {
   ActivityRecord,
@@ -20,6 +21,7 @@ import type {
   RtgRequest,
   Service,
   StateRecord,
+  Storm,
   TaskRecord,
   TaskStep,
   Truck,
@@ -28,6 +30,7 @@ import type {
   WaitRecord,
   WorkOrder,
 } from './model.ts';
+import { STOPPED_STATES } from './model.ts';
 
 const VESSEL_COLORS = ['#e4572e', '#29335c', '#f3a712', '#669bbc', '#a8c686', '#8e5572', '#2a9d8f', '#bc6c25', '#6d597a', '#3d5a80', '#5f0f40', '#0f766e'];
 const VESSEL_NAMES = [
@@ -82,6 +85,7 @@ export class Terminal {
   waits: WaitRecord[] = [];
   states: StateRecord[] = [];
   equipmentEvents: EquipmentEvent[] = [];
+  storms: Storm[] = [];
   alarms: Alarm[] = [];
   /** Append-only lists in the order things happened, read by the graph export with cursors. */
   closedWaits: WaitRecord[] = [];
@@ -113,7 +117,78 @@ export class Terminal {
     this.buildYard();
     this.buildEquipment();
     this.buildBerthPlan();
+    this.buildWeather();
     this.scheduleClock();
+  }
+
+  /** Storms over the whole plan, from the weather's own stream. QCs stop at their next decision point. */
+  private buildWeather(): void {
+    const w = this.cfg.weather;
+    if (w.stormsPerWeek <= 0) return;
+    const rng = stream(this.cfg.seed, 'weather');
+    const horizon = this.cfg.weeks * 7 * 86400;
+    let t = rng.exp((7 * 86400) / w.stormsPerWeek);
+    while (t < horizon) {
+      const end = t + rng.range(...w.durationH) * 3600;
+      this.storms.push({ id: `ST${this.storms.length + 1}`, start: Math.round(t), end: Math.round(end), windKph: Math.round(rng.range(...w.windKph)) });
+      t = end + rng.exp((7 * 86400) / w.stormsPerWeek);
+    }
+  }
+
+  /**
+   * The answer key: every disruption the simulator injected up to now, from its own records (never exported to
+   * the graph). Machine stoppages, storms, late arrivals and wrong stowage plans.
+   */
+  disruptionLog(): { id: string; kind: string; target: string; start: number; end: number }[] {
+    const now = this.now;
+    return [
+      ...this.equipmentEvents.filter((e) => e.start <= now).map((e) => ({ id: e.id, kind: e.kind, target: e.eq.id, start: e.start, end: e.end })),
+      ...this.storms.filter((s) => s.start <= now).map((s) => ({ id: s.id, kind: 'storm', target: 'terminal', start: s.start, end: s.end })),
+      ...this.visits
+        .filter((v) => v.arrivedAt !== null && v.delayS > 3600)
+        .map((v) => ({ id: `LATE-${v.id}`, kind: 'late vessel', target: v.id, start: v.scheduledArrival, end: v.eta })),
+      ...this.visits.filter((v) => v.badPlan && v.berthedAt !== null).map((v) => ({ id: `PLAN-${v.id}`, kind: 'bad stowage plan', target: v.id, start: v.berthedAt!, end: v.departedAt ?? now })),
+    ].sort((a, b) => a.start - b.start);
+  }
+
+  stormAt(t: number): Storm | null {
+    return this.storms.find((s) => s.start <= t && t < s.end) ?? null;
+  }
+
+  /** Whether a call's stowage plan is wrong, and which of its boxes need restows or have a jammed twistlock. */
+  private drawStowage(v: Visit): void {
+    const p = this.cfg.vesselPlan;
+    const rng = stream(this.cfg.seed, 'stowage', v.id);
+    v.badPlan = rng.next() < p.badShare;
+    const k = v.badPlan ? 1 : 0;
+    for (const b of v.inbound) {
+      if (rng.next() < p.restow[k]) b.restow = rng.int(1, 3);
+      if (rng.next() < p.twistlock[k]) b.twistlockMin = Math.round(rng.range(...p.twistlockMin));
+    }
+    for (const b of v.outbound) if (rng.next() < p.restow[k]) b.restow = rng.int(1, 3);
+  }
+
+  /**
+   * Before a QC lifts a box: restows (moving boxes stowed on top away and back, each two extra cycles) and,
+   * on discharge, a jammed twistlock the lashers have to free. Both are logged as QC events with the visit.
+   */
+  private vesselPlanDelay(qc: QC, box: Container, discharge: boolean, then: () => void): void {
+    const v = qc.visit!;
+    const jam = discharge ? box.twistlockMin : 0;
+    const restowS = box.restow * 2 * (this.cfg.qcHoistS[0] + this.cfg.qcHoistS[1]) / 2;
+    const afterRestow = () => {
+      if (!jam) return then();
+      const d = jam * 60;
+      this.setState(qc, 'stopped', 'twistlock jammed');
+      this.equipmentEvents.push({ id: this.nextId('TL'), kind: 'twistlock', eq: qc, start: this.now, end: this.now + d, visit: v.id, box: box.id, cause: 'twistlock jammed' });
+      box.twistlockMin = 0;
+      this.ev.after(d, then);
+    };
+    if (!box.restow) return afterRestow();
+    this.setState(qc, 'working', `restowing ${box.restow} box${box.restow > 1 ? 'es' : ''}`);
+    this.equipmentEvents.push({ id: this.nextId('RS'), kind: 'restow', eq: qc, start: this.now, end: this.now + restowS, visit: v.id, box: box.id, cause: `${box.restow} box${box.restow > 1 ? 'es' : ''} stowed on top` });
+    box.restow = 0;
+    this.ev.after(restowS, afterRestow);
   }
 
   get now(): number {
@@ -141,6 +216,8 @@ export class Terminal {
 
   private newEquipment<K extends EqKind>(id: string, kind: K, at: Point): Equipment & { kind: K } {
     const spec = this.breakdownSpec(kind);
+    const luck = stream(this.cfg.seed, 'equipment', id);
+    this.rng.next(); // the draw the first breakdown used to take, so a seed keeps the same berth plan and matrix
     return {
       id,
       kind,
@@ -150,7 +227,8 @@ export class Terminal {
       waitingFor: null,
       motion: makeMotion([at], 0, 1),
       fuel: this.rng.range(0.4, 1),
-      nextBreakdownAt: this.rng.exp(spec.mtbfH * 3600),
+      nextBreakdownAt: luck.exp(spec.mtbfH * 3600),
+      luck,
       handoverDue: false,
       busy: false,
       lastCompletion: 0,
@@ -299,6 +377,7 @@ export class Terminal {
           departedAt: null,
           inbound: [],
           outbound: [],
+          badPlan: false,
           dischargeDone: 0,
           loadDone: 0,
           orders: [],
@@ -342,6 +421,7 @@ export class Terminal {
       v.bays = Math.max(6, Math.floor(v.length / GEOM.vesselBay) - 1);
       for (const b of v.inbound) b.vesselBay = this.rng.int(0, v.bays - 1);
       for (const b of v.outbound) b.vesselBay = this.rng.int(0, v.bays - 1);
+      this.drawStowage(v);
       this.ev.schedule(v.eta, () => this.vesselArrives(v));
     }
   }
@@ -367,7 +447,7 @@ export class Terminal {
 
   private newContainer(from: string, to: string | null, loc: Container['loc']): Container {
     const n = this.containers.length + 1;
-    const box: Container = { id: `TCLU${String(n).padStart(7, '0')}`, from, to, loc, block: null, bay: 0, vesselBay: 0, reserved: false };
+    const box: Container = { id: `TCLU${String(n).padStart(7, '0')}`, from, to, loc, block: null, bay: 0, vesselBay: 0, reserved: false, restow: 0, twistlockMin: 0 };
     this.containers.push(box);
     return box;
   }
@@ -495,18 +575,26 @@ export class Terminal {
     const now = this.now;
     if (now >= eq.nextBreakdownAt) {
       const spec = this.breakdownSpec(eq.kind);
-      const repair = this.rng.range(spec.mttrMin[0], spec.mttrMin[1]) * 60;
+      const repair = eq.luck.range(spec.mttrMin[0], spec.mttrMin[1]) * 60;
       this.setState(eq, 'broken', 'breakdown');
       this.equipmentEvents.push({ id: this.nextId('BD'), kind: 'breakdown', eq, start: now, end: now + repair });
       this.ev.after(repair, () => {
-        eq.nextBreakdownAt = this.now + this.rng.exp(spec.mtbfH * 3600);
+        eq.nextBreakdownAt = this.now + eq.luck.exp(spec.mtbfH * 3600);
         this.checkpoint(eq, cont);
       });
       return;
     }
+    const storm = eq.kind === 'QC' ? this.stormAt(now) : null;
+    if (storm) {
+      // Over the wind limit: the QC parks its boom and waits for the wind to drop.
+      this.setState(eq, 'stopped', `high wind (${storm.windKph} km/h)`);
+      this.equipmentEvents.push({ id: this.nextId('WX'), kind: 'weather', eq, start: now, end: storm.end, storm: storm.id, cause: `high wind ${storm.windKph} km/h` });
+      this.ev.schedule(storm.end, () => this.checkpoint(eq, cont));
+      return;
+    }
     if (eq.handoverDue) {
       eq.handoverDue = false;
-      const d = this.cfg.handoverMin * 60 * this.rng.range(0.6, 1.4);
+      const d = this.cfg.handoverMin * 60 * eq.luck.range(0.6, 1.4);
       this.setState(eq, 'handover', 'shift handover');
       this.equipmentEvents.push({ id: this.nextId('HO'), kind: 'handover', eq, start: now, end: now + d });
       this.ev.after(d, () => this.checkpoint(eq, cont));
@@ -521,7 +609,7 @@ export class Terminal {
 
   private refuel(eq: Equipment, cont: () => void): void {
     const finish = (mins: [number, number]) => {
-      const d = this.rng.range(mins[0], mins[1]) * 60;
+      const d = eq.luck.range(mins[0], mins[1]) * 60;
       this.setState(eq, 'refuel', 'refuelling');
       this.equipmentEvents.push({ id: this.nextId('RF'), kind: 'refuel', eq, start: this.now, end: this.now + d });
       this.ev.after(d, () => {
@@ -663,7 +751,7 @@ export class Terminal {
         o.started = this.now;
         this.scheduleOrderAlarm(o);
         qc.hoisting = true;
-        this.gantry(qc, this.vesselBayX(v, o.container.vesselBay), () => {
+        this.gantry(qc, this.vesselBayX(v, o.container.vesselBay), () => this.vesselPlanDelay(qc, o.container, true, () => {
           const task = this.startTask(o, 'qc_discharge', qc);
           this.setState(qc, 'working', 'lifting from vessel');
           this.ev.after(this.rng.range(...this.cfg.qcHoistS), () => {
@@ -675,7 +763,7 @@ export class Terminal {
             qc.mode = 'needEmptyTruck';
             this.qcServe(qc);
           });
-        });
+        }));
         return;
       }
       // Discharge finished: empty trucks still queueing can start on the load.
@@ -764,13 +852,15 @@ export class Terminal {
         t.lastLeftQc = this.now;
         this.layoutQueue(qc);
         this.truckNext(t);
-        this.setState(qc, 'working', 'placing on vessel');
-        this.ev.after(this.rng.range(...this.cfg.qcHoistS), () => {
-          o.container.loc = 'loaded';
-          this.endTask(task);
-          this.completeOrder(o);
-          qc.loadOpen--;
-          this.qcNext(qc);
+        this.vesselPlanDelay(qc, o.container, false, () => {
+          this.setState(qc, 'working', 'placing on vessel');
+          this.ev.after(this.rng.range(...this.cfg.qcHoistS), () => {
+            o.container.loc = 'loaded';
+            this.endTask(task);
+            this.completeOrder(o);
+            qc.loadOpen--;
+            this.qcNext(qc);
+          });
         });
       });
     });
@@ -1164,7 +1254,7 @@ export class Terminal {
       this.raiseAlarm('vessel_at_risk', v.id, slow, `${v.id} (${v.vessel}) forecast to finish ${(over / 3600).toFixed(1)} h past its planned stay: ${f.left} moves left at ${Math.round(f.rate)}/h`);
     }
     for (const q of this.qcs) {
-      const working = this.hasWork(q) && q.state !== 'broken' && q.state !== 'refuel' && q.state !== 'handover';
+      const working = this.hasWork(q) && !STOPPED_STATES.includes(q.state);
       // QC idle: nothing completed for qcIdleMin while it has work.
       if (!q.alarmActive && this.hasWork(q)) {
         const since = Math.max(q.lastCompletion, q.workSince, this.shiftStart);
@@ -1260,7 +1350,7 @@ export class Terminal {
   // ---------------------------------------------------------------- summaries for the UI
 
   counts(): Record<EqKind, Record<EqState, number>> {
-    const empty = (): Record<EqState, number> => ({ idle: 0, driving: 0, working: 0, waiting: 0, broken: 0, refuel: 0, handover: 0 });
+    const empty = (): Record<EqState, number> => ({ idle: 0, driving: 0, working: 0, waiting: 0, broken: 0, refuel: 0, handover: 0, stopped: 0 });
     const out: Record<EqKind, Record<EqState, number>> = { QC: empty(), TRUCK: empty(), RTG: empty() };
     for (const eq of this.allEquipment()) out[eq.kind][eq.state]++;
     return out;

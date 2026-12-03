@@ -3,7 +3,7 @@
 
 import { GEOM, motionAt } from '../sim/layout.ts';
 import type { Terminal } from '../sim/terminal.ts';
-import type { EqState, Equipment, QC, RTG, Truck, Visit } from '../sim/model.ts';
+import { STOPPED_STATES, type EqState, type Equipment, type QC, type RTG, type Truck, type Visit } from '../sim/model.ts';
 
 export const STATE_COLORS: Record<EqState, string> = {
   working: '#2a9d8f',
@@ -13,6 +13,7 @@ export const STATE_COLORS: Record<EqState, string> = {
   broken: '#f44747',
   refuel: '#9b5de5',
   handover: '#c08497',
+  stopped: '#4a5568',
 };
 
 export interface View {
@@ -428,7 +429,7 @@ export class MapRenderer {
     }
     for (const id of roots) {
       const b = byId.get(id)!;
-      if (b.state !== 'broken' && b.state !== 'refuel' && b.state !== 'handover') continue;
+      if (!STOPPED_STATES.includes(b.state)) continue;
       const p = anchor(b);
       c.fillStyle = 'rgba(230,57,70,0.18)';
       c.beginPath();

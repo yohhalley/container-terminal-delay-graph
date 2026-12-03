@@ -100,7 +100,7 @@ SET w.inferred = true`,
 
 /** Waits still open: WAITING_ON facts become WAITING_FOR edges (both are rewritten at every sync). */
 export function inferLive(): Statement[] {
-  const stalled = "['waiting', 'broken', 'refuel', 'handover']";
+  const stalled = "['waiting', 'broken', 'refuel', 'handover', 'stopped']";
   return [
     {
       label: 'infer open waits (QC queue)',

@@ -72,9 +72,9 @@ Pick one in the header, then **Restart**:
 
 | Scenario | What changes | 3 days, seed 7 |
 |---|---|---|
-| **Grounded** (default) | 12 weekly services, about half the vessels on time, breakdowns every 30 to 60 operating hours per machine | 92 breakdowns, 547 alarms |
-| **Stress: berth overlap** | all 14 services, bigger exchanges and more late arrivals, so all three berths work at once for long stretches | 111 breakdowns, 776 alarms, a graph two thirds larger |
-| **Stress: heavy disruption** | machines break down twice as often and take longer to repair, trucks and RTGs refuel more often, a third of the vessels very late | 186 breakdowns, 636 alarms |
+| **Grounded** (default) | 12 weekly services, about half the vessels on time, breakdowns every 30 to 60 operating hours per machine | 98 breakdowns, 568 alarms |
+| **Stress: berth overlap** | all 14 services, bigger exchanges and more late arrivals, so all three berths work at once for long stretches | 138 breakdowns, 828 alarms, a graph two thirds larger |
+| **Stress: heavy disruption** | machines break down twice as often and take longer to repair, trucks and RTGs refuel more often, a third of the vessels very late, twice the storms, 40% of stowage plans wrong | 227 breakdowns, 684 alarms |
 
 The presets are in `src/sim/scenarios.ts`.
 
@@ -103,11 +103,15 @@ The presets are in `src/sim/scenarios.ts`.
 | Discharge | QC lifts from the vessel → sets on a truck → truck drives to a block → RTG stacks it | `qcNext`, `truckToYard`, `rtgHandle` |
 | Load | truck drives to the box's block → RTG puts it on the truck → truck queues at the QC → QC puts it on the vessel | `truckNext`, `qcServe` |
 | Breakdowns | random time between failures per kind (QC 60 h, truck 30 h, RTG 45 h) and a random repair time | `checkpoint` |
+| Storms | about 1.5 a week, 1.5 to 5 h each: every QC with work stops at its next decision point until the wind drops | `buildWeather`, `config.weather` |
+| Stowage plans | 20% of calls have a wrong plan. Boxes stowed under others need restows (1 to 3 boxes moved away and back, two extra cycles each): 0.4% of boxes with a good plan, 6% with a bad one. Discharged boxes can have a jammed twistlock that stops the QC for 5 to 20 min: 0.2% and 1.2% | `drawStowage`, `vesselPlanDelay`, `config.vesselPlan` |
 | Refuel | trucks drive to the fuel station below 12% fuel; RTGs get a fuel bowser | `refuel` |
 | Shifts | every 6 simulated hours, each machine stops about 10 minutes for the handover | `scheduleClock` |
 | Alarms | **Vessel at risk**: a berthed vessel's forecast finish (moves left at the last hour's rate) passes its planned stay, counted from berthing, by 30 min, and again at each further 30 min. **QC starved**: a working QC under half its planned 25 moves/h over 30 min without being stopped itself. **QC idle**: a QC with work completed nothing for 15 min. **Yard hotspot**: 4 or more trucks queued at one RTG for 5 min or more. **Slow order**: a move slower than 95% of the same kind of move over the last 2 h (never under 10 min); these are listed apart from the main feed. Each is raised once per episode. In the two-week test run this is about 15 alarms a shift outside slow orders, against more than 500 a shift with the earlier fixed 10-minute order limit | `checkAlarms`, `scheduleOrderAlarm`, `config.alarms` |
 
-Breakdowns, refuels and handovers only start at a decision point, between two tasks, so a box is never dropped half-way.
+Breakdowns, refuels, handovers and weather stops only start at a decision point, between two tasks, so a box is never dropped half-way.
+
+**Disruptions have their own random streams** (`src/sim/streams.ts`). Each machine's breakdowns, repair times, refuel and handover times, the storms and each call's stowage come from a stream keyed by the seed and what they happen to, not from the generator that drives operations. So the same machines break down at the same times whatever the terminal does about it, which is what makes a "what if" comparison fair, and `sim.disruptionLog()` is the answer key for scoring the graph's traces (it never goes into the graph).
 
 ## The graph, the trace and the agent
 
@@ -178,7 +182,7 @@ A Claude agent (Claude Agent SDK) that reads the graph with read-only Cypher (`g
 - `(:WorkOrder)-[:MOVES]->(:Container)`, `-[:FOR_VISIT]->(:VesselVisit)`, and one `-[:LEG {seq, step, start, end}]->(:Equipment)` per finished step: QC → truck → RTG for discharge, truck → RTG → QC for load (the truck's leg starts first, when it is sent to the box's block)
 - `(:Equipment)-[:WAITED_ON {start, end, reason, on, place, order}]->(:WorkOrder|...)`: what was observed about each wait of 30 s or more (`WAITING_ON` for waits still open)
 - `(:Equipment)-[:WAITED_FOR {start, end, durationS, reason, inferred, rule}]->(:Equipment|:VesselVisit|:Cause)`: who it waited for, inferred from the facts (`WAITING_FOR` for right now), plus `WORKING_ON` for right now
-- `(:Equipment)-[:HAD]->(:Stoppage:Breakdown|Refuel|Handover)`
+- `(:Equipment)-[:HAD]->(:Stoppage:Breakdown|Refuel|Handover|WeatherStop|Restow|Twistlock)`, with `-[:ON_VISIT]->(:VesselVisit)` for restows and twistlocks and `-[:DURING]->(:Storm)` for weather stops
 - `(:Alarm {kind: vessel_at_risk|qc_starved|equipment_idle|yard_hotspot|order_overdue})-[:RAISED_ON]->(...)`: what fired, and on what
 - `(:Incident {summary, sig})-[:OF]->(:Stoppage)`, `-[:ON]->(:Equipment)`, `-[:AT_BLOCK]->(:YardBlock)`, `-[:DELAYED]->(:VesselVisit)`: retrieval, with the vector index `incident_sig` and the full-text index `memory_text`
 - `(:Explanation {text, recommendations})-[:EXPLAINS]->(...)`, `-[:BLAMES {minutes}]->(...)`: what the agent concluded

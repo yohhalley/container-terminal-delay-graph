@@ -4,7 +4,7 @@
 
 import { STATE_COLORS } from './map.ts';
 import type { Terminal } from '../sim/terminal.ts';
-import type { ActivityRecord, Alarm } from '../sim/model.ts';
+import { STOPPED_STATES, type ActivityRecord, type Alarm } from '../sim/model.ts';
 
 export type TimelineMode = 'berth' | 'yard';
 
@@ -380,7 +380,7 @@ export class Timeline {
       const a = Math.max(s.start, this.t0);
       const b = Math.min(s.end ?? sim.now, sim.now, this.t1);
       if (b <= a) continue;
-      const bad = s.state === 'broken' || s.state === 'refuel' || s.state === 'handover';
+      const bad = STOPPED_STATES.includes(s.state);
       c.strokeStyle = STATE_COLORS[s.state];
       c.globalAlpha = (s.state === 'idle' ? 0.35 : 1) * (dim ? 0.18 : 1);
       c.lineWidth = (bad ? width + 2.5 : width) + (hot ? 2 : 0);

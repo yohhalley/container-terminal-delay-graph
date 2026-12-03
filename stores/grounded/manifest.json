@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 51308,
-  "next_rel_id": 170259,
-  "checkpoint_lsn": 2951,
-  "commit_ts": 3491,
+  "next_node_id": 51480,
+  "next_rel_id": 170796,
+  "checkpoint_lsn": 3076,
+  "commit_ts": 3605,
   "node_parts": [
     {
-      "path": "nodes/0-262144-201c3deb155be97f3f6ced15ac9fa723.parquet",
+      "path": "nodes/0-262144-e6ab93bceeadb0e9739fcb7b20f4924e.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 51308,
-      "bytes": 1256291
+      "rows": 51480,
+      "bytes": 1277263
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-d1fe7208df107c1adcdd47d3286cfddb.parquet",
+      "path": "relationships/0-262144-0b9d80dd38fda94154d68fce32216a29.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 159462,
-      "bytes": 4682338
+      "rows": 159815,
+      "bytes": 4680836
     }
   ],
-  "bytes_per_node": 24.485284945817416,
-  "bytes_per_rel": 29.363346753458504,
+  "bytes_per_node": 24.810858585858586,
+  "bytes_per_rel": 29.289090510903232,
   "codec": "parquet",
   "indexes": [
     {
@@ -84,6 +84,11 @@
     {
       "name": "stoppage_id",
       "label": "Stoppage",
+      "property": "id"
+    },
+    {
+      "name": "storm_id",
+      "label": "Storm",
       "property": "id"
     },
     {
@@ -254,6 +259,17 @@
         ],
         "with_properties": []
       },
+      "storm_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Storm"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "vesselvisit_id": {
         "kind": "Range",
         "relationship": false,
@@ -345,6 +361,7 @@
       },
       "service_id": {},
       "stoppage_id": {},
+      "storm_id": {},
       "vesselvisit_id": {},
       "workorder_id": {},
       "yardblock_id": {}

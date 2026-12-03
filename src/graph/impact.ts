@@ -4,7 +4,8 @@
 // when it is likely to be back, from how long stoppages of that kind have taken so far. Read from relate.
 
 import { errorText, type Envelope, type RelateClient } from './client.ts';
-import { simClock } from './export.ts';
+import { STOPPAGE, simClock } from './export.ts';
+import type { EquipmentEventKind } from '../sim/model.ts';
 import type { Trace, TraceEdge, TraceNode, TraceQuery } from './trace.ts';
 import { chainCypher, foldChains, pruneChains } from './paths.ts';
 
@@ -103,7 +104,7 @@ export async function buildImpact(relate: RelateClient, target: ImpactTarget, no
   const [typ] = await run(`typical ${kind} of a ${sub}`, Q_TYPICAL, { kind, sub });
   const avgS = typ && Number(typ.n) > 0 ? Number(typ.avgS) : null;
   const expectedBack = ongoing ? (avgS != null ? Math.max(now + 60, start + avgS) : null) : end;
-  const kindTitle = kind === 'breakdown' ? 'Breakdown' : kind === 'refuel' ? 'Refuel' : 'Shift handover';
+  const kindTitle = STOPPAGE[kind as EquipmentEventKind]?.title ?? kind;
 
   addNode({
     id: stopId,

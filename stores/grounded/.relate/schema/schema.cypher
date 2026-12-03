@@ -10,6 +10,7 @@ CREATE VECTOR INDEX `incident_sig` FOR (n:`Incident`) ON (n.`sig`) OPTIONS {inde
 CREATE FULLTEXT INDEX `memory_text` FOR (n:`Incident`|`Explanation`|`Alarm`) ON EACH [n.`summary`, n.`text`] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard-no-stop-words',`fulltext.eventually_consistent`: false}};
 CREATE RANGE INDEX `service_id` FOR (n:`Service`) ON (n.`id`);
 CREATE RANGE INDEX `stoppage_id` FOR (n:`Stoppage`) ON (n.`id`);
+CREATE RANGE INDEX `storm_id` FOR (n:`Storm`) ON (n.`id`);
 CREATE RANGE INDEX `vesselvisit_id` FOR (n:`VesselVisit`) ON (n.`id`);
 CREATE RANGE INDEX `workorder_id` FOR (n:`WorkOrder`) ON (n.`id`);
 CREATE RANGE INDEX `yardblock_id` FOR (n:`YardBlock`) ON (n.`id`);
