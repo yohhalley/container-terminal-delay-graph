@@ -21,6 +21,12 @@ As the simulation runs, everything it does is written into **relate**, an embedd
 
 ![Terminal overview](docs/overview.png)
 
+### Documentation
+
+- [How the simulation works](docs/simulation.md): the terminal, weekly services and the transshipment matrix, how a box moves, waits, breakdowns, refuels, shifts, alarms, seeds and the three scenarios.
+- [The ontology](docs/ontology.md): every node and relationship type with its properties, a diagram, the mapping to TIC 4.0 terms, the inference rules and the indexes.
+- [From simulator events to answers](docs/pipeline.md): how the graph is filled at each sync, how the rules infer who waited for whom, and how the delay trace, impact, retrieval and agent read it, with example Cypher run on the committed store.
+
 ## Try it
 
 **In the browser, nothing to install:** https://neo4j-hackaton.github.io/container-terminal-delay-graph/ (the simulator, map, timeline, relate graph, delay trace, impact view and query console all run client-side; only the Agent tab needs a local install).
@@ -183,7 +189,7 @@ A Claude agent (Claude Agent SDK) that reads the graph with read-only Cypher (`g
 - `(:Incident {summary, sig})-[:OF]->(:Stoppage)`, `-[:ON]->(:Equipment)`, `-[:AT_BLOCK]->(:YardBlock)`, `-[:DELAYED]->(:VesselVisit)`: retrieval, with the vector index `incident_sig` and the full-text index `memory_text`
 - `(:Explanation {text, recommendations})-[:EXPLAINS]->(...)`, `-[:BLAMES {minutes}]->(...)`: what the agent concluded
 
-The full description, as given to the agent, is in `src/graph/model-doc.ts`.
+Every type with its properties, the TIC 4.0 mapping and a diagram are in [docs/ontology.md](docs/ontology.md). The description given to the agent is in `src/graph/model-doc.ts`.
 
 ### Delay chains
 Whenever a machine waits, it records what it is waiting for: a truck waits for an RTG, a QC waits for the next truck in its pool, a truck waits for a QC, a truck waits for a box that is still on another vessel. When that vessel is late, the chain ends at the vessel visit ("SAM-W2 still discharging, arrived 33.4 h late"). The app only shows what is known at the time: before a late vessel arrives you see how overdue it is so far, not its final delay. The map draws these "waits for" links as red arrows (the simulator's view). A broken, refuelling or handing-over machine at the end of a chain gets a red halo. Every task, wait, state change, breakdown, refuel and alarm is also kept in logs (`tasks`, `waits`, `states`, `equipmentEvents`, `alarms`). The relate graph is built from these logs, but only from what a terminal could observe: who a wait was for is left out and inferred in the graph (see *The graph sees facts* above).

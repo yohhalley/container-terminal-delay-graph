@@ -1,0 +1,129 @@
+# How the simulation works
+
+The simulator is a discrete-event model of a transshipment terminal, written in TypeScript and run in the browser (and headless on Node for tests, the committed stores and the agent sidecar). Everything below is taken from the code on `main`: parameters in `src/sim/config.ts`, the model in `src/sim/terminal.ts`, scenarios in `src/sim/scenarios.ts`. How its output becomes a graph is in [pipeline.md](pipeline.md); the graph itself is in [ontology.md](ontology.md).
+
+## Engine, randomness and seeds
+
+- **Clock.** `src/sim/engine.ts` is a priority queue of callbacks ordered by time, with an insertion counter to break ties. `advanceTo(t)` runs every event up to `t`. The map interpolates movement between events, so it draws smoothly at any speed from 1× to 1200× without simulating every frame. Time is seconds from Monday 00:00 of week 1; a run covers 3 weeks.
+- **One random stream.** `Rng` is a seeded mulberry32 generator. Every random draw (berth plan, matrix, arrival delays, fuel levels, crane cycle times, failure times, repair times, slot choices) comes from that one stream, in the order events happen. The same scenario, seed and blocks-per-RTG setting therefore always give the same run, to the second.
+- **Why it matters.** The agent sidecar does not receive the browser's graph: it re-runs the same simulation headless to the app's clock and writes the same Cypher, and gets an identical graph (`server/agent.ts`). The committed stores are rebuilt the same way (`scripts/build-stores.ts`), with seed 7.
+- **Kept out of the stream.** The fault cause of a breakdown ("hydraulic leak", "spreader fault"…) is picked by hashing the stoppage id (`stoppageCause` in `src/graph/memory.ts`), so adding labels never changes a run.
+
+## The terminal
+
+The layout is generated from a few parameters (`src/sim/layout.ts`): x runs along the quay, y inland.
+
+| Part | Default | Notes |
+|---|---|---|
+| Quay | 3 berths of 380 m | Apron lane under the cranes, back road behind it. |
+| QCs | 3 per berth (`QC01`–`QC09`) | Gantry along the rails at 0.7 m/s. Hoist 40–70 s, set down 18–32 s. QCs do not refuel. |
+| Trucks | 5 per QC (`T01`–`T45`) | Each truck belongs to one QC's pool (`WORKS_FOR`). 6 m/s along the road graph by shortest path. Parked behind their QC when there is no work. |
+| Yard | 4 rows × 6 blocks (`BA1`…`BD6`) | Each block 30 bays × 6 rows × 5 tiers, 30% full of unrelated boxes at the start. Trucks stop in the lane beside the block. |
+| RTGs | one per 2 neighbouring blocks (`RTG01`–`RTG12`) | 2 m/s along the block, 3 min to change block, 45–75 s per lift. Blocks per RTG can be changed in the header. |
+| Fuel station | one, at the end of the back road | Trucks drive there; RTGs are refuelled where they stand by a bowser. |
+
+## Weekly services, berth plan and transshipment matrix
+
+Built once in `buildBerthPlan`:
+
+1. **Services.** 12 liner services by default (up to 14), each with a code (`AE1`, `MED`, `SAM`…), a rotation of 4 vessels and a fixed weekly berth window. The window opens at a point spread across the week (plus 0–8 h of randomness) and lasts long enough for the call's moves at 25 moves per QC-hour on 3 QCs, plus 3 h.
+2. **Transshipment matrix.** For each service *i*, a total discharge per call is drawn between 100 and 2000 boxes and spread over a random subset of the other services: `matrix[i][j]` is how many boxes one call of *i* discharges for *j*. Each call varies ±15% around it.
+3. **Calls.** One visit per service per week (`AE1-W1`, `AE1-W2`, `AE1-W3`), plus week 0, which is not simulated: its discharged boxes are the yard inventory at the start, already waiting for their outbound vessel.
+4. **Boxes.** Each discharged box is booked onto the next call of its target service that arrives at least 8 h later. So every box has an inbound and an outbound visit, and late inbound vessels can make outbound ones wait.
+5. **Arrival delays.** Every call draws its actual arrival: on time within ±1 h (55%), 2–12 h late (33%), or 12–36 h late (12%).
+
+## Vessel calls
+
+- **Arrival.** At its actual arrival a vessel takes a free berth, or waits at **anchorage** if all three are taken (with the reason: which visit is next to leave, and how far over its window it is). Anchorage is first come, first served.
+- **Berthing** takes 25 minutes. Once alongside, every box becomes a **work order**: discharge orders `WD…` for inbound boxes and load orders `WL…` for outbound ones. The vessel's bays are split into three sections, one per QC, and each order is planned on the QC of its box's bay. Each QC works its section bay by bay.
+- **Discharge first, then load.** A QC discharges its whole queue, then loads.
+- **Done.** When all three QCs are finished, the vessel leaves (20 minutes) and the berth goes to the next vessel at anchorage.
+- **Cut-off and rolled cargo** (`checkCutoffs`, every minute). If a berthed vessel is past its planned departure plus 2 h, and the only work left on every QC is load boxes that have not reached the yard (usually because the vessel bringing them is late), it leaves without them. Those boxes **roll** to the next call of the same service.
+
+## Moving a box
+
+The two flows, as in `qcNext`, `qcServe`, `truckNext`, `truckToYard`, `requestRtg`, `rtgNext` and `rtgHandle`:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant QC
+  participant Truck
+  participant RTG
+  Note over QC,RTG: Discharge (WD…)
+  QC->>QC: gantry to bay, lift box off vessel (qc_discharge)
+  Truck->>QC: empty truck queues at the QC
+  QC->>Truck: set box on truck
+  Truck->>Truck: pick a block and bay, drive there (truck_to_yard)
+  Truck->>RTG: wait at the block for its RTG
+  RTG->>RTG: move to the bay, stack the box (rtg_stack)
+  Note over QC,RTG: Load (WL…)
+  Truck->>Truck: take a load order whose box is in the yard, drive to its block (truck_to_quay)
+  Truck->>RTG: wait at the block for its RTG
+  RTG->>Truck: pick the box onto the truck (rtg_pick)
+  Truck->>QC: drive to the QC and queue
+  QC->>QC: lift from truck, place on vessel (qc_load)
+```
+
+- **Trucks** decide at each free moment: if their QC still has discharge work they go to it empty; otherwise they take the next load order whose box is in the yard; otherwise, if load boxes are still missing, they park and **wait for cargo** ("cargo not in yard yet"). A box reaching the yard wakes the trucks of the QC that is loading it.
+- **Yard slots** (`allocSlot`) are chosen by a score: distance from the quay position, row, the RTG's queue (a broken RTG counts as four more trucks), how full the block is, and some randomness. If no block has room the truck waits 2 minutes and tries again ("yard full").
+- **RTGs** serve requests at their current block first, then the oldest request at another block (3 minutes to change block).
+- **Tasks.** Each step is a task record with a start and end; finished tasks become the `LEG` relationships of the graph.
+
+## Waits
+
+A machine is `waiting` whenever it cannot go on without someone else. Each wait is recorded with:
+
+- what a TOS could log (`WaitFact` in `src/sim/model.ts`): the status text, the **kind** of thing waited for (`on`: QC, Truck, RTG, Vessel or Yard), where (`place`: the QC queued at or the yard block stood at), the work order, and for cargo waits the outbound vessel;
+- what only the simulator knows: the exact **blocker** (`T21`, `RTG01`, `SAM-W2`). This is the answer key and never reaches the graph.
+
+| Who | Status text | `on` | Blocker (answer key) |
+|---|---|---|---|
+| QC with a box over the apron | waiting for a truck | Truck | the truck expected next |
+| QC loading | waiting for a truck with a box | Truck | the truck expected next with a box |
+| Truck at a QC | queue at QC05 | QC | the QC |
+| Truck at a block | waiting for RTG01 / RTG01 on its way | RTG | the RTG |
+| Truck with nothing to load | cargo not in yard yet | Vessel | the inbound visit bringing most of the missing boxes |
+| Truck with a box and no slot | yard full | Yard | none |
+
+## Disruptions
+
+Breakdowns, handovers and refuels only start at a **decision point** (`checkpoint`), between two tasks, so a box is never dropped half-way. A machine that is due to stop finishes its current move first.
+
+| Disruption | How it is drawn | Default |
+|---|---|---|
+| **Breakdown** | Each machine draws its next failure time from an exponential distribution with mean MTBF; once that time has passed, it breaks down at its next decision point, for a repair time drawn uniformly. Then a new failure time is drawn. | QC: MTBF 60 h, repair 30–120 min. Truck: 30 h, 20–60 min. RTG: 45 h, 30–90 min. |
+| **Refuel** | Trucks burn fuel per metre driven (a 60 km tank), RTGs per move (350 moves). Below 12%, at a decision point and not carrying a box, the machine refuels. Starting fuel is random between 40% and 100%. | Truck: drive to the fuel station, 8–15 min. RTG: bowser comes to it, 15–25 min. |
+| **Shift handover** | Every 6 simulated hours every machine is flagged; at its next decision point it stops for 10 min × 0.6–1.4. | 6 h shifts, 10 min |
+| **Late vessel** | The arrival delay drawn in the berth plan. Shows up downstream as trucks waiting for cargo, anchorage queues and rolled boxes. | 55% / 33% / 12% |
+| **Yard full** | Emerges when no block has a free slot. | |
+
+## Alarms
+
+Checked every simulated minute (`checkAlarms`), except slow orders, which are scheduled per order (`scheduleOrderAlarm`). Each is raised once per episode. An alarm records only what fired and on what; the cause is left to the graph.
+
+| Alarm (`kind`) | Fires when | Raised on |
+|---|---|---|
+| **Vessel at risk** (`vessel_at_risk`) | A vessel berthed for 30 min or more is forecast to finish (moves left at its gross rate over the last hour) 30 min past its planned stay, counted from when it actually berthed so its own lateness is not counted. Raised again at each further 30 min. | the vessel visit |
+| **QC starved** (`qc_starved`) | A QC with work, not stopped itself, makes fewer than half its planned 25 moves/h over 30 min. Clears at 70% of plan. | the QC |
+| **QC idle** (`equipment_idle`) | A QC with work completed nothing for 15 min (counted from its last move, the start of its work or the shift, whichever is latest). | the QC |
+| **Yard hotspot** (`yard_hotspot`) | 4 or more trucks have each waited 5 min or more for the same RTG. | the RTG |
+| **Slow order** (`order_overdue`) | A move is still open after the 95th percentile of the same kind of move (discharge or load) completed over the last 2 h, and never under 10 min. Listed apart from the main feed. | the work order |
+
+## Scenarios
+
+Each scenario is a set of overrides on the defaults (`src/sim/scenarios.ts`). Seed and blocks per RTG are set in the header on top of them.
+
+| Scenario | Overrides | 3 days, seed 7 |
+|---|---|---|
+| **Grounded** (`grounded`, default) | none | 92 breakdowns, 547 alarms |
+| **Stress: berth overlap** (`overlap`) | 14 services; 600–2200 boxes per call; 40% on time, 45% 2–12 h late, the rest 12–30 h late | 111 breakdowns, 776 alarms |
+| **Stress: heavy disruption** (`heavy`) | MTBF halved for every machine, longer repairs (QC 45–150, truck 30–75, RTG 45–120 min); 40 km truck tank; 250 moves per RTG tank; 40% on time, 27% late, 33% very late | 186 breakdowns, 636 alarms |
+
+The counts are from `stores/stores.json`.
+
+## What the simulation keeps
+
+Besides the live state of every machine, vessel and box, `Terminal` keeps append-only logs that the graph export reads with cursors: finished tasks (`closedTasks`), finished waits (`closedWaits`), completed and rolled orders, equipment events (breakdowns, refuels, handovers) and alarms. It also keeps per-machine histories for the timeline and "last hour" panels (`eqStates`, `eqActivity`, `qcTrack`, `rtgTrack`, `yardWait`), which do not go into the graph.
+
+Two weeks of simulation take well under a second on Node (`npm test` runs two weeks with invariant checks in `test/sim.test.ts`).
