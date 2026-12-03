@@ -119,7 +119,7 @@ RETURN a.id AS from, b.id AS to, labels(b) AS labels, type(r) AS type, r.reason 
 - `allReduce()` carries a time window along the path: each hop narrows it to the part of that wait inside the hop before, and the path is dropped as soon as the window is empty. relate checks it while it expands the path, so a busy QC over six hours answers in tens of milliseconds; the same check in an outer `WHERE` ran out of memory.
 - The second `reduce()` returns the narrowed window per hop, so each hop can say how many minutes of the original delay it carries.
 
-Run on `QC03` from Week 1 Tue 14:14 to 15:37 (the span of RTG01's breakdown `BD13610`), it answered in 17 ms. Folded per pair of machines (`foldChains`, overlapping minutes counted once):
+Run on `QC03` from Week 1 Tue 14:14 to 15:37 (the span of RTG01's breakdown `BD13610`), it answered in 17 ms. (This example and the one below come from seed 7 before disruptions got their own random streams; the same seed now breaks down other machines at other times, so the ids differ, but the shape of the result is the same.) Folded per pair of machines (`foldChains`, overlapping minutes counted once):
 
 | from | to | minutes | reason |
 |---|---|---|---|

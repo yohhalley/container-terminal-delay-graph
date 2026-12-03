@@ -5,7 +5,8 @@ The simulator is a discrete-event model of a transshipment terminal, written in 
 ## Engine, randomness and seeds
 
 - **Clock.** `src/sim/engine.ts` is a priority queue of callbacks ordered by time, with an insertion counter to break ties. `advanceTo(t)` runs every event up to `t`. The map interpolates movement between events, so it draws smoothly at any speed from 1× to 1200× without simulating every frame. Time is seconds from Monday 00:00 of week 1; a run covers 3 weeks.
-- **One random stream.** `Rng` is a seeded mulberry32 generator. Every random draw (berth plan, matrix, arrival delays, fuel levels, crane cycle times, failure times, repair times, slot choices) comes from that one stream, in the order events happen. The same scenario, seed and blocks-per-RTG setting therefore always give the same run, to the second.
+- **Operations stream.** `Rng` is a seeded mulberry32 generator. The berth plan, matrix, arrival delays, starting fuel levels, crane and RTG cycle times and slot choices come from one main stream, in the order events happen.
+- **Disruption streams.** Disruptions draw from their own streams (`src/sim/streams.ts`), keyed by the seed and what they happen to: each machine's breakdown times, repair times, refuel and handover durations (`Equipment.luck`), the storms (one weather stream), and each call's stowage (one stream per vessel visit). So the same machines break down at the same times whatever the terminal does about it, which makes a "what if" run comparable with the original. The same scenario, seed and blocks-per-RTG setting always give the same run, to the second.
 - **Why it matters.** The agent sidecar does not receive the browser's graph: it re-runs the same simulation headless to the app's clock and writes the same Cypher, and gets an identical graph (`server/agent.ts`). The committed stores are rebuilt the same way (`scripts/build-stores.ts`), with seed 7.
 - **Kept out of the stream.** The fault cause of a breakdown ("hydraulic leak", "spreader fault"…) is picked by hashing the stoppage id (`stoppageCause` in `src/graph/memory.ts`), so adding labels never changes a run.
 
@@ -88,7 +89,7 @@ A machine is `waiting` whenever it cannot go on without someone else. Each wait 
 
 ## Disruptions
 
-Breakdowns, handovers and refuels only start at a **decision point** (`checkpoint`), between two tasks, so a box is never dropped half-way. A machine that is due to stop finishes its current move first.
+Breakdowns, handovers, refuels and weather stops only start at a **decision point** (`checkpoint`), between two tasks, so a box is never dropped half-way. A machine that is due to stop finishes its current move first.
 
 | Disruption | How it is drawn | Default |
 |---|---|---|
@@ -96,7 +97,11 @@ Breakdowns, handovers and refuels only start at a **decision point** (`checkpoin
 | **Refuel** | Trucks burn fuel per metre driven (a 60 km tank), RTGs per move (350 moves). Below 12%, at a decision point and not carrying a box, the machine refuels. Starting fuel is random between 40% and 100%. | Truck: drive to the fuel station, 8–15 min. RTG: bowser comes to it, 15–25 min. |
 | **Shift handover** | Every 6 simulated hours every machine is flagged; at its next decision point it stops for 10 min × 0.6–1.4. | 6 h shifts, 10 min |
 | **Late vessel** | The arrival delay drawn in the berth plan. Shows up downstream as trucks waiting for cargo, anchorage queues and rolled boxes. | 55% / 33% / 12% |
+| **Storm** | Storms are drawn over the whole plan with exponential gaps (weather stream). During one, every QC with work stops at its next decision point (state `stopped`) until the wind drops. | 1.5 a week, 1.5–5 h, 55–80 km/h (heavy: 3 a week) |
+| **Wrong stowage plan** | Per call (its own stream): whether the plan is wrong, then per box whether it needs a restow (1–3 boxes stowed on top moved away and back, two extra QC cycles each) and, on discharge, whether its twistlock jams (the QC stops while lashers free it). | 20% of calls (heavy: 40%). Restows: 0.4% of boxes with a good plan, 6% with a bad one. Twistlocks: 0.2% / 1.2%, 5–20 min |
 | **Yard full** | Emerges when no block has a free slot. | |
+
+**The answer key.** `sim.disruptionLog()` lists every disruption the simulator injected up to now: each machine stoppage (breakdown, refuel, handover, weather stop, restow, twistlock), each storm, each vessel that arrived more than an hour late and each call with a wrong stowage plan. Together with the blockers above it is what the graph's traces are scored against, and none of it is written to the graph.
 
 ## Alarms
 
