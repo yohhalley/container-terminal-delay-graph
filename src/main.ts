@@ -17,7 +17,10 @@ let playing = true;
 let speed = Number($<HTMLSelectElement>('speed').value);
 let selected: string | null = null;
 let highlight = new Set<string>();
-let alarmFilter = 'all';
+let alarmFilter = 'main';
+const ALARM_GROUP: Record<string, string> = { vessel_at_risk: 'vessel', qc_starved: 'qc', equipment_idle: 'qc', yard_hotspot: 'yard', order_overdue: 'order_overdue' };
+const ALARM_TAG: Record<string, string> = { vessel_at_risk: 'vessel at risk', qc_starved: 'QC starved', equipment_idle: 'QC idle', yard_hotspot: 'hotspot', order_overdue: 'slow order' };
+const alarmShown = (kind: string) => (alarmFilter === 'main' ? kind !== 'order_overdue' : ALARM_GROUP[kind] === alarmFilter);
 let activeAlarm: string | null = null;
 let matrixMode: MatrixMode = 'plan';
 let historyFor: string | null = null;
@@ -199,8 +202,8 @@ function chainHtml(a: Alarm): string {
 
 let lastAlarmRender = '';
 function renderAlarms(): void {
-  const list = sim.alarms.filter((a) => alarmFilter === 'all' || a.kind === alarmFilter);
-  $('alarm-count').textContent = String(sim.alarms.length);
+  const list = sim.alarms.filter((a) => alarmShown(a.kind));
+  $('alarm-count').textContent = String(list.length);
   const shown = list.slice(-60).reverse();
   const key = `${list.length}|${activeAlarm}|${alarmFilter}`;
   if (key === lastAlarmRender) return;
@@ -208,7 +211,7 @@ function renderAlarms(): void {
   $('alarms').innerHTML = shown
     .map(
       (a) => `<li data-id="${a.id}" class="${a.id === activeAlarm ? 'on' : ''}">
-        <a href="#" class="trace-link" data-trace="${a.id}">Trace</a><span class="when">${fmtTime(a.at)} · shift ${a.shift + 1}</span><span class="kind">${a.kind === 'equipment_idle' ? 'idle' : 'order'}</span>
+        <a href="#" class="trace-link" data-trace="${a.id}">Trace</a><span class="when">${fmtTime(a.at)} · shift ${a.shift + 1}</span><span class="kind${a.kind === 'vessel_at_risk' ? ' hot' : ''}">${ALARM_TAG[a.kind] ?? a.kind}</span>
         <div>${a.summary.split('.')[0]}</div>
         <div class="chain">${chainHtml(a)}</div>
       </li>`,

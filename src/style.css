@@ -275,6 +275,7 @@ h2 { font-family: 'Josefin Sans', sans-serif; font-weight: 600; font-size: 11px;
 .overlay-head h2, .timeline-head h2 { font-size: 12px; }
 #alarms li:hover, #alarms li.on { background: #fbf4f2; }
 #alarms .kind { color: var(--coral); letter-spacing: 1px; }
+#alarms .kind.hot { background: var(--coral); color: #fff; padding: 0 4px; }
 .chain .node { border-radius: 0; }
 a, a.ref { color: var(--mauve); }
 #selected dt { color: var(--muted); }

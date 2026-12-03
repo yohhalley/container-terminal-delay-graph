@@ -168,9 +168,11 @@
         <div class="panel grow">
           <h2>Alarms <span id="alarm-count" class="pill"></span></h2>
           <div class="tabs">
-            <button data-filter="all" class="on">All</button>
-            <button data-filter="equipment_idle">Equipment idle</button>
-            <button data-filter="order_overdue">Order over limit</button>
+            <button data-filter="main" class="on" title="Everything except slow orders">Main</button>
+            <button data-filter="vessel">Vessels</button>
+            <button data-filter="qc">QCs</button>
+            <button data-filter="yard">Yard</button>
+            <button data-filter="order_overdue" title="Moves slower than 95% of recent moves of their kind">Slow orders</button>
           </div>
           <ol id="alarms"></ol>
         </div>

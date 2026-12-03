@@ -92,6 +92,14 @@ WITH a, c, x ORDER BY c.pos
 RETURN a.kind AS kind, a.at AS at, a.summary AS summary, a.target AS target,
        collect({pos: c.pos, id: x.id, label: labels(x)[0], sub: labels(x)[-1], state: c.state, reason: c.reason, since: c.since}) AS chain`;
 
+export const ALARM_TITLE: Record<string, string> = {
+  vessel_at_risk: 'vessel at risk',
+  qc_starved: 'QC starved',
+  equipment_idle: 'QC idle',
+  yard_hotspot: 'yard hotspot',
+  order_overdue: 'slow order',
+};
+
 const fmtMin = (m: number) => (m >= 90 ? `${(m / 60).toFixed(1)} h` : `${Math.max(1, Math.round(m))} min`);
 
 /** What to trace: one machine over [from, to], or an alarm (its recorded chain, then what held up the root). */
@@ -245,7 +253,7 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     const [a] = await run(`alarm ${target.id}`, Q_ALARM, { id: target.id });
     if (!a) throw new Error(`Alarm ${target.id} is not in the graph yet.`);
     const at = Number(a.at);
-    title = `Alarm ${target.id}: ${a.kind === 'order_overdue' ? 'order over the limit' : 'equipment idle'}`;
+    title = `Alarm ${target.id}: ${ALARM_TITLE[String(a.kind)] ?? a.kind}`;
     subtitle = `${simClock(at)} · ${String(a.summary).split('.')[0]}`;
     addNode({ id: target.id, kind: 'alarm', sub: String(a.kind), title: `Alarm ${target.id}`, detail: String(a.summary).split('.')[0], depth: 0, lostMin: 0, from: at, to: at });
     const chain = (a.chain as { pos: number | null; id: string; label: string; sub: string; state: string; reason: string; since: number }[]).filter((c) => c.pos != null);
@@ -308,6 +316,9 @@ const KIND_COLOR: Record<string, string> = {
   Busy: '#f4a261',
   equipment_idle: '#f44747',
   order_overdue: '#f44747',
+  vessel_at_risk: '#f44747',
+  qc_starved: '#f44747',
+  yard_hotspot: '#f44747',
 };
 
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

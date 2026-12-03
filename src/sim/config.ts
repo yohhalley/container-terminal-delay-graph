@@ -1,6 +1,23 @@
 // Every parameter of the simulation in one place. Times are in seconds unless the name says otherwise,
 // distances in metres, speeds in metres per second.
 
+export interface AlarmConfig {
+  /** Vessel at risk: forecast finish beyond its planned berth stay by this much, then each further step of it. */
+  vesselRiskMin: number;
+  /** QC starved: a working QC's moves per hour below this share of plannedQcMovesPerHour over qcStarvedWindowMin. */
+  qcStarvedShare: number;
+  qcStarvedWindowMin: number;
+  /** QC idle: a QC with work completed nothing for this long. Trucks and RTGs waiting their turn raise no alarm. */
+  qcIdleMin: number;
+  /** Yard hotspot: this many trucks queued at one RTG, each for at least hotspotMin. */
+  hotspotTrucks: number;
+  hotspotMin: number;
+  /** Slow order: open longer than this percentile of the same kind of order over the last orderWindowH, and never under orderFloorMin. */
+  orderPercentile: number;
+  orderWindowH: number;
+  orderFloorMin: number;
+}
+
 export interface BreakdownSpec {
   /** Mean time between failures, in hours of simulated time. */
   mtbfH: number;
@@ -57,8 +74,8 @@ export interface SimConfig {
   // Shifts and alarms
   shiftH: number;
   handoverMin: number;
-  orderAlarmMin: number;
-  idleAlarmMin: number;
+  /** Alarms. See checkAlarms in terminal.ts. */
+  alarms: AlarmConfig;
 
   // Breakdowns and fuel
   breakdown: { qc: BreakdownSpec; truck: BreakdownSpec; rtg: BreakdownSpec };
@@ -105,8 +122,17 @@ export const DEFAULT_CONFIG: SimConfig = {
 
   shiftH: 6,
   handoverMin: 10,
-  orderAlarmMin: 10,
-  idleAlarmMin: 15,
+  alarms: {
+    vesselRiskMin: 30,
+    qcStarvedShare: 0.5,
+    qcStarvedWindowMin: 30,
+    qcIdleMin: 15,
+    hotspotTrucks: 4,
+    hotspotMin: 5,
+    orderPercentile: 0.95,
+    orderWindowH: 2,
+    orderFloorMin: 10,
+  },
 
   breakdown: {
     qc: { mtbfH: 60, mttrMin: [30, 120] },

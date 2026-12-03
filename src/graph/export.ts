@@ -227,10 +227,9 @@ FOREACH (_ IN CASE WHEN b IS NULL THEN [] ELSE [1] END | CREATE (c)-[:IN_BLOCK]-
     this.doneCur = sim.completedOrders.length;
     push(
       'completed orders',
-      'UNWIND $rows AS r MATCH (o:WorkOrder {id: r.id}) SET o.completed = r.completed, o.started = r.started, o.durationS = r.completed - r.started, o.overdue = r.completed - r.started > $limit',
-      done.map((o) => ({ id: o.id, started: o.started, completed: o.completed })),
+      'UNWIND $rows AS r MATCH (o:WorkOrder {id: r.id}) SET o.completed = r.completed, o.started = r.started, o.durationS = r.completed - r.started, o.overdue = r.alarmed',
+      done.map((o) => ({ id: o.id, started: o.started, completed: o.completed, alarmed: o.alarmed })),
     );
-    for (const s of out.slice(-Math.ceil(done.length / CHUNK) || out.length)) if (s.label.startsWith('completed orders')) s.params.limit = sim.cfg.orderAlarmMin * 60;
 
     // Boxes left behind at a vessel's cut-off.
     const rolls = sim.rolledOrders.slice(this.rollCur);
@@ -297,7 +296,12 @@ CREATE (e)-[:WAITED_FOR {start: r.start, end: r.end, durationS: r.dur, reason: r
     push(
       'alarms on equipment',
       'UNWIND $rows AS r MATCH (a:Alarm {id: r.id}), (e:Equipment {id: r.target}) CREATE (a)-[:RAISED_ON]->(e)',
-      alarms.filter((a) => a.kind === 'equipment_idle').map((a) => ({ id: a.id, target: a.target })),
+      alarms.filter((a) => a.kind === 'equipment_idle' || a.kind === 'qc_starved' || a.kind === 'yard_hotspot').map((a) => ({ id: a.id, target: a.target })),
+    );
+    push(
+      'alarms on vessel visits',
+      'UNWIND $rows AS r MATCH (a:Alarm {id: r.id}), (v:VesselVisit {id: r.target}) CREATE (a)-[:RAISED_ON]->(v)',
+      alarms.filter((a) => a.kind === 'vessel_at_risk').map((a) => ({ id: a.id, target: a.target })),
     );
     push(
       'alarms on orders',
