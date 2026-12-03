@@ -117,12 +117,21 @@ ORDER BY cutoff`,
   },
   {
     group: 'Equipment',
-    title: 'Equipment: alarms on it and their root causes',
+    title: 'Equipment: what was observed about its waits (facts only)',
     params: ['eq'],
-    cypher: `MATCH (a:Alarm)-[:RAISED_ON|CHAIN]->(:Equipment {id: $eq})
-MATCH (a)-[r:ROOT]->(root)
-RETURN a.id AS alarm, a.time AS at, a.kind AS kind, root.id AS root, r.state AS rootState, r.reason AS rootReason
-ORDER BY a.at DESC LIMIT 25`,
+    cypher: `MATCH (e:Equipment {id: $eq})-[w:WAITED_ON]->(t)
+WHERE w.end > $now - 3600
+RETURN w.start AS start, round(w.durationS / 6.0) / 10 AS minutes, w.reason AS status, w.on AS waitsForA, w.place AS place, t.id AS onJob, w.inferred AS linked
+ORDER BY start`,
+  },
+  {
+    group: 'Equipment',
+    title: 'Equipment: who it waited for (inferred), and by which rule',
+    params: ['eq'],
+    cypher: `MATCH (e:Equipment {id: $eq})-[w:WAITED_FOR]->(x)
+WHERE w.end > $now - 6 * 3600
+RETURN x.id AS blocker, labels(x)[-1] AS kind, w.rule AS rule, count(*) AS waits, round(sum(w.durationS) / 60.0) AS minutes
+ORDER BY minutes DESC`,
   },
   {
     group: 'Terminal',
@@ -134,12 +143,12 @@ ORDER BY minutes DESC`,
   },
   {
     group: 'Terminal',
-    title: 'Root causes of alarms, last 6 hours',
+    title: 'How the graph inferred who waited for whom, last 6 hours',
     params: [],
-    cypher: `MATCH (a:Alarm)-[r:ROOT]->(root)
-WHERE a.at > $now - 6 * 3600
-RETURN labels(root)[-1] AS rootKind, r.state AS state, r.reason AS reason, count(*) AS alarms, collect(DISTINCT root.id)[0..6] AS examples
-ORDER BY alarms DESC LIMIT 15`,
+    cypher: `MATCH (e:Equipment)-[w:WAITED_FOR]->(x)
+WHERE w.end > $now - 6 * 3600
+RETURN w.rule AS rule, labels(e)[-1] AS waiter, labels(x)[-1] AS blocker, count(*) AS waits, round(sum(w.durationS) / 60.0) AS minutes
+ORDER BY minutes DESC`,
   },
   {
     group: 'Terminal',

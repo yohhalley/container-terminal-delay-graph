@@ -6,3 +6,4 @@ public/relate/
 .env
 .env.local
 data/
+!stores/**/wal/*.log

@@ -1,6 +1,17 @@
 # Container terminal delay graph
 
-A transshipment hub simulator with a live terminal map, built for the [Relate by Neo4j hackathon](https://relate.devpost.com/). Vessels arrive and leave, quay cranes (QCs), terminal trucks and RTGs move boxes between ships and the yard, and every piece of equipment can break down, run out of fuel or stop for a shift handover. Delays spread from machine to machine. The goal is to trace an alarm back to the disruption that started the chain, the way contact tracing finds patient zero.
+A transshipment hub simulator with a live terminal map, built for the [Relate by Neo4j hackathon](https://relate.devpost.com/). Vessels arrive and leave, quay cranes (QCs), terminal trucks and RTGs move boxes between ships and the yard, and every piece of equipment can break down, run out of fuel or stop for a shift handover. Delays spread from machine to machine. The goal is to trace an alarm back to the disruption that started the chain, and forward to what it will hold up next.
+
+### Who it is for and what it changes
+
+| | |
+|---|---|
+| **User** | The terminal duty manager (shift manager) in the control room, and the operations analyst who reviews a shift afterwards. |
+| **Moment** | An alarm fires: a vessel is forecast to finish late, a quay crane is starved of trucks, or trucks pile up at a yard block. |
+| **Question** | *Why is this happening, which machine started it, and what will it hit next?* The cause is usually two or three machines away from the alarm. |
+| **Today** | Equipment dashboards show states (working, idle, fault) per machine. Finding the cause means radioing drivers and scrolling event logs, and by the time it is found the delay has usually spread further. |
+| **With this** | One click on the alarm traces the chain of waits back to its root (a broken RTG, a refuel at the wrong moment, a late feeder) in under a second, shows which vessels and boxes are at risk downstream, recalls similar past incidents and what was done about them, and an agent proposes the next action. |
+| **Value** | Minutes saved per alarm are crane minutes on the quay: the decision to send a spare RTG or resequence a load happens while it still protects the vessel's departure. After the shift, the same graph answers "which incidents cost us the most" and settles delay disputes with a shipping line. |
 
 As the simulation runs, everything it does is written into **relate**, an embedded graph database running in the browser (WebAssembly). The app uses relate's graph, retrieval and agent sides together:
 
@@ -23,7 +34,7 @@ npm install
 npm run dev        # open http://localhost:5173 (copies the relate engine to public/relate first)
 ```
 
-Optional checks: `npm test` (headless two-week run with invariant checks, then the graph export into relate on Node, the example queries and traces; about 10 s) and `npm run build` (type check and static build in `dist/`, which runs from any static file server).
+Optional checks: `npm test` (headless two-week run with invariant checks, then the graph export into relate on Node with the inferred waits checked against the simulator, the example queries and traces, and the committed stores; under a minute) and `npm run build` (type check and static build in `dist/`, which runs from any static file server).
 
 **The Agent tab** needs a Claude credential for the Node sidecar: `cp .env.example .env`, set `ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY_FILE`), and restart `npm run dev`. Being logged in to Claude Code on the same machine also works. Optionally set `AGENT_MODEL`. Without a credential the agent says so and everything else works.
 
@@ -34,7 +45,7 @@ Optional checks: `npm test` (headless two-week run with invariant checks, then t
 4. Open **Graph query**, pick an example (try *Breakdowns ranked by the waiting they caused*, or anything under *Retrieval and memory*) and press Run. Every query the trace ran is listed under *Cypher run on relate* and opens here.
 5. With a key set, open **Agent** and pick a suggested question. The answer ends with recommendations and is saved to the graph as an `Explanation`.
 
-Controls: play or pause (space), speed from 1× to 1200×, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
+Controls: play or pause (space), speed from 1× to 1200×, scenario, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
 
 Under the map, the **quay timeline** puts place across and time going down, with three quarters of the window in the past and one quarter ahead:
 - **Berth view**: berths across. Each vessel stay is a rectangle from berthing to departure, with its planned window dashed, so a late or overrunning call stands out. Each QC is a line moving across the bays of its vessel, coloured by state (red while broken, pink during a handover).
@@ -55,6 +66,27 @@ Under the map, the **quay timeline** puts place across and time going down, with
 ![Weekly schedule](docs/schedule.png)
 
 ![Transshipment matrix](docs/matrix.png)
+
+### Scenarios
+Pick one in the header, then **Restart**:
+
+| Scenario | What changes | 3 days, seed 7 |
+|---|---|---|
+| **Grounded** (default) | 12 weekly services, about half the vessels on time, breakdowns every 30 to 60 operating hours per machine | 92 breakdowns, 547 alarms |
+| **Stress: berth overlap** | all 14 services, bigger exchanges and more late arrivals, so all three berths work at once for long stretches | 111 breakdowns, 776 alarms, a graph two thirds larger |
+| **Stress: heavy disruption** | machines break down twice as often and take longer to repair, trucks and RTGs refuel more often, a third of the vessels very late | 186 breakdowns, 636 alarms |
+
+The presets are in `src/sim/scenarios.ts`.
+
+### Where the data lives
+- **Mode.** In the app, relate runs **in memory** (WebAssembly, in a worker), because the graph is rebuilt from a deterministic simulation as the clock runs and nothing has to outlive the tab. The agent sidecar does the same on Node.
+- **Committed stores.** So the graph can be inspected without running anything, `stores/` holds one relate **directory store** per scenario: `stores/grounded`, `stores/overlap` and `stores/heavy`, each the graph after three simulated days with seed 7 (51k to 86k nodes, 157k to 262k relationships, 6 to 9 MB). A directory store is a manifest plus Parquet files, ten times smaller than the single-file `.rl` format for the same graph, and it opens read-only. `stores/stores.json` lists what is in each. Rebuild them with `npm run stores`; `npm test` opens them, checks the counts and runs a trace and a similar-incident search on each.
+  ```bash
+  relate serve --mcp stdio --database stores/grounded --read-only     # any MCP client, e.g. Claude Desktop
+  node -e "const {Database}=require('@relate/relate'); const c=Database.open('stores/grounded', true).connect(); console.log(c.query('MATCH ()-[w:WAITED_FOR]->() RETURN w.rule AS rule, count(*) AS n').rows)"
+  ```
+- **Agent memory.** The agent's explanations are kept in a **single-file** store, `data/agent-memory.rl`, written by the sidecar so they survive restarts (not committed: it is per machine).
+- **MCP mode.** With `RELATE_MCP=1`, the sidecar also writes its graph to a directory store at `data/terminal-graph/` for relate's MCP server.
 
 ## What is simulated
 
@@ -81,8 +113,23 @@ Breakdowns, refuels and handovers only start at a decision point, between two ta
 
 The bottom panel has four tabs: **Quay timeline**, **Delay trace**, **Graph query** and **Agent**. The strip on the right of the tabs shows how far the relate graph has been synced (it follows the clock every 1.5 s; a three-week run is about 50k nodes and 140k relationships after 3 days, with a sync taking 60–80 ms).
 
+### The graph sees facts, and infers the blame
+The simulator knows exactly who waited for whom, but the graph is never told. What goes into relate is what a terminal operating system would log: a machine's status text ("waiting for RTG01", "queue at QC05"), what kind of machine it waits for, where it stands (the QC it queues at, the yard block it stands at) and the work order it is on. Cypher rules in `src/graph/infer.ts` then derive the causal `WAITED_FOR` and `WAITING_FOR` edges from those facts and the rest of the graph, each marked `inferred: true` with the `rule` that made it:
+
+| Rule | From the facts | Inferred edge |
+|---|---|---|
+| same work order | a QC waited for a truck while on order WD123; the truck leg of WD123 was done by T21 | QC → T21 |
+| same work order | a truck waited at block BA1 while on WL456; the RTG leg of WL456 was done by RTG01 | truck → RTG01 |
+| queued at the QC | a truck queued at QC05 | truck → QC05 |
+| RTG of the block | (still waiting) a truck stands at block BA1; RTG01 is assigned to BA1 | truck → RTG01 |
+| its trucks held up | (still waiting) QC05 waits for a truck; T21 and T24 of its pool are stopped or waiting elsewhere | QC05 → T21, T24 |
+| inbound cargo | a truck has nothing to load for vessel V; most boxes still missing for V `ARRIVED_ON` vessel U, whose discharge had not finished | truck → U (two hops through the boxes) |
+| yard full | a truck found no free slot | truck → *yard full* |
+
+The rules are re-run on the work orders that got new facts at each sync, so a wait whose partner has not finished its leg yet is linked as soon as it has. The simulator's own record of who was to blame is kept out of the graph and serves as the answer key: in the test run, 99.8% of truck waits are linked and every one of them agrees with the simulator. For QC waits the graph is more precise than the simulator, which only guesses which truck a waiting QC expects; the graph links the truck that actually came. Alarms carry only what fired; the trace starts from what they were raised on. The map's red "waits for" arrows still show the simulator's live view, as the world the graph observes.
+
 ### Delay trace
-Pick a truck, QC or RTG (or click **Trace its delays** in the Selected panel) and a window, or click **Trace** on any alarm. The trace follows what the machine waited for in that window, then what *that* waited for during the same minutes, until it reaches a breakdown, refuel, shift handover, a late vessel, or a machine that was simply busy elsewhere (with how many moves it made and how many others queued for it). Line thickness is minutes lost; each box says how many minutes of the original delay it explains, and the top leaves are marked **root cause**. Click any machine in the trace to trace it in turn. Every Cypher query the trace ran is listed and can be opened in the console.
+Pick a truck, QC or RTG (or click **Trace its delays** in the Selected panel) and a window, or click any alarm (a vessel alarm starts from the QCs that worked the vessel in the hour before, a QC or RTG alarm from that machine, a slow order from the machines that worked on it). The trace follows what the machine waited for in that window, then what *that* waited for during the same minutes, until it reaches a breakdown, refuel, shift handover, a late vessel, or a machine that was simply busy elsewhere (with how many moves it made and how many others queued for it). Line thickness is minutes lost; each box says how many minutes of the original delay it explains, and the top leaves are marked **root cause**. Click any machine in the trace to trace it in turn. Every Cypher query the trace ran is listed and can be opened in the console.
 
 The chains come from one path query on relate (`src/graph/paths.ts`):
 
@@ -100,7 +147,7 @@ It walks finished waits (`WAITED_FOR`) and open ones (`WAITING_FOR`) up to five 
 
 ![Tracing T15: an hour lost mostly to RTG10's 53-minute breakdown](docs/trace-truck.png)
 
-![Tracing an order alarm along its recorded chain](docs/trace-alarm.png)
+![Tracing an order alarm](docs/trace-alarm.png)
 
 ### Retrieval and memory
 Every breakdown and refuel becomes an `(:Incident)`, written by a Cypher statement at each sync while it lasts and once more when it ends (`src/graph/memory.ts`). The statement reads from the graph what the stoppage held up: direct waits on the machine (machine-minutes), everyone who waited within two hops (the impact pattern), the QCs among them and the vessels those QCs were working. It stores:
@@ -128,17 +175,18 @@ A Claude agent (Claude Agent SDK) that reads the graph with read-only Cypher (`g
 - `(:VesselVisit)-[:OF_SERVICE]->(:Service)-[:TRANSSHIPS_TO {boxesPerCall}]->(:Service)`, `(:VesselVisit)-[:AT_BERTH]->(:Berth)`
 - `(:Equipment:QC|Truck|RTG)` with its state now; `(:Truck)-[:WORKS_FOR]->(:QC)`, `(:RTG)-[:ASSIGNED_TO]->(:YardBlock)`
 - `(:Container)-[:ARRIVED_ON|DEPARTS_ON|ROLLED_FROM]->(:VesselVisit)`, `-[:IN_BLOCK]->(:YardBlock)`
-- `(:WorkOrder)-[:MOVES]->(:Container)`, `-[:FOR_VISIT]->(:VesselVisit)`, and one `-[:LEG {seq, step, start, end}]->(:Equipment)` per finished step: QC → truck → RTG for discharge, RTG → truck → QC for load
-- `(:Equipment)-[:WAITED_FOR {start, end, durationS, reason}]->(:Equipment|:VesselVisit|:Cause)` for every wait of 30 s or more, plus `WAITING_FOR` and `WORKING_ON` for right now
+- `(:WorkOrder)-[:MOVES]->(:Container)`, `-[:FOR_VISIT]->(:VesselVisit)`, and one `-[:LEG {seq, step, start, end}]->(:Equipment)` per finished step: QC → truck → RTG for discharge, truck → RTG → QC for load (the truck's leg starts first, when it is sent to the box's block)
+- `(:Equipment)-[:WAITED_ON {start, end, reason, on, place, order}]->(:WorkOrder|...)`: what was observed about each wait of 30 s or more (`WAITING_ON` for waits still open)
+- `(:Equipment)-[:WAITED_FOR {start, end, durationS, reason, inferred, rule}]->(:Equipment|:VesselVisit|:Cause)`: who it waited for, inferred from the facts (`WAITING_FOR` for right now), plus `WORKING_ON` for right now
 - `(:Equipment)-[:HAD]->(:Stoppage:Breakdown|Refuel|Handover)`
-- `(:Alarm {kind: vessel_at_risk|qc_starved|equipment_idle|yard_hotspot|order_overdue})-[:RAISED_ON]->(...)`, `-[:CHAIN {pos}]->(...)` and `-[:ROOT]->(...)`: the chain found when the alarm fired
+- `(:Alarm {kind: vessel_at_risk|qc_starved|equipment_idle|yard_hotspot|order_overdue})-[:RAISED_ON]->(...)`: what fired, and on what
 - `(:Incident {summary, sig})-[:OF]->(:Stoppage)`, `-[:ON]->(:Equipment)`, `-[:AT_BLOCK]->(:YardBlock)`, `-[:DELAYED]->(:VesselVisit)`: retrieval, with the vector index `incident_sig` and the full-text index `memory_text`
 - `(:Explanation {text, recommendations})-[:EXPLAINS]->(...)`, `-[:BLAMES {minutes}]->(...)`: what the agent concluded
 
 The full description, as given to the agent, is in `src/graph/model-doc.ts`.
 
 ### Delay chains
-Whenever a machine waits, it records what it is waiting for: a truck waits for an RTG, a QC waits for the next truck in its pool, a truck waits for a QC, a truck waits for a box that is still on another vessel. When that vessel is late, the chain ends at the vessel visit ("SAM-W2 still discharging, arrived 33.4 h late"). The app only shows what is known at the time: before a late vessel arrives you see how overdue it is so far, not its final delay. The map draws these "waits for" links as red arrows, and an alarm follows them to the end. A broken, refuelling or handing-over machine at the end of a chain gets a red halo. Every task, wait, state change, breakdown, refuel and alarm is also kept in logs (`tasks`, `waits`, `states`, `equipmentEvents`, `alarms`), which is what the relate graph is built from.
+Whenever a machine waits, it records what it is waiting for: a truck waits for an RTG, a QC waits for the next truck in its pool, a truck waits for a QC, a truck waits for a box that is still on another vessel. When that vessel is late, the chain ends at the vessel visit ("SAM-W2 still discharging, arrived 33.4 h late"). The app only shows what is known at the time: before a late vessel arrives you see how overdue it is so far, not its final delay. The map draws these "waits for" links as red arrows (the simulator's view). A broken, refuelling or handing-over machine at the end of a chain gets a red halo. Every task, wait, state change, breakdown, refuel and alarm is also kept in logs (`tasks`, `waits`, `states`, `equipmentEvents`, `alarms`). The relate graph is built from these logs, but only from what a terminal could observe: who a wait was for is left out and inferred in the graph (see *The graph sees facts* above).
 
 ## Code
 
@@ -149,11 +197,13 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/sim/engine.ts` | discrete-event clock and queue |
 | `src/sim/model.ts` | types: equipment, blocks, containers, visits, work orders, tasks, waits, alarms (TIC 4.0 names where they exist) |
 | `src/sim/terminal.ts` | the simulation |
+| `src/sim/scenarios.ts` | the three scenarios |
 | `src/render/map.ts` | canvas map |
 | `src/main.ts` | app shell, panels and controls |
 | `src/render/timeline.ts` | quay timeline, berth and yard views |
 | `src/render/schedule.ts` | weekly schedule chart, service table and matrix |
-| `src/graph/export.ts` | simulation → Cypher: the plan at the start, then what changed since the last sync |
+| `src/graph/export.ts` | simulation → Cypher: the plan at the start, then what was observed since the last sync |
+| `src/graph/infer.ts` | Cypher rules that infer who waited for whom from the wait facts |
 | `src/graph/relate.worker.ts`, `client.ts` | relate (WebAssembly) in a worker, and the sync loop |
 | `src/graph/paths.ts` | the delay-chain path query (cause and impact) and folding its rows into edges |
 | `src/graph/trace.ts`, `impact.ts` | delay trace and impact: queries and drawing |
@@ -161,7 +211,8 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/graph/queries.ts`, `ui.ts` | example queries; the trace, console and agent tabs |
 | `server/agent.ts`, `vite-plugin.ts` | agent sidecar (Claude Agent SDK, read-only relate tools) mounted on the Vite dev and preview servers |
 | `test/sim.test.ts` | headless run with checks |
-| `test/graph.test.ts` | graph export into relate (Node), example queries and traces |
+| `test/graph.test.ts` | graph export into relate (Node), inferred waits against the simulator's ground truth, example queries and traces |
+| `test/stores.test.ts`, `scripts/build-stores.ts` | the committed relate stores: built by `npm run stores`, opened and queried by the test |
 
 The simulation runs on the main thread: two simulated weeks take well under a second in Node.
 

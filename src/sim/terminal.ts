@@ -24,6 +24,7 @@ import type {
   TaskStep,
   Truck,
   Visit,
+  WaitFact,
   WaitRecord,
   WorkOrder,
 } from './model.ts';
@@ -391,16 +392,16 @@ export class Terminal {
 
   // ---------------------------------------------------------------- state bookkeeping
 
-  private setState(eq: Equipment, state: EqState, reason: string, waitingFor: string | null = null): void {
+  private setState(eq: Equipment, state: EqState, reason: string, waitingFor: string | null = null, fact?: WaitFact): void {
     const now = this.now;
     if (eq.openWait && (state !== 'waiting' || eq.openWait.blocker !== waitingFor || eq.openWait.reason !== reason)) {
       eq.openWait.end = now;
       this.closedWaits.push(eq.openWait);
-      if (eq.openWait.place) this.addYardWait(eq.openWait.place, eq.openWait.start, now);
+      if (eq.openWait.on === 'RTG' && eq.openWait.place) this.addYardWait(eq.openWait.place, eq.openWait.start, now);
       eq.openWait = null;
     }
     if (state === 'waiting' && !eq.openWait) {
-      const w: WaitRecord = { eq, reason, blocker: waitingFor, start: now, end: null };
+      const w: WaitRecord = { eq, reason, blocker: waitingFor, start: now, end: null, ...fact };
       this.waits.push(w);
       eq.openWait = w;
     }
@@ -713,10 +714,12 @@ export class Terminal {
     if (qc.mode === 'needEmptyTruck') {
       const t = qc.truckQueue.find((x) => !x.carrying);
       if (!t) {
-        this.setState(qc, 'waiting', 'waiting for a truck', this.expectedTruck(qc, false));
+        this.setState(qc, 'waiting', 'waiting for a truck', this.expectedTruck(qc, false), { on: 'Truck', place: qc.id, order: qc.holding?.id });
         return;
       }
       const o = qc.holding!;
+      if (qc.openWait) qc.openWait.order = o.id;
+      if (t.openWait) t.openWait.order = o.id;
       qc.busy = true;
       qc.mode = 'none';
       qc.truckQueue = qc.truckQueue.filter((x) => x !== t);
@@ -740,10 +743,11 @@ export class Terminal {
     // needLoadedTruck
     const t = qc.truckQueue.find((x) => x.carrying);
     if (!t) {
-      this.setState(qc, 'waiting', 'waiting for a truck with a box', this.expectedTruck(qc, true));
+      this.setState(qc, 'waiting', 'waiting for a truck with a box', this.expectedTruck(qc, true), { on: 'Truck', place: qc.id });
       return;
     }
     const o = t.order!;
+    if (qc.openWait) qc.openWait.order = o.id;
     qc.busy = true;
     qc.mode = 'none';
     qc.truckQueue = qc.truckQueue.filter((x) => x !== t);
@@ -825,10 +829,10 @@ export class Terminal {
     this.ev.schedule(t.motion.t1, then);
   }
 
-  private park(t: Truck, state: EqState = 'idle', reason = 'no work', blocker: string | null = null): void {
+  private park(t: Truck, state: EqState = 'idle', reason = 'no work', blocker: string | null = null, fact?: WaitFact): void {
     t.headingToQc = false;
     this.drive(t, this.parkingSpot(t.qc, t.slot), 'to parking', () => {
-      this.setState(t, state, reason, blocker);
+      this.setState(t, state, reason, blocker, fact);
       t.parked = true;
       if (t.wakeRequested) {
         t.wakeRequested = false;
@@ -870,7 +874,7 @@ export class Terminal {
         const bySource = new Map<string, number>();
         for (const p of qc.loadPending) if (p.container.loc !== 'yard') bySource.set(p.container.from, (bySource.get(p.container.from) ?? 0) + 1);
         const src = [...bySource.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? qc.loadPending[0].container.from;
-        return this.park(t, 'waiting', 'cargo not in yard yet', src);
+        return this.park(t, 'waiting', 'cargo not in yard yet', src, { on: 'Vessel', visit: v.id });
       }
       this.park(t);
     });
@@ -891,7 +895,7 @@ export class Terminal {
     const qc = t.qc;
     t.headingToQc = false;
     qc.truckQueue.push(t);
-    this.setState(t, 'waiting', `queue at ${qc.id}`, qc.id);
+    this.setState(t, 'waiting', `queue at ${qc.id}`, qc.id, { on: 'QC', place: qc.id, order: t.order?.id });
     this.layoutQueue(qc);
     // An empty truck that arrives after the discharge ended goes to fetch a load box instead.
     if (!t.carrying && !this.needsEmptyTrucks(qc)) {
@@ -906,7 +910,7 @@ export class Terminal {
   private truckToYard(t: Truck, o: WorkOrder): void {
     const slot = this.allocSlot(this.posOf(t).x, false);
     if (!slot) {
-      this.setState(t, 'waiting', 'yard full', null);
+      this.setState(t, 'waiting', 'yard full', null, { on: 'Yard', order: o.id });
       this.ev.after(120, () => this.truckToYard(t, o));
       return;
     }
@@ -949,8 +953,7 @@ export class Terminal {
   private requestRtg(t: Truck, block: Block, bay: number, kind: 'stack' | 'pick', order: WorkOrder): void {
     const rtg = block.rtg!;
     rtg.queue.push({ truck: t, block, bay, kind, order, at: this.now });
-    this.setState(t, 'waiting', `waiting for ${rtg.id}`, rtg.id);
-    if (t.openWait) t.openWait.place = block.id;
+    this.setState(t, 'waiting', `waiting for ${rtg.id}`, rtg.id, { on: 'RTG', place: block.id, order: order.id });
     if (!rtg.busy) {
       rtg.workSince = this.now;
       rtg.lastCompletion = Math.max(rtg.lastCompletion, this.now);
@@ -989,8 +992,7 @@ export class Terminal {
         f1: (to.x - g.x0) / g.length,
       });
       this.setState(rtg, 'driving', change ? `moving to ${req.block.id}` : 'gantry to bay');
-      this.setState(req.truck, 'waiting', `${rtg.id} on its way`, rtg.id);
-      if (req.truck.openWait) req.truck.openWait.place = req.block.id;
+      this.setState(req.truck, 'waiting', `${rtg.id} on its way`, rtg.id, { on: 'RTG', place: req.block.id, order: req.order.id });
       this.ev.schedule(rtg.motion.t1, () => this.rtgHandle(rtg, req));
     });
   }
@@ -1200,8 +1202,9 @@ export class Terminal {
 
   private raiseAlarm(kind: Alarm['kind'], target: string, eq: Equipment, text: string): void {
     const chain = this.explain(eq);
-    const root = chain[chain.length - 1];
-    const summary = `${text}. ${chain.length > 1 ? 'Chain: ' + chain.map((c) => `${c.id} ${c.reason}`).join(' → ') : `${root.id} ${root.reason}`}`;
+    // The summary says only what fired. The chain is the simulator's ground truth (the answer key for
+    // scoring the graph's traces) and never goes into the graph.
+    const summary = `${text}.`;
     // Place it: the QC (or the truck's QC) on the quay, and the block where the chain meets the yard.
     const byId = new Map(this.allEquipment().map((e) => [e.id, e]));
     let quayX: number | null = null;
@@ -1214,7 +1217,7 @@ export class Terminal {
       if (quayX === null && e.kind === 'QC') quayX = this.posOf(e).x;
       if (quayX === null && e.kind === 'TRUCK') quayX = this.posOf((e as Truck).qc).x;
       if (block === null && e.kind === 'RTG') block = (e as RTG).block.id;
-      if (block === null && e.kind === 'TRUCK' && e.openWait?.place) block = e.openWait.place;
+      if (block === null && e.kind === 'TRUCK' && e.openWait?.on === 'RTG' && e.openWait.place) block = e.openWait.place;
     }
     this.alarms.push({ id: this.nextId('AL'), kind, at: this.now, shift: this.shift, target, chain, summary, quayX, block });
   }

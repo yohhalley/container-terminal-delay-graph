@@ -323,7 +323,7 @@ export class Timeline {
     // Waits still open (not yet in the buckets)
     for (const t of sim.trucks) {
       const w = t.openWait;
-      if (!w?.place) continue;
+      if (w?.on !== 'RTG' || !w.place) continue;
       const a = PAD.left + col.get(w.place)! * colW;
       c.fillStyle = 'rgba(244, 162, 97, 0.35)';
       c.fillRect(a + 1, this.y(Math.max(w.start, this.t0)), colW - 2, this.y(sim.now) - this.y(Math.max(w.start, this.t0)));

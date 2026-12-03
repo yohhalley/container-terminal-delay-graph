@@ -13,6 +13,7 @@ import { resolve } from 'node:path';
 import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { Terminal } from '../src/sim/terminal.ts';
+import { runKey, scenarioById, scenarioConfig } from '../src/sim/scenarios.ts';
 import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts';
 import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
 import { explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
@@ -25,6 +26,7 @@ const MAX_ROWS = 200; // rows handed to the model per query; the rest are counte
 export interface AskInput {
   prompt: string;
   t: number;
+  scenario?: string;
   seed: number;
   blocksPerRtg: number;
   selected?: string | null;
@@ -121,12 +123,12 @@ export class AgentSidecar {
   }
 
   /** Bring the copy to time `t` of the run with these settings. Starts over for other settings or an earlier time. */
-  syncTo(seed: number, blocksPerRtg: number, t: number): { ms: number; rebuilt: boolean } {
+  syncTo(scenario: string, seed: number, blocksPerRtg: number, t: number): { ms: number; rebuilt: boolean } {
     const t0 = Date.now();
-    const key = `${seed}/${blocksPerRtg}`;
+    const key = runKey(scenario, seed, blocksPerRtg);
     let rebuilt = false;
     if (!this.sim || key !== this.key || t < this.sim.now) {
-      this.sim = new Terminal({ seed, blocksPerRtg });
+      this.sim = new Terminal(scenarioConfig(scenario, seed, blocksPerRtg));
       this.exporter = new GraphExporter(this.sim);
       this.db?.close?.();
       if (this.mcpCommand) {
@@ -270,7 +272,7 @@ export class AgentSidecar {
   systemPrompt(): string {
     const sim = this.sim!;
     const c = sim.cfg;
-    return `You are an operations analyst for a container transshipment terminal. The terminal is a simulation. You explain what is happening now, and you explain or justify the delays of vessel visits, quay cranes (QC), trucks and RTG yard cranes, tracing each delay back to its root cause the way contact tracing finds patient zero.
+    return `You are an operations analyst for a container transshipment terminal. The terminal is a simulation. You explain what is happening now, and you explain or justify the delays of vessel visits, quay cranes (QC), trucks and RTG yard cranes, tracing each delay back to the disruption that started it.
 
 You can read a relate graph database (openCypher) with read-only Cypher. You cannot change it, except for one tool, record_explanation, which saves your conclusion as an Explanation node.
 
@@ -281,7 +283,8 @@ Times are simulation seconds from Monday 00:00 of week 1 (day = floor(t / 86400)
 ${GRAPH_MODEL}
 
 Rules of the terminal:
-- Discharge: QC lifts the box off the vessel, sets it on a truck, the truck drives to a yard block, an RTG stacks it. Load is the reverse: RTG picks from the block, truck drives to the QC, QC puts it on the vessel.
+- Scenario: ${scenarioById(c.scenario).name}. ${scenarioById(c.scenario).description}
+- Discharge: QC lifts the box off the vessel, sets it on a truck, the truck drives to a yard block, an RTG stacks it. Load is the reverse: a truck is sent to the box's block, the RTG picks the box onto it, the truck drives to the QC, the QC puts it on the vessel.
 - Each QC has ${c.trucksPerQc} trucks of its own. Each RTG serves ${c.blocksPerRtg} block(s); moving between blocks takes ${Math.round(c.rtgBlockChangeS / 60)} min.
 - Alarms (Alarm.kind): vessel_at_risk when a berthed vessel's forecast finish (moves left at its gross rate over the last hour) passes its planned stay, counted from berthing, by ${c.alarms.vesselRiskMin} min, and again at each further ${c.alarms.vesselRiskMin} min; qc_starved when a working QC makes under ${Math.round(c.alarms.qcStarvedShare * 100)}% of the planned ${c.plannedQcMovesPerHour} moves/h over ${c.alarms.qcStarvedWindowMin} min without being stopped itself; equipment_idle when a QC with work completes nothing for ${c.alarms.qcIdleMin} min; yard_hotspot when ${c.alarms.hotspotTrucks}+ trucks have queued at one RTG for ${c.alarms.hotspotMin}+ min; order_overdue when a move is slower than ${Math.round(c.alarms.orderPercentile * 100)}% of the same kind of move over the last ${c.alarms.orderWindowH} h (never under ${c.alarms.orderFloorMin} min). Vessel at risk is the one that matters most; trace it to the QC and then to the root cause.
 - Equipment breaks down, refuels (trucks and RTGs) and hands over at each shift change (${c.handoverMin} min).
@@ -289,7 +292,7 @@ Rules of the terminal:
 - Root causes are what a chain of waits ends in: a breakdown, a refuel, a shift handover, an RTG busy elsewhere (too few RTGs for the blocks), a late vessel whose boxes have not arrived, a full yard, or simply too many trucks queuing at one place.
 
 How to work:
-- Start from the thing asked about. For equipment, read its current state and WAITING_FOR, then its WAITED_FOR waits and HAD stoppages in the period asked (default: the last hour, WHERE w.end > $now - 3600). Follow WAITED_FOR from what it waited for, within the same time window, until you reach a stoppage, a vessel or a Cause. Alarm CHAIN and ROOT edges give the chain recorded when each alarm fired.
+- Start from the thing asked about. For equipment, read its current state and WAITING_FOR, then its WAITED_FOR waits and HAD stoppages in the period asked (default: the last hour, WHERE w.end > $now - 3600). Follow WAITED_FOR from what it waited for, within the same time window, until you reach a stoppage, a vessel or a Cause. WAITED_FOR and WAITING_FOR are inferred by rules from the observed wait facts (WAITED_ON / WAITING_ON); say which rule linked a step when it matters (w.rule), and check the facts if a link looks doubtful. An alarm says only what fired: start from what it was RAISED_ON (for a vessel, the QCs that worked it in the hour before) and trace from there.
 - At every step of the chain also check WAITING_FOR and the machine's state: a wait that is still open is only a WAITING_FOR edge, not a WAITED_FOR yet. Never call a machine "busy" while it is itself waiting or broken; keep following until the chain ends, e.g. "QC05 is waiting because T21 is waiting because RTG01 is broken down (62 min so far)". A machine is only the root cause as "busy" when it had no wait and no stoppage in that time and others queued for it.
 - For a vessel visit, compare planned and actual arrival (delayH or overdueH), time at anchorage (berthedAt - arrivedAt), productivity of its QCs (LEG counts per hour), the waits of its QCs and their trucks, and boxes rolled.
 - Quantify: minutes lost per cause, number of alarms, moves per hour. Prefer aggregates and LIMIT; one statement per call; use parameters.
@@ -312,9 +315,9 @@ How to work:
     return job;
   }
 
-  private async doAsk({ prompt, t, seed, blocksPerRtg, selected, sessionId, signal }: AskInput, onEvent: (ev: AgentEvent) => void) {
+  private async doAsk({ prompt, t, scenario, seed, blocksPerRtg, selected, sessionId, signal }: AskInput, onEvent: (ev: AgentEvent) => void) {
     onEvent({ type: 'syncing', t });
-    const { ms, rebuilt } = this.syncTo(seed, blocksPerRtg, t);
+    const { ms, rebuilt } = this.syncTo(scenario ?? 'grounded', seed, blocksPerRtg, t);
     onEvent({ type: 'sync', t, ms, rebuilt, time: simClock(t), via: this.mcpCommand ? 'relate MCP server' : 'built-in read tools' });
     this.question = prompt;
     this.listener = onEvent;

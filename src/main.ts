@@ -1,11 +1,12 @@
 // App shell: runs the simulation against the wall clock, draws the map and keeps the side panels current.
 
 import { Terminal } from './sim/terminal.ts';
+import { scenarioConfig } from './sim/scenarios.ts';
 import { MapRenderer, STATE_COLORS } from './render/map.ts';
 import { Timeline, type TimelineMode } from './render/timeline.ts';
 import { historyHtml } from './render/history.ts';
 import { matrixTable, scheduleSvg, serviceTable, type MatrixMode } from './render/schedule.ts';
-import type { Alarm, EqKind, EqState, Equipment, QC, RTG, Truck } from './sim/model.ts';
+import type { EqKind, EqState, Equipment, QC, RTG, Truck } from './sim/model.ts';
 import { GraphSync } from './graph/client.ts';
 import { simClock } from './graph/export.ts';
 import { initAgent, initConsole, initTrace, type GraphUiContext } from './graph/ui.ts';
@@ -56,6 +57,9 @@ const uiCtx: GraphUiContext = {
     if (playing) togglePlay();
   },
   showPane,
+  highlight: (ids) => {
+    highlight = new Set(ids);
+  },
 };
 const queryConsole = initConsole(uiCtx);
 const trace = initTrace(uiCtx, queryConsole.open);
@@ -82,7 +86,7 @@ setInterval(() => graph.sync(), 1500);
 function makeSim(): Terminal {
   const seed = Number($<HTMLInputElement>('seed').value) || 7;
   const blocksPerRtg = Number($<HTMLSelectElement>('bpr').value) || 2;
-  return new Terminal({ seed, blocksPerRtg });
+  return new Terminal(scenarioConfig($<HTMLSelectElement>('scenario').value, seed, blocksPerRtg));
 }
 
 // ------------------------------------------------------------ time
@@ -191,15 +195,6 @@ function renderEquipment(): void {
     .join('');
 }
 
-function chainHtml(a: Alarm): string {
-  return a.chain
-    .map((s) => {
-      const col = STATE_COLORS[s.state] ?? '#9aa5b1';
-      return `<span class="node" style="background:${col}" title="${s.state}">${s.id}</span> <span>${s.reason}</span>`;
-    })
-    .join(' <span class="arrow">→</span> ');
-}
-
 let lastAlarmRender = '';
 function renderAlarms(): void {
   const list = sim.alarms.filter((a) => alarmShown(a.kind));
@@ -213,7 +208,6 @@ function renderAlarms(): void {
       (a) => `<li data-id="${a.id}" class="${a.id === activeAlarm ? 'on' : ''}">
         <a href="#" class="trace-link" data-trace="${a.id}">Trace</a><span class="when">${fmtTime(a.at)} · shift ${a.shift + 1}</span><span class="kind${a.kind === 'vessel_at_risk' ? ' hot' : ''}">${ALARM_TAG[a.kind] ?? a.kind}</span>
         <div>${a.summary.split('.')[0]}</div>
-        <div class="chain">${chainHtml(a)}</div>
       </li>`,
     )
     .join('');
@@ -251,8 +245,6 @@ function renderSelected(): void {
     rows.push(['Queue', `${r.queue.length} trucks`]);
   }
   rows.push(['Last task done', fmtDur(sim.now - eq.lastCompletion) + ' ago']);
-  const chain = sim.explain(eq);
-  if (chain.length > 1) rows.push(['Delay chain', chain.map((c) => `${c.id} (${c.reason})`).join(' → ')]);
   rows.push(['Moves/h', `${Math.round(sim.movesPerHour(eq))}`]);
   const stopped = eq.state === 'broken' || eq.state === 'refuel' || eq.state === 'handover';
   $('selected').innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
@@ -282,11 +274,7 @@ function renderLegend(): void {
 
 function select(id: string | null): void {
   selected = id;
-  highlight = new Set();
-  if (id) {
-    const eq = eqById(id);
-    if (eq) for (const s of sim.explain(eq)) highlight.add(s.id);
-  }
+  highlight = new Set(id ? [id] : []);
   updatePanels();
 }
 
@@ -346,10 +334,12 @@ $('alarms').addEventListener('click', (e) => {
   const a = sim.alarms.find((x) => x.id === li.dataset.id);
   if (!a) return;
   activeAlarm = a.id;
-  selected = a.chain[0]?.id ?? null;
-  highlight = new Set(a.chain.map((s) => s.id));
+  // The map highlights what the graph finds once the trace is back, not the simulator's own chain.
+  selected = eqById(a.target) ? a.target : null;
+  highlight = new Set(selected ? [selected] : []);
   if (playing) togglePlay();
   updatePanels();
+  if (!tr) trace.traceAlarm(a.id);
 });
 $('selected').addEventListener('click', (e) => {
   const act = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
