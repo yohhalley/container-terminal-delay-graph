@@ -9,11 +9,11 @@
       "file": "stores/grounded",
       "until": "Week 1 Thu 00:00",
       "nodes": 51670,
-      "relationships": 159355,
-      "inferredWaits": 13650,
+      "relationships": 160624,
+      "inferredWaits": 14818,
       "alarms": 639,
       "breakdowns": 119,
-      "sizeMB": 5.9
+      "sizeMB": 6
     },
     {
       "scenario": "overlap",
@@ -21,11 +21,11 @@
       "file": "stores/overlap",
       "until": "Week 1 Thu 00:00",
       "nodes": 86181,
-      "relationships": 257724,
-      "inferredWaits": 20845,
+      "relationships": 259434,
+      "inferredWaits": 22423,
       "alarms": 895,
       "breakdowns": 139,
-      "sizeMB": 9.2
+      "sizeMB": 9.3
     },
     {
       "scenario": "heavy",
@@ -33,11 +33,11 @@
       "file": "stores/heavy",
       "until": "Week 1 Thu 00:00",
       "nodes": 52168,
-      "relationships": 157660,
-      "inferredWaits": 12932,
+      "relationships": 159589,
+      "inferredWaits": 14737,
       "alarms": 727,
       "breakdowns": 226,
-      "sizeMB": 5.8
+      "sizeMB": 5.9
     }
   ]
 }

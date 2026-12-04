@@ -88,13 +88,15 @@ ORDER BY waits DESC
 
 | rule | blocker | waits | minutes |
 |---|---|---|---|
-| same work order | RTG | 8,413 | 35,984 |
-| queued at the QC | QC | 3,043 | 6,700 |
-| same work order | Truck | 2,199 | 5,050 |
+| same work order | RTG | 8,471 | 43,346 |
+| queued at the QC | QC | 2,671 | 7,690 |
+| same work order | Truck | 2,503 | 6,942 |
+| pool truck down | Truck | 1,168 | 3,232 |
+| inbound cargo | VesselVisit | 5 | 275 |
 
 (`inbound cargo` fires early now that some boxes go to a vessel already alongside (hot transshipment): 5 truck waits in the three-day grounded store and about 150 in the overlap store. `yard full` needs longer runs: in two weeks of seed 7 the berth-overlap scenario had 97 yard-full waits. The open-wait rules `RTG of the block` and `its trucks held up` show up as `WAITING_FOR` in the overlap and heavy stores.)
 
-**Checked against the answer key.** `test/graph.test.ts` runs two weeks, exports them into relate on Node, and compares every inferred `WAITED_FOR` with the simulator's own blocker for that wait. 99.8% of truck waits are linked and every linked one agrees. For QC waits the graph is more precise than the simulator, which only guesses which truck a waiting QC expects; the rule links the truck that actually came.
+**Checked against the answer key.** `test/graph.test.ts` runs two weeks, exports them into relate on Node, and compares every inferred `WAITED_FOR` with the simulator's own blocker for that wait. 99.8% of truck waits are linked and every linked one agrees. For QC waits the graph is more precise than the simulator, which only guesses which truck a waiting QC expects; the rule links the truck that actually came, and `pool truck down` adds the trucks of its pool that were stopped the whole time. How often whole traces name the right root cause, against two baselines, is in [scoring.md](scoring.md).
 
 ## 3. Delay trace: one path query
 
@@ -247,6 +249,7 @@ The Agent tab talks to a Node sidecar (`server/agent.ts`, mounted on the Vite de
 | Trace, impact | `src/graph/trace.ts`, `impact.ts` | |
 | Incidents, retrieval, explanations | `src/graph/memory.ts` | `test/stores.test.ts` |
 | Example queries | `src/graph/queries.ts` | `test/graph.test.ts` |
+| Scoring against the answer key | `scripts/score.ts` | [scoring.md](scoring.md) |
 | Try the fix | `src/sim/whatif.ts` | `test/fixes.test.ts` |
 | Agent | `server/agent.ts`, `src/graph/model-doc.ts` | |
 | Committed stores | `scripts/build-stores.ts`, `stores/` | `test/stores.test.ts` |

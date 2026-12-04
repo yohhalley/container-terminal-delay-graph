@@ -325,7 +325,7 @@ FOREACH (_ IN CASE WHEN v IS NULL THEN [] ELSE [1] END | CREATE (s)-[:ON_VISIT]-
 FOREACH (_ IN CASE WHEN w IS NULL THEN [] ELSE [1] END | CREATE (s)-[:DURING]->(w))`,
         evs
           .filter((e) => e.kind === k)
-          .map((e) => ({ id: e.id, eq: e.eq.id, kind: k, cause: e.cause ?? stoppageCause(e.id, k), start: e.start, shift: Math.floor(e.start / shiftS), box: e.box ?? null, visit: e.visit ?? null, storm: e.storm ?? null })),
+          .map((e) => ({ id: e.id, eq: e.eq.id, kind: k, cause: e.cause ?? stoppageCause(e.id, k, e.eq.kind), start: e.start, shift: Math.floor(e.start / shiftS), box: e.box ?? null, visit: e.visit ?? null, storm: e.storm ?? null })),
       );
     }
     push(

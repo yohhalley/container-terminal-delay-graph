@@ -11,6 +11,7 @@ A transshipment hub simulator with a live terminal map, built for the [Relate by
 | **Question** | *Why is this happening, which machine started it, and what will it hit next?* The cause is usually two or three machines away from the alarm. |
 | **Today** | Equipment dashboards show states (working, idle, fault) per machine. Finding the cause means radioing drivers and scrolling event logs, and by the time it is found the delay has usually spread further. |
 | **With this** | One click on the alarm traces the chain of waits back to its root (a broken RTG, a refuel at the wrong moment, a late feeder) in under a second, shows which vessels and boxes are at risk downstream, recalls similar past incidents and what was done about them, and an agent proposes the next action. |
+| **Does it work?** | Scored against the simulator's own record of what went wrong (which the graph never sees), over 9,283 alarms in three scenarios and 20 seeds: the trace names the injected cause for 89% of alarms when they fire, against 56% for blaming the nearest stopped machine. When the cause is two machines away it is 90% against 47%, three or more away 70% against 12% ([scoring](docs/scoring.md)). |
 | **Value** | Every root cause and every stoppage's impact comes with a cost: an hour of a QC with work standing costs about $5,400 in labour and lost moves, an hour of a truck or RTG held up about $170 ([how](docs/costs.md)). Minutes saved per alarm are crane minutes on the quay: the decision to send a spare RTG or resequence a load happens while it still protects the vessel's departure. After the shift, the same graph answers "which incidents cost us the most" and settles delay disputes with a shipping line. |
 
 As the simulation runs, everything it does is written into **relate**, an embedded graph database running in the browser (WebAssembly). The app uses relate's graph, retrieval and agent sides together:
@@ -26,6 +27,7 @@ As the simulation runs, everything it does is written into **relate**, an embedd
 - [How the simulation works](docs/simulation.md): the terminal, weekly services and the transshipment matrix, how a box moves, waits, breakdowns, refuels, shifts, alarms, seeds and the three scenarios.
 - [The ontology](docs/ontology.md): every node and relationship type with its properties, a diagram, the mapping to TIC 4.0 terms, the inference rules and the indexes.
 - [What delays cost](docs/costs.md): labour, fuel/power and QC moves lost, the rates and their sources, and where costs show in the app.
+- [Does the graph find the right root cause?](docs/scoring.md): 9,283 alarms over three scenarios and 20 seeds, scored against the simulator's answer key and two baselines that do not use the graph.
 - [From simulator events to answers](docs/pipeline.md): how the graph is filled at each sync, how the rules infer who waited for whom, and how the delay trace, impact, retrieval and agent read it, with example Cypher run on the committed store.
 
 ## Try it
@@ -135,6 +137,7 @@ The simulator knows exactly who waited for whom, but the graph is never told. Wh
 | same work order | a truck waited at block BA1 while on WL456; the RTG leg of WL456 was done by RTG01 | truck → RTG01 |
 | queued at the QC | a truck queued at QC05 | truck → QC05 |
 | RTG of the block | (still waiting) a truck stands at block BA1; RTG01 is assigned to BA1 | truck → RTG01 |
+| pool truck down | QC05 waited for a truck; T24 of its pool was broken down through the whole wait (T21 came in the end) | QC05 → T24 (as well as → T21) |
 | its trucks held up | (still waiting) QC05 waits for a truck; T21 and T24 of its pool are stopped or waiting elsewhere | QC05 → T21, T24 |
 | inbound cargo | a truck has nothing to load for vessel V; most boxes still missing for V `ARRIVED_ON` vessel U, whose discharge had not finished | truck → U (two hops through the boxes) |
 | yard full | a truck found no free slot | truck → *yard full* |
@@ -176,7 +179,7 @@ Every breakdown and refuel becomes an `(:Incident)`, written by a Cypher stateme
 Under each trace and impact, **Like this before** runs one hybrid statement: vector search from this incident's signature, filtered through the graph to finished incidents on the same kind of machine, joined through `BLAMES` to whatever the agent concluded and advised about them. The *Retrieval and memory* examples in the query console show the same building blocks on their own (vector, hybrid with the vessels and services hit, full-text, saved explanations).
 
 ### Graph query
-A Cypher console on the in-browser graph with 27 examples, grouped by **retrieval and memory** (above), **vessel** (plan against actual, what held up its QCs and trucks, QC moves per hour), **container** (its journey leg by leg, where from and to, rolled or not), **equipment** (last-hour waits and stoppages, moves per hour, who waited for it, alarms and roots) and **terminal** (who waits on whom now, alarm root causes, what delays cost by root cause, breakdowns ranked by downstream waiting, crews per shift, blocks covered by another RTG, late vessels holding trucks, rolled boxes, RTG pressure per block, where overdue orders spend their time). `$eq`, `$visit` and `$box` are filled from the selection; `$now` is always the simulation time. Time columns show as week, day and clock.
+A Cypher console on the in-browser graph with 28 examples, grouped by **retrieval and memory** (above), **vessel** (plan against actual, what held up its QCs and trucks, QC moves per hour), **container** (its journey leg by leg, where from and to, rolled or not), **equipment** (last-hour waits and stoppages, moves per hour, who waited for it, alarms and roots) and **terminal** (who waits on whom now, alarm root causes, what delays cost by root cause, breakdowns ranked by downstream waiting, crews per shift, blocks covered by another RTG, late vessels holding trucks, rolled boxes, RTG pressure per block, yard clashes between vessels, where overdue orders spend their time). `$eq`, `$visit` and `$box` are filled from the selection; `$now` is always the simulation time. Time columns show as week, day and clock.
 
 ![Breakdowns ranked by the waiting they caused downstream](docs/query-console.png)
 
@@ -234,13 +237,13 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `server/agent.ts`, `vite-plugin.ts` | agent sidecar (Claude Agent SDK, read-only relate tools) mounted on the Vite dev and preview servers |
 | `test/sim.test.ts` | headless run with checks |
 | `test/graph.test.ts` | graph export into relate (Node), inferred waits against the simulator's ground truth, example queries and traces |
+| `scripts/score.ts` | scoring the delay trace against the simulator's answer key (`npm run score`, [docs/scoring.md](docs/scoring.md)) |
 | `test/knockon.test.ts`, `test/fixes.test.ts` | cross-vessel knock-on; fixes on every scenario and "Try the fix" |
 | `test/stores.test.ts`, `scripts/build-stores.ts` | the committed relate stores: built by `npm run stores`, opened and queried by the test |
 
 The simulation runs on the main thread: two simulated weeks take well under a second in Node.
 
 ## Next
-- Keep the injected disruptions as an answer key and score how often the graph blames the right root cause.
 - Text embeddings for explanations (a small in-browser model), next to the feature signatures of incidents.
 
 ## License

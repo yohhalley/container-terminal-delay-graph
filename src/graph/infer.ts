@@ -9,6 +9,8 @@
 //                        a truck waiting at a block waited for the RTG that did the RTG leg of its order
 //   queued at the QC     a truck queueing at a QC waited for that QC
 //   RTG of the block     (waits still open) a truck at a block waits for the RTG assigned to it
+//   pool truck down      a QC that waited for a truck also waited for the trucks of its pool that were stopped
+//                        through the whole wait (another truck ended the wait, but the pool was one short)
 //   its trucks held up   (waits still open) a QC waits for the trucks of its pool that are stopped or
 //                        waiting elsewhere, or if none are, for those still on their way
 //   inbound cargo        a truck with nothing to load waits for the vessel that brings most of the boxes still
@@ -28,6 +30,21 @@ const copyLive = `since: w.since, reason: w.reason, inferred: true`;
 /** Finished waits on the work orders in $orders that have no inferred edge yet. */
 export function inferByOrder(orders: string[]): Statement[] {
   return [
+    {
+      // Before the truck that came is linked: the trucks of the QC's pool that were stopped through the whole
+      // wait (broken, refuelling, no driver...) held it up too, though another truck ended the wait.
+      label: 'infer waits (QC pool truck down)',
+      params: { orders },
+      cypher: `UNWIND $orders AS oid
+MATCH (o:WorkOrder {id: oid})<-[w:WAITED_ON]-(q:QC)
+WHERE w.inferred IS NULL AND w.pool IS NULL AND w.on = 'Truck'
+SET w.pool = true
+WITH q, w
+MATCH (t:Truck)-[:WORKS_FOR]->(q)
+MATCH (t)-[:HAD]->(s) WHERE s.start <= w.start AND (s.ongoing OR s.end >= w.end)
+WITH DISTINCT q, w, t
+CREATE (q)-[:WAITED_FOR {${copy}, rule: 'pool truck down'}]->(t)`,
+    },
     {
       label: 'infer waits (same work order)',
       params: { orders },
