@@ -51,8 +51,9 @@ Optional checks: `npm test` (headless two-week run with invariant checks, then t
 1. Set **Speed** to 1200× and let it run to about Day 2 (around a minute). Seed 7 is the default and is what the screenshots use.
 2. In the alarm panel, pick **Vessels** and click **Trace** on a *vessel at risk* alarm. The clock freezes, the chain is drawn on the map, and the **Delay trace** tab shows each root cause with the minutes of delay it explains, then **Like this before**: the most similar past incidents, found by vector search.
 3. Click a machine in the trace to trace it in turn, or click a breakdown (or press **Impact** with a broken RTG picked) to see who it held up downstream.
-4. Open **Graph query**, pick an example (try *Breakdowns ranked by the waiting they caused*, or anything under *Retrieval and memory*) and press Run. Every query the trace ran is listed under *Cypher run on relate* and opens here.
-5. With a key set, open **Agent** and pick a suggested question. The answer ends with recommendations and is saved to the graph as an `Explanation`.
+4. On a breakdown's impact, press **Try the fix**: act or wait, in hours and dollars. Then open **Reports** in the header: the last shift's cost of delays, and for a vessel, who caused the time it lost and what the terminal owes the line.
+5. Open **Graph query**, pick an example (try *Breakdowns ranked by the waiting they caused*, or anything under *Retrieval and memory*) and press Run. Every query the trace ran is listed under *Cypher run on relate* and opens here.
+6. With a key set, open **Agent** and pick a suggested question. The answer ends with recommendations and is saved to the graph as an `Explanation`.
 
 Controls: play or pause (space), speed from 1× to 1200×, scenario, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
 
@@ -166,9 +167,19 @@ It walks finished waits (`WAITED_FOR`) and open ones (`WAITING_FOR`) up to five 
 ![Tracing an order alarm](docs/trace-alarm.png)
 
 ### Try the fix
-Under the impact of a QC or RTG breakdown, **Try the fix** re-runs the whole terminal twice from the start, as it happened and with a fix for that one breakdown, and compares them up to 4 h after the repair: moves done, QC and truck waiting, its cost, boxes rolled and moves left per vessel. For a QC the other QCs on the vessel spread over its bays, joined by an idle QC from the next berth; for an RTG a spare RTG with a standby gang takes its blocks. Disruptions come from their own random streams, so both runs have the same breakdowns, storms and late vessels; only the response differs. Both runs take a few hundred milliseconds in the browser. The answer is not always yes: a QC pulled from the next berth can cost that vessel more than it saves. The agent has the same tool (`try_fix`) and uses it to put a measured number on its recommendations. How the fixes work: [docs/simulation.md](docs/simulation.md#fixes-and-try-the-fix).
+Under the impact of a QC or RTG breakdown, **Try the fix** re-runs the whole terminal twice from the start, as it happened and with a fix for that one breakdown, and compares them up to 4 h after the repair: moves done, QC and truck waiting, its cost, boxes rolled and moves left per vessel. It opens with a verdict, **act** or **wait**: *"Act: a spare RTG for RTG04 saves 2.0 h of QC waiting, saves 6.5 h of truck and RTG waiting, gains 2.0 h of vessel time, saves about $21k net"*, net of what the fix costs (the spare RTG and its driver) and counting late-departure penalties avoided. For a QC the other QCs on the vessel spread over its bays, joined by an idle QC from the next berth; for an RTG a spare RTG with a standby gang takes its blocks. Disruptions come from their own random streams, so both runs have the same breakdowns, storms and late vessels; only the response differs. Both runs take a few hundred milliseconds in the browser. The answer is not always yes: a QC pulled from the next berth can cost that vessel more than it saves. The agent has the same tool (`try_fix`) and uses it to put a measured number on its recommendations. How the fixes work: [docs/simulation.md](docs/simulation.md#fixes-and-try-the-fix).
 
 ![Try the fix: a spare RTG for RTG12's breakdown](docs/try-fix.png)
+
+### Reports: what the shift cost, and who pays for a late vessel
+**Reports** in the header opens two screens, both read from the relate graph and printable:
+
+- **Shift report**: moves and moves per hour per vessel against the guarantee, revenue, the cost of delays by root cause and the costliest stoppages. *Would one more machine have paid for itself?* re-runs the terminal with a spare RTG on standby for the whole shift (or covering broken QCs) and gives a verdict: act or wait, the hours saved, and the money net of the machine's cost.
+- **Vessel report**: plan against actual, and *who caused the time lost alongside*: the line (its stowage plan, its late arrival), another line (boxes late on its vessel), the weather, or the terminal (breakdowns, refuels, handovers, crews, machines busy elsewhere), in crane-hours, vessel-hours and dollars. The hours past the berth window are split the same way, so the report says what penalty the terminal owes and how much it can push back, and ends with a statement for the line: *"It arrived 4.1 h late, beyond the 2 h grace, so its window moved… of the 1.5 h past the window, the terminal accepts 1.4 h ($6.9k)."*
+
+Rates, the penalty structure and their sources: [docs/costs.md](docs/costs.md#revenue-and-penalties).
+
+![Vessel report: who caused the time lost alongside](docs/vessel-report.png)
 
 ### Retrieval and memory
 Every breakdown and refuel becomes an `(:Incident)`, written by a Cypher statement at each sync while it lasts and once more when it ends (`src/graph/memory.ts`). The statement reads from the graph what the stoppage held up: direct waits on the machine (machine-minutes), everyone who waited within two hops (the impact pattern), the QCs among them and the vessels those QCs were working. It stores:
@@ -222,7 +233,8 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/sim/model.ts` | types: equipment, blocks, containers, visits, work orders, tasks, waits, alarms (TIC 4.0 names where they exist) |
 | `src/sim/terminal.ts` | the simulation |
 | `src/sim/scenarios.ts` | the three scenarios |
-| `src/sim/whatif.ts` | "Try the fix": the same run with and without a fix for one breakdown |
+| `src/sim/whatif.ts` | "Try the fix": the same run with and without a fix for one breakdown (or for a shift), and the act-or-wait verdict |
+| `src/graph/commercial.ts`, `reports.ts`, `reports-ui.ts` | revenue and penalties; the shift and vessel reports |
 | `src/render/map.ts` | canvas map |
 | `src/main.ts` | app shell, panels and controls |
 | `src/render/timeline.ts` | quay timeline, berth and yard views |
@@ -238,7 +250,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `test/sim.test.ts` | headless run with checks |
 | `test/graph.test.ts` | graph export into relate (Node), inferred waits against the simulator's ground truth, example queries and traces |
 | `scripts/score.ts` | scoring the delay trace against the simulator's answer key (`npm run score`, [docs/scoring.md](docs/scoring.md)) |
-| `test/knockon.test.ts`, `test/fixes.test.ts` | cross-vessel knock-on; fixes on every scenario and "Try the fix" |
+| `test/knockon.test.ts`, `test/fixes.test.ts`, `test/reports.test.ts` | cross-vessel knock-on; fixes on every scenario and "Try the fix"; reports and the verdict |
 | `test/stores.test.ts`, `scripts/build-stores.ts` | the committed relate stores: built by `npm run stores`, opened and queried by the test |
 
 The simulation runs on the main thread: two simulated weeks take well under a second in Node.

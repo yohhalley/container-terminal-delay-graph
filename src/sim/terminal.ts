@@ -138,6 +138,7 @@ export class Terminal {
   /** Whether a fix applies to this breakdown. */
   private fixApplies(id: string, repairS: number): boolean {
     const f = this.cfg.fixes;
+    if (f.window && (this.now < f.window[0] || this.now >= f.window[1])) return false;
     return f.only ? f.only.includes(id) : repairS >= f.minRepairMin * 60;
   }
 

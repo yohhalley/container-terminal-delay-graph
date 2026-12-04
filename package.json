@@ -14,7 +14,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --no-warnings test/sim.test.ts && node --experimental-strip-types --no-warnings test/graph.test.ts && node --experimental-strip-types --no-warnings test/knockon.test.ts && node --experimental-strip-types --no-warnings test/fixes.test.ts && node --experimental-strip-types --no-warnings test/stores.test.ts",
+    "test": "node --experimental-strip-types --no-warnings test/sim.test.ts && node --experimental-strip-types --no-warnings test/graph.test.ts && node --experimental-strip-types --no-warnings test/knockon.test.ts && node --experimental-strip-types --no-warnings test/fixes.test.ts && node --experimental-strip-types --no-warnings test/reports.test.ts && node --experimental-strip-types --no-warnings test/stores.test.ts",
     "stores": "node --experimental-strip-types --no-warnings scripts/build-stores.ts 3",
     "score": "node --experimental-strip-types --no-warnings scripts/score.ts 20 2"
   },

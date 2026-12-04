@@ -20,6 +20,10 @@ export interface CostRates {
   costPerMove: number;
   /** Planned QC moves per hour (as in the simulator's config). */
   qcMovesPerHour: number;
+  /** A spare RTG called out for a fix: ownership and maintenance per hour, diesel while working, minimum call-out. */
+  spareRtgOwnPerHour: number;
+  rtgWorkingDieselPerHour: number;
+  spareMinHours: number;
 }
 
 export interface CostSource {
@@ -39,6 +43,9 @@ export const COST_RATES: CostRates = {
   idlePowerKWhPerHour: { QC: 25, RTG: 0, Truck: 0 },
   costPerMove: 188,
   qcMovesPerHour: 25,
+  spareRtgOwnPerHour: 50,
+  rtgWorkingDieselPerHour: 16,
+  spareMinHours: 1,
 };
 
 export const COST_SOURCES: CostSource[] = [
@@ -74,6 +81,7 @@ export const COST_SOURCES: CostSource[] = [
   { rate: 'QC power while waiting', value: '25 kWh/h', basis: 'assumed', note: 'Auxiliaries, lights, drives on standby.' },
   { rate: 'Diesel', value: '$1.00/L', basis: 'assumed', note: 'Off-road diesel, order of magnitude.' },
   { rate: 'Electricity', value: '$0.15/kWh', basis: 'assumed', note: 'Industrial tariff, order of magnitude.' },
+  { rate: 'Spare RTG, ownership and maintenance', value: '$50/h', basis: 'assumed', note: 'A new RTG costs on the order of $1.5-2M; over 15 years at about 5,000 hours a year that is $20-27/h, plus maintenance. Charged with its driver and its diesel (16 L/h working) for the hours it is called out, at least 1 h.' },
   { rate: 'QC moves per hour', value: '25', basis: 'assumed', note: 'The simulator\'s planned QC rate (config.plannedQcMovesPerHour).' },
 ];
 
@@ -118,6 +126,15 @@ export function costLine(c: Cost): string {
   const parts = [`labour ${fmtMoney(c.labour)}`, `fuel/power ${fmtMoney(c.energy)}`];
   if (c.lostMoves >= 0.5) parts.push(`${Math.round(c.lostMoves)} QC moves lost ${fmtMoney(c.productivity)}`);
   return `${fmtMoney(c.total)} (${parts.join(', ')})`;
+}
+
+/** What calling out a spare RTG with its driver costs for some hours (at least the minimum call-out). */
+export function spareRtgCost(hours: number, r: CostRates = COST_RATES): { hours: number; labour: number; energy: number; machine: number; total: number } {
+  const h = Math.max(r.spareMinHours, hours);
+  const labour = h * r.crew.RTG * r.labourPerHour;
+  const energy = h * r.rtgWorkingDieselPerHour * r.dieselPerLitre;
+  const machine = h * r.spareRtgOwnPerHour;
+  return { hours: h, labour, energy, machine, total: labour + energy + machine };
 }
 
 /** The rates as Cypher parameters, for queries that cost delays inside relate. */

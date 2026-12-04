@@ -28,12 +28,29 @@ So an hour of a QC with work standing or waiting costs about **$5,370** (4 × $1
 | Electricity | $0.15/kWh | assumed | Industrial tariff, order of magnitude. |
 | QC moves per hour | 25 | assumed | The simulator's planned QC rate (`plannedQcMovesPerHour`). |
 
-What is left out: vessel overstay charged by or to the shipping line, rolled boxes (rehandling and lost revenue), and overtime. These depend on contracts more than on physics, and would only add to the figures.
+| Spare RTG, ownership and maintenance | $50/h | assumed | A new RTG costs on the order of $1.5-2M; over 15 years at about 5,000 hours a year that is $20-27/h, plus maintenance. A spare called out for a fix is charged with its driver ($166/h) and its diesel working (16 L/h), at least 1 h; on standby for a shift, for the whole shift. |
+
+## Revenue and penalties
+
+The terminal earns per move and for storage, and owes the shipping line liquidated damages when it misses the service level in their terminal services agreement. Those agreements are confidential; the structure below follows what lawyers describe as usual (HFW, [A good performance](https://www.hfw.com/insights/a-good-performance)): damages per hour of berthing delay, a productivity guarantee, and release from both when the vessel itself is late, for weather, and for what the line's cargo or stowage caused. The rates live in `src/graph/commercial.ts`.
+
+| Rate | Value | Basis | Source and reasoning |
+|---|---|---|---|
+| Revenue per move | $246 | derived | Australian stevedores 2022-23: revenue per lift A$372.3, at 0.66 US$ per A$. A transshipment box pays twice, on and off. [ACCC 2022-23](https://www.accc.gov.au/system/files/container-stevedoring-monitoring-report-2022-23.pdf) |
+| Storage | 7 free days, then $44 per box-day | derived | HHLA Hamburg quay tariff from 1 Dec 2024: transshipment boxes are free for 7 calendar days, then EUR 40.30 per 20' per day. Counted as 20' at about 1.08 US$ per EUR. Boxes stay one to three days in the simulation, so this is almost always zero. [HHLA quay tariff](https://hhla.de/fileadmin/download/HHLA_Kaitarif_2024_12_01_en.pdf) |
+| Late departure | $5,000 per hour past the berth window | assumed | Order of magnitude of a large vessel's running cost per hour. Charged only for the terminal's share of the hours. |
+| Arrival grace | 2 h | assumed | A vessel later than this keeps the length of its window, moved by its delay. Within the grace the window stays, and the first hours past it are the line's own. |
+| Productivity guarantee | 80% of planned, 5% rebate | assumed | Net moves per hour alongside (without the hours the line's stowage plan, other lines' late boxes or the weather took) under 80% of the planned rate (25 per QC-hour × QCs) refunds 5% of the call's handling revenue. |
+
+**Who caused the time.** The vessel report runs the delay trace of each crane over the stay, three hours at a time. A crane's own stoppages count as they are: a restow or a jammed twistlock is the line's (its stowage plan), a weather stop is force majeure, a breakdown, refuel, handover or missing crew is the terminal's. Its waits are shared out over the root causes the trace found beyond it, in proportion to the minutes each explains: a truck that waited for a broken RTG is the terminal's, a truck that waited for boxes still on another line's late vessel is that line's. The hours past the window are then split in proportion to the vessel-hours each side took.
+
+What is left out: rolled boxes (rehandling and lost revenue) and overtime.
 
 ## Where costs show
 
 - **Delay trace**: each root cause shows what its minutes cost on the machine traced (or the first machine of an alarm's chain).
 - **Impact view**: *Cost so far* for the stoppage: the machine standing plus every machine it held up, split into labour, fuel/power and QC moves lost. Waiting by trucks of connecting vessels for its boxes is costed on a separate line, because that waiting has other causes too (a late arrival, for one).
 - **Graph query**: *What delays cost: stoppages by root cause, last 24 h* sums, in Cypher, each stoppage's standing time and the waits it caused, at the rates above. Waits are counted on the machine they were for, so a crew shortfall shows as zero here: its waits fall on the RTG covering the blocks, and the delay trace makes the link ("covering for RTG09").
-- **Try the fix** (impact view, and the agent's `try_fix`): the cost of waiting terminal-wide, as it happened and with the fix, so the difference is what the fix would have saved.
+- **Try the fix** (impact view, and the agent's `try_fix`): a verdict, *act* or *wait*: the cost of waiting saved terminal-wide, plus the late-departure penalties avoided (vessels leaving earlier, or projected to, against their windows), less what the fix costs (a spare RTG and its driver; QC cover uses cranes already crewed). Also the hours of QC, truck and vessel time saved.
+- **Reports** (header button): the shift report (moves and revenue, what delays cost by root cause, the costliest stoppages, and whether a spare RTG on standby or covering broken QCs would have paid for itself over the shift) and the vessel report (plan against actual, who caused the time lost alongside, the penalty the terminal owes and what it can push back to the line, with a statement for the line).
 - **Agent**: given the rates, it puts a figure on each root cause and on what each recommendation would save.

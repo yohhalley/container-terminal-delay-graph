@@ -10,6 +10,7 @@ import { STOPPED_STATES, type EqKind, type EqState, type Equipment, type QC, typ
 import { GraphSync } from './graph/client.ts';
 import { simClock } from './graph/export.ts';
 import { initAgent, initConsole, initTrace, type GraphUiContext } from './graph/ui.ts';
+import { initReports } from './graph/reports-ui.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -64,6 +65,10 @@ const uiCtx: GraphUiContext = {
 const queryConsole = initConsole(uiCtx);
 const trace = initTrace(uiCtx, queryConsole.open);
 const agent = initAgent(uiCtx, queryConsole.open);
+initReports(uiCtx, (c, p) => {
+  $('reports').hidden = true;
+  queryConsole.open(c, p);
+});
 
 function renderGraphStatus(): void {
   const el = $('graph-status');
