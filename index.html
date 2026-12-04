@@ -43,6 +43,7 @@
         <label class="check"><input id="links" type="checkbox" checked /> Waiting links</label>
         <label class="check" title="Moves per hour over the last 15 minutes"><input id="prod" type="checkbox" /> Moves/h</label>
         <button id="fit" title="Fit the terminal to the window">Fit</button>
+        <button id="reports-btn" title="Shift and vessel reports: results, what delays cost, penalties and who caused them">Reports</button>
         <button id="sched-btn" class="primary">Schedule &amp; matrix</button>
       </div>
     </header>
@@ -139,6 +140,19 @@
             <button id="agent-ask" class="primary">Ask</button><button id="agent-stop" hidden>Stop</button></div>
         </div>
       </div>
+        <div class="overlay" id="reports" hidden>
+          <div class="overlay-head">
+            <div class="tabs" id="rp-tabs">
+              <button data-mode="shift" class="on">Shift report</button>
+              <button data-mode="vessel">Vessel report</button>
+            </div>
+            <select id="rp-pick" aria-label="Shift or vessel"></select>
+            <span class="grow"></span>
+            <button id="rp-print" title="Print or save as PDF">Print</button>
+            <button id="reports-close" aria-label="Close">Close</button>
+          </div>
+          <div id="rp-body"></div>
+        </div>
         <div class="overlay" id="sched" hidden>
           <div class="overlay-head">
             <h2>Weekly schedule</h2>

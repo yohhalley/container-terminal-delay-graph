@@ -239,8 +239,11 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
       .slice(0, 4)
       .map(({ v, a }) => `<tr><td>${esc(v.id)} moves left</td><td>${a!.left}</td><td>${v.left}</td><td class="${v.left < a!.left ? 'good' : 'bad'}">${v.left - a!.left > 0 ? '+' : ''}${v.left - a!.left}</td></tr>`)
       .join('');
-    const saved = r.asRun.cost.total - r.withFix.cost.total;
-    return `<p><b>${saved >= 0 ? `Saves about ${fmtMoney(saved)}` : `Costs about ${fmtMoney(-saved)} more`}</b> in waiting from ${esc(simClock(r.from).slice(7))} to ${esc(simClock(r.horizon).slice(7))}, terminal-wide.</p>
+    const v = r.verdict;
+    const signed = (x: number) => (x < 0 ? '-' : '+') + fmtMoney(Math.abs(x));
+    return `<div class="verdict ${v.act ? 'act' : 'wait'}"><b>${esc(v.headline)}</b>
+<div class="vline">Waiting saved ${signed(v.waitingSaved)}${Math.abs(v.penaltyAvoided) >= 1 ? ` · late-departure penalty avoided ${signed(v.penaltyAvoided)}` : ''} · fix costs -${fmtMoney(v.fixCost)} · <b>net ${signed(v.net)}</b>${v.movesGained ? ` · ${v.movesGained > 0 ? '+' : ''}${v.movesGained} moves` : ''}</div>
+<div class="muted">Fix cost: ${esc(v.fixCostNote)}. Terminal-wide, ${esc(simClock(r.from).slice(7))} to ${esc(simClock(r.horizon).slice(7))}.</div></div>
 <table class="fix-table"><tr><th></th><th>As run</th><th>With the fix</th><th>Change</th></tr>
 ${row('Moves done', (s) => s.moves, n, 'up')}
 ${row('QC waiting', (s) => s.waitMin.QC, min, 'down')}
@@ -520,7 +523,7 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         const meta = env.error ? 'error' : `${env.rowCount ?? env.rows?.length ?? 0} rows${env.truncated ? ' (first 200 sent)' : ''}${env.elapsed_ms != null ? ` · ${env.elapsed_ms.toFixed(1)} ms` : ''}`;
         if (t) {
           const fx = ev.name.endsWith('try_fix') && env.rows?.[0];
-          t.querySelector('.meta')!.textContent = fx ? `${fx.savedUsd >= 0 ? 'saves' : 'costs'} about ${fmtMoney(Math.abs(fx.savedUsd))} · ${env.elapsed_ms?.toFixed(0)} ms` : meta;
+          t.querySelector('.meta')!.textContent = fx ? `${fx.netUsd >= 0 ? 'act: saves' : 'wait: costs'} about ${fmtMoney(Math.abs(fx.netUsd))} net · ${env.elapsed_ms?.toFixed(0)} ms` : meta;
           if (env.error) {
             t.classList.add('err');
             t.insertAdjacentHTML('beforeend', `<div class="error">${esc(env.error)}</div>`);

@@ -166,7 +166,7 @@ ORDER BY minutes DESC`,
 WHERE coalesce(s.end, $now) > $now - 86400
 WITH e, s, (coalesce(s.end, $now) - s.start) / 3600.0 AS h
 OPTIONAL MATCH (other:Equipment)-[w:WAITED_FOR]->(e)
-WHERE w.start < coalesce(s.end, $now) AND w.end > s.start
+WHERE w.start < coalesce(s.end, $now) AND w.end > s.start AND w.rule <> 'pool truck down'
 WITH e, s, h, sum(w.durationS / 3600.0 * (${perHour('other')})) AS heldUpCost, count(DISTINCT other) AS heldUp
 WITH s.kind AS kind, count(s) AS stoppages, round(sum(h)) AS hoursStood, sum(heldUp) AS machinesHeldUp,
      round(sum(CASE WHEN s.kind = 'nocrew' THEN 0 ELSE h * (${perHour('e')}) END)) AS standingCost, round(sum(heldUpCost)) AS heldUpCost

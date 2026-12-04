@@ -79,9 +79,10 @@ export interface SimConfig {
    * baseline. qcCover: the other QCs on the vessel spread over the broken QC's bays, joined by an idle QC
    * from the next berth if there is one (each shifts along the quay towards the gap). rtgCover: the broken
    * RTG's blocks go to a spare RTG (spareRtgs, with a standby gang) or the nearest RTG with a gang.
-   * Applied to breakdowns of at least minRepairMin, or only to the stoppage ids in `only`.
+   * Applied to breakdowns of at least minRepairMin, or only to the stoppage ids in `only`, and only to
+   * breakdowns starting inside `window` [from, to) when it is set (the shift report: "a spare RTG this shift").
    */
-  fixes: { qcCover: boolean; rtgCover: boolean; spareRtgs: number; minRepairMin: number; only: string[] | null };
+  fixes: { qcCover: boolean; rtgCover: boolean; spareRtgs: number; minRepairMin: number; only: string[] | null; window?: [number, number] | null };
   /** Planned QC moves per hour, used to size each service's berth window. */
   plannedQcMovesPerHour: number;
   /** Planned RTG moves per hour, used to say how many gangs the yard's work needs. */
