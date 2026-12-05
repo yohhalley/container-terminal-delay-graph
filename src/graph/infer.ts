@@ -24,8 +24,8 @@
 
 import type { Statement } from './export.ts';
 
-const copy = `start: w.start, end: w.end, durationS: w.durationS, reason: w.reason, shift: w.shift, block: w.block, inferred: true`;
-const copyLive = `since: w.since, reason: w.reason, inferred: true`;
+const copy = `start: w.start, end: w.end, durationS: w.durationS, reason: w.reason, presence: w.presence, shift: w.shift, block: w.block, inferred: true`;
+const copyLive = `since: w.since, reason: w.reason, presence: w.presence, inferred: true`;
 
 /** Finished waits on the work orders in $orders that have no inferred edge yet. */
 export function inferByOrder(orders: string[]): Statement[] {

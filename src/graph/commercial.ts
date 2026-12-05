@@ -83,7 +83,8 @@ export const CAUSE_LABEL: Record<string, string> = {
   refuel: 'Refuels',
   handover: 'Shift handovers',
   nocrew: 'No crew',
-  busy: 'Machines busy elsewhere (capacity)',
+  busy: 'Queueing: the machine was there, serving other trucks',
+  away: 'Machine away: the RTG was working another block',
   'yard full': 'Yard full',
   unexplained: 'Not traced',
 };

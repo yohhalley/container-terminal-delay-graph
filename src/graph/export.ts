@@ -15,8 +15,8 @@
 //   (:WorkOrder)-[:LEG {seq, step, start, end, durationS, block}]->(:Equipment)   one per finished task
 //   (:WorkOrder)-[:AT_BLOCK]->(:YardBlock)
 //   Observed facts only (see infer.ts and WaitFact in model.ts):
-//   (:Equipment)-[:WAITED_ON {start, end, durationS, reason, on, place, order, shift, block}]->(:WorkOrder | :VesselVisit | :QC | :Cause)
-//   (:Equipment)-[:WAITING_ON {since, reason, on, place, order}]->(...)   now, replaced at every sync
+//   (:Equipment)-[:WAITED_ON {start, end, durationS, reason, on, place, order, presence, shift, block}]->(:WorkOrder | :VesselVisit | :QC | :Cause)
+//   (:Equipment)-[:WAITING_ON {since, reason, on, place, order, presence}]->(...)   now, replaced at every sync
 //   Inferred from them by Cypher rules (infer.ts):
 //   (:Equipment)-[:WAITED_FOR {start, end, durationS, reason, shift, block, inferred: true, rule}]->(:Equipment|:VesselVisit|:Cause)
 //   (:Equipment)-[:WAITING_FOR {since, reason, inferred: true, rule}]->(...)   now, replaced at every sync
@@ -281,12 +281,13 @@ FOREACH (_ IN CASE WHEN nv IS NULL THEN [] ELSE [1] END | CREATE (c)-[:DEPARTS_O
       place: w.place ?? null,
       order: w.order ?? null,
       visit: w.visit ?? null,
+      presence: w.presence ?? null,
       shift: Math.floor(w.start / shiftS),
       block: w.on === 'RTG' ? (w.place ?? null) : null,
     });
     const waitCypher = (match: string) =>
       `UNWIND $rows AS r MATCH (e:Equipment {id: r.eq}) ${match}
-CREATE (e)-[:WAITED_ON {start: r.start, end: r.end, durationS: r.dur, reason: r.reason, on: r.on, place: r.place, order: r.order, shift: r.shift, block: r.block}]->(x)`;
+CREATE (e)-[:WAITED_ON {start: r.start, end: r.end, durationS: r.dur, reason: r.reason, on: r.on, place: r.place, order: r.order, presence: r.presence, shift: r.shift, block: r.block}]->(x)`;
     const rows = waits.map(wrow);
     push('waits (facts) on work orders', waitCypher('MATCH (x:WorkOrder {id: r.order})'), rows.filter((r) => r.order));
     push('waits (facts) for cargo', waitCypher('MATCH (x:VesselVisit {id: r.visit})'), rows.filter((r) => !r.order && r.visit));
@@ -399,10 +400,10 @@ SET e.state = r.state, e.reason = r.reason, e.since = r.since, e.fuel = r.fuel, 
     const waiting = eqs.filter((e) => e.state === 'waiting' && e.openWait);
     const live = (e: Equipment) => {
       const w = e.openWait!;
-      return { id: e.id, since: w.start, reason: w.reason, on: w.on ?? null, place: w.place ?? null, order: w.order ?? null, visit: w.visit ?? null };
+      return { id: e.id, since: w.start, reason: w.reason, on: w.on ?? null, place: w.place ?? null, order: w.order ?? null, visit: w.visit ?? null, presence: w.presence ?? null };
     };
     const liveCypher = (match: string) =>
-      `UNWIND $rows AS r MATCH (e:Equipment {id: r.id}) ${match} CREATE (e)-[:WAITING_ON {since: r.since, reason: r.reason, on: r.on, place: r.place, order: r.order}]->(x)`;
+      `UNWIND $rows AS r MATCH (e:Equipment {id: r.id}) ${match} CREATE (e)-[:WAITING_ON {since: r.since, reason: r.reason, on: r.on, place: r.place, order: r.order, presence: r.presence}]->(x)`;
     const lrows = waiting.map(live);
     push('waiting now (facts) on work orders', liveCypher('MATCH (x:WorkOrder {id: r.order})'), lrows.filter((r) => r.order));
     push('waiting now (facts) for cargo', liveCypher('MATCH (x:VesselVisit {id: r.visit})'), lrows.filter((r) => !r.order && r.visit));

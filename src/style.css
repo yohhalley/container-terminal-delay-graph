@@ -353,6 +353,8 @@ button.collapse .chev { display: inline-block; transition: transform .15s; font-
 .rp-table { border-collapse: collapse; font-size: 13px; width: 100%; max-width: 900px; }
 .rp-table th, .rp-table td { padding: 3px 10px 3px 0; border-bottom: 1px solid #eee; text-align: left; font-variant-numeric: tabular-nums; }
 .rp-table th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.rp-table tr.best td { background: #f6efef; }
+.rp-whatif select { margin-right: 6px; }
 .rp-table td.bad { color: var(--coral); font-weight: 700; }
 .rp-causes tr.side td { font-weight: 700; border-top: 1px solid var(--line); }
 .rp-causes td.sub { padding-left: 16px; color: var(--muted); }

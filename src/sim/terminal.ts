@@ -121,6 +121,29 @@ export class Terminal {
     this.buildSpares();
     this.scheduleClock();
     this.assignCrews();
+    // A closed block opens again: trucks parked for its boxes go back to work.
+    for (const c of this.cfg.closures) this.ev.schedule(c.to, () => this.trucks.forEach((t) => t.parked && t.state === 'waiting' && this.wakeTruck(t)));
+  }
+
+  /**
+   * Operational randomness (handling times, where a truck stops, which block a box goes to) comes from one
+   * stream per machine and one for the yard, so a what-if that changes one decision leaves the other
+   * machines' draws as they were (common random numbers). The main generator only builds the plan.
+   */
+  private opsRng = new Map<string, Rng>();
+  private ops(eq: Equipment): Rng {
+    let r = this.opsRng.get(eq.id);
+    if (!r) this.opsRng.set(eq.id, (r = this.cfg.opsSeed ? stream(this.cfg.seed, 'ops', `r${this.cfg.opsSeed}`, eq.id) : stream(this.cfg.seed, 'ops', eq.id)));
+    return r;
+  }
+  private yardRngCache: Rng | null = null;
+  private get yardRng(): Rng {
+    return (this.yardRngCache ??= this.cfg.opsSeed ? stream(this.cfg.seed, 'yard', `r${this.cfg.opsSeed}`) : stream(this.cfg.seed, 'yard'));
+  }
+
+  /** Closed for maintenance right now (a what-if: SimConfig.closures). */
+  private isClosed(b: Block | null): boolean {
+    return !!b && this.cfg.closures.some((c) => c.block === b.id && this.now >= c.from && this.now < c.to);
   }
 
   /** Spare RTGs (a fix): parked at the end of the middle yard row, with a standby gang, no blocks of their own. */
@@ -254,7 +277,7 @@ export class Terminal {
       for (const req of r.queue.splice(0)) {
         const g = req.block.rtg!;
         g.queue.push(req);
-        this.setState(req.truck, 'waiting', `waiting for ${g.id}`, g.id, { on: 'RTG', place: req.block.id, order: req.order.id });
+        this.rtgWait(g, req);
         if (!g.busy) {
           g.workSince = this.now;
           g.lastCompletion = Math.max(g.lastCompletion, this.now);
@@ -655,9 +678,13 @@ export class Terminal {
       eq.openState = s;
       eq.stateSince = now;
     }
+    const changed = eq.state !== state;
     eq.state = state;
     eq.reason = reason;
     eq.waitingFor = waitingFor;
+    // A crane that stops or starts again changes what the trucks queued for it are waiting on.
+    if (changed && eq.kind === 'RTG') for (const r of (eq as RTG).queue) this.rtgWait(eq as RTG, r, true);
+    if (changed && eq.kind === 'QC') for (const t of (eq as QC).truckQueue) this.qcWait(eq as QC, t, true);
     const act = eq.openActivity;
     if (!act || act.state !== state || act.reason !== reason || act.waitingFor !== waitingFor) {
       if (act) act.end = now;
@@ -678,6 +705,27 @@ export class Terminal {
       list.push(rec);
       eq.openActivity = rec;
     }
+  }
+
+  /**
+   * A truck waiting for an RTG: queueing when the RTG is at its block and working (serving another truck or
+   * coming along the block to this one), waiting for an absent RTG when it is in another block or stopped.
+   */
+  private rtgWait(rtg: RTG, req: RtgRequest, refresh = false): void {
+    const t = req.truck;
+    if (refresh && (t.state !== 'waiting' || t.waitingFor !== rtg.id)) return;
+    const stopped = STOPPED_STATES.includes(rtg.state);
+    const coming = rtg.serving === req;
+    const here = !stopped && rtg.block === req.block && !(coming && rtg.changingBlock);
+    const reason = coming ? (here ? `${rtg.id} on its way` : `${rtg.id} coming from another block`) : here ? `queue for ${rtg.id}` : stopped ? `waiting for ${rtg.id} (${rtg.state})` : `waiting for ${rtg.id} (in another block)`;
+    this.setState(t, 'waiting', reason, rtg.id, { on: 'RTG', place: req.block.id, order: req.order.id, presence: here ? 'queue' : 'absent' });
+  }
+
+  /** A truck at a QC: queueing while the QC works, waiting for an absent QC while it is stopped. */
+  private qcWait(qc: QC, t: Truck, refresh = false): void {
+    if (refresh && (t.state !== 'waiting' || t.waitingFor !== qc.id)) return;
+    const stopped = STOPPED_STATES.includes(qc.state);
+    this.setState(t, 'waiting', stopped ? `waiting for ${qc.id} (${qc.state})` : `queue at ${qc.id}`, qc.id, { on: 'QC', place: qc.id, order: t.order?.id, presence: stopped ? 'absent' : 'queue' });
   }
 
   /** Moves finished in the last `windowS` seconds, as moves per hour. */
@@ -791,7 +839,7 @@ export class Terminal {
     };
     if (eq.kind === 'TRUCK') {
       const st = this.layout.fuelStation;
-      this.drive(eq as Truck, { x: st.x - this.rng.range(0, 30), y: st.y }, 'to fuel station', () => finish(this.cfg.truckRefuelMin));
+      this.drive(eq as Truck, { x: st.x - this.ops(eq).range(0, 30), y: st.y }, 'to fuel station', () => finish(this.cfg.truckRefuelMin));
     } else {
       finish(this.cfg.rtgRefuelMin); // a fuel bowser comes to the RTG
     }
@@ -1004,7 +1052,7 @@ export class Terminal {
       if (o.container.loc === 'qc' || o.container.loc === 'loaded') continue;
       // Not one a QC is serving right now (a QC leaving finishes what it has in hand).
       const tr = this.trucks.find((t) => t.order === o);
-      if (tr && (tr.reason === 'under QC' || (tr.reason.startsWith('queue at') && !all.some((q) => q.truckQueue.includes(tr))))) continue;
+      if (tr && (tr.reason === 'under QC' || (tr.openWait?.on === 'QC' && !all.some((q) => q.truckQueue.includes(tr))))) continue;
       o.qc = nearest(this.posOf(o.qc).x);
     }
     for (const q of all) q.loadOpen = q.loadPending.length + v.orders.filter((o) => o.kind === 'load' && o.qc === q && o.started && o.completed === null && !o.rolled).length;
@@ -1074,7 +1122,7 @@ export class Terminal {
         this.gantry(qc, this.vesselBayX(v, o.container.vesselBay), () => this.vesselPlanDelay(qc, o.container, true, () => {
           const task = this.startTask(o, 'qc_discharge', qc);
           this.setState(qc, 'working', 'lifting from vessel');
-          this.ev.after(this.rng.range(...this.cfg.qcHoistS), () => {
+          this.ev.after(this.ops(qc).range(...this.cfg.qcHoistS), () => {
             o.container.loc = 'qc';
             qc.holding = o;
             qc.hoisting = false;
@@ -1134,7 +1182,7 @@ export class Terminal {
       qc.truckQueue = qc.truckQueue.filter((x) => x !== t);
       this.setState(qc, 'working', 'setting box on truck');
       this.setState(t, 'working', 'under QC');
-      this.ev.after(this.rng.range(...this.cfg.qcSetS), () => {
+      this.ev.after(this.ops(qc).range(...this.cfg.qcSetS), () => {
         const qcTask = (o as WorkOrder & { _qcTask?: TaskRecord })._qcTask!;
         this.endTask(qcTask);
         qc.holding = null;
@@ -1164,7 +1212,7 @@ export class Terminal {
       const task = this.startTask(o, 'qc_load', qc);
       this.setState(qc, 'working', 'lifting from truck');
       this.setState(t, 'working', 'under QC');
-      this.ev.after(this.rng.range(...this.cfg.qcSetS), () => {
+      this.ev.after(this.ops(qc).range(...this.cfg.qcSetS), () => {
         const truckTask = o.tasks.find((k) => k.step === 'truck_to_quay' && k.end === null);
         if (truckTask) this.endTask(truckTask);
         o.container.loc = 'qc';
@@ -1175,7 +1223,7 @@ export class Terminal {
         this.truckNext(t);
         this.vesselPlanDelay(qc, o.container, false, () => {
           this.setState(qc, 'working', 'placing on vessel');
-          this.ev.after(this.rng.range(...this.cfg.qcHoistS), () => {
+          this.ev.after(this.ops(qc).range(...this.cfg.qcHoistS), () => {
             o.container.loc = 'loaded';
             this.endTask(task);
             this.completeOrder(o);
@@ -1286,10 +1334,13 @@ export class Terminal {
         box.reserved = true;
         const task = this.startTask(o, 'truck_to_quay', t, box.block!.id);
         void task;
-        this.drive(t, { x: bayX(box.block!.geom, box.bay) + this.rng.range(-3, 3), y: box.block!.geom.laneY }, `to ${box.block!.id}`, () =>
+        this.drive(t, { x: bayX(box.block!.geom, box.bay) + this.ops(t).range(-3, 3), y: box.block!.geom.laneY }, `to ${box.block!.id}`, () =>
           this.requestRtg(t, box.block!, box.bay, 'pick', o),
         );
         return;
+      }
+      if (qc.loadPending.some((p) => p.container.loc === 'yard' && !p.container.reserved && this.isClosed(p.container.block))) {
+        return this.park(t, 'waiting', 'block closed for maintenance', null, { on: 'Yard' });
       }
       if (qc.loadPending.length) {
         // Boxes for this vessel are still on their way in on another vessel.
@@ -1308,7 +1359,7 @@ export class Terminal {
   }
 
   private takeLoadOrder(qc: QC): WorkOrder | null {
-    const i = qc.loadPending.findIndex((o) => o.container.loc === 'yard' && !o.container.reserved);
+    const i = qc.loadPending.findIndex((o) => o.container.loc === 'yard' && !o.container.reserved && !this.isClosed(o.container.block));
     if (i < 0) return null;
     return qc.loadPending.splice(i, 1)[0];
   }
@@ -1317,7 +1368,7 @@ export class Terminal {
     const qc = t.carrying && t.order ? t.order.qc : t.qc;
     t.headingToQc = false;
     qc.truckQueue.push(t);
-    this.setState(t, 'waiting', `queue at ${qc.id}`, qc.id, { on: 'QC', place: qc.id, order: t.order?.id });
+    this.qcWait(qc, t);
     this.layoutQueue(qc);
     // An empty truck that arrives after the discharge ended goes to fetch a load box instead.
     if (!t.carrying && !this.needsEmptyTrucks(qc)) {
@@ -1339,7 +1390,7 @@ export class Terminal {
     o.container.block = slot.block;
     o.container.bay = slot.bay;
     this.startTask(o, 'truck_to_yard', t, slot.block.id);
-    this.drive(t, { x: bayX(slot.block.geom, slot.bay) + this.rng.range(-3, 3), y: slot.block.geom.laneY }, `to ${slot.block.id}`, () =>
+    this.drive(t, { x: bayX(slot.block.geom, slot.bay) + this.ops(t).range(-3, 3), y: slot.block.geom.laneY }, `to ${slot.block.id}`, () =>
       this.requestRtg(t, slot.block, slot.bay, 'stack', o),
     );
   }
@@ -1352,11 +1403,16 @@ export class Terminal {
       const used = b.bayCount.reduce((a, c) => a + c, 0);
       const cap = b.capacityPerBay * b.geom.bays;
       if (used >= cap - 1) continue;
+      // A closed block still draws its random number, so a closure does not reshuffle the other choices.
+      if (!initial && this.isClosed(b)) {
+        this.yardRng.next();
+        continue;
+      }
       const cx = b.geom.x0 + b.geom.length / 2;
       const q = b.rtg ? b.rtg.queue.length + (b.rtg.state === 'broken' ? 4 : 0) : 0;
       const score = initial
         ? this.rng.next()
-        : Math.abs(cx - x) / 300 + b.geom.row * 0.25 + q * 1.5 + (used / cap) * 2.5 + this.rng.next() * 1.2;
+        : Math.abs(cx - x) / 300 + b.geom.row * 0.25 + q * 1.5 + (used / cap) * 2.5 + this.yardRng.next() * 1.2;
       if (score < bestScore) {
         bestScore = score;
         best = b;
@@ -1365,7 +1421,7 @@ export class Terminal {
     if (!best) return null;
     const free: number[] = [];
     best.bayCount.forEach((c, i) => c < best!.capacityPerBay && free.push(i));
-    const bay = this.rng.pick(free);
+    const bay = (initial ? this.rng : this.yardRng).pick(free);
     best.bayCount[bay]++;
     return { block: best, bay };
   }
@@ -1374,8 +1430,9 @@ export class Terminal {
 
   private requestRtg(t: Truck, block: Block, bay: number, kind: 'stack' | 'pick', order: WorkOrder): void {
     const rtg = block.rtg!;
-    rtg.queue.push({ truck: t, block, bay, kind, order, at: this.now });
-    this.setState(t, 'waiting', `waiting for ${rtg.id}`, rtg.id, { on: 'RTG', place: block.id, order: order.id });
+    const req: RtgRequest = { truck: t, block, bay, kind, order, at: this.now };
+    rtg.queue.push(req);
+    this.rtgWait(rtg, req);
     if (!rtg.busy) {
       rtg.workSince = this.now;
       rtg.lastCompletion = Math.max(rtg.lastCompletion, this.now);
@@ -1403,6 +1460,7 @@ export class Terminal {
       const change = req.block !== rtg.block ? this.cfg.rtgBlockChangeS : 0;
       const fromBlock = rtg.block;
       rtg.block = req.block;
+      rtg.changingBlock = change > 0;
       rtg.motion = makeMotion([from, to], this.now, this.cfg.rtgSpeed, change);
       if (change) rtg.motion.t1 = this.now + Math.abs(to.x - from.x) / this.cfg.rtgSpeed + change;
       this.rtgTrack.get(rtg.id)!.push({
@@ -1414,8 +1472,11 @@ export class Terminal {
         f1: (to.x - g.x0) / g.length,
       });
       this.setState(rtg, 'driving', change ? `moving to ${req.block.id}` : 'gantry to bay');
-      this.setState(req.truck, 'waiting', `${rtg.id} on its way`, rtg.id, { on: 'RTG', place: req.block.id, order: req.order.id });
-      this.ev.schedule(rtg.motion.t1, () => this.rtgHandle(rtg, req));
+      this.rtgWait(rtg, req);
+      this.ev.schedule(rtg.motion.t1, () => {
+        rtg.changingBlock = false;
+        this.rtgHandle(rtg, req);
+      });
     });
   }
 
@@ -1425,7 +1486,7 @@ export class Terminal {
     const task = this.startTask(o, req.kind === 'stack' ? 'rtg_stack' : 'rtg_pick', rtg, req.block.id);
     this.setState(rtg, 'working', req.kind === 'stack' ? 'stacking' : 'picking');
     this.setState(t, 'working', `under ${rtg.id}`);
-    this.ev.after(this.rng.range(...this.cfg.rtgHandleS), () => {
+    this.ev.after(this.ops(rtg).range(...this.cfg.rtgHandleS), () => {
       this.endTask(task);
       rtg.fuel = Math.max(0, rtg.fuel - 1 / this.cfg.rtgFuelMoves);
       const truckTask = o.tasks.find((k) => k.eq === t && k.end === null);

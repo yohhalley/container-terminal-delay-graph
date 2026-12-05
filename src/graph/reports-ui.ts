@@ -4,8 +4,9 @@
 import { simClock } from './export.ts';
 import { buildShiftReport, buildVesselReport, type ShiftReport, type VesselReport } from './reports.ts';
 import { COMMERCIAL, CAUSE_LABEL, fmtUsd } from './commercial.ts';
-import { tryShiftFix, type ShiftFixResult } from '../sim/whatif.ts';
+import { tryClosure, tryShiftFix, type ClosureResult, type ShiftFixResult } from '../sim/whatif.ts';
 import type { GraphUiContext } from './ui.ts';
+import { machineCost } from './cost.ts';
 
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const $ = (id: string) => document.getElementById(id)!;
@@ -84,7 +85,7 @@ export function initReports(ctx: GraphUiContext, openInConsole: (c: string, p: R
   const queriesHtml = (qs: typeof lastQueries, extra = '') => {
     lastQueries = qs;
     const ms = qs.reduce((a, q) => a + q.ms, 0);
-    const main = qs.map((q, i) => ({ q, i })).filter(({ q }) => !/: (delay chains|stoppages along|busy|covering)/.test(q.label)).slice(0, 8);
+    const main = qs.map((q, i) => ({ q, i })).filter(({ q }) => !/: (delay chains|stoppages along|busy|queue or away|covering)/.test(q.label)).slice(0, 8);
     return `<details class="rp-queries"><summary>${qs.length} Cypher queries on relate, ${ms.toFixed(0)} ms${extra}</summary>${main.map(({ q, i }) => `<div>${esc(q.label)} · ${q.ms.toFixed(1)} ms <button data-q="${i}">Open in query console</button></div>`).join('')}</details>`;
   };
 
@@ -96,6 +97,7 @@ export function initReports(ctx: GraphUiContext, openInConsole: (c: string, p: R
     const guarantee = g * plannedPerQc * qcs;
     const waitH = (k: string) => r.waits.filter((w) => w.kind === k).reduce((a, w) => a + w.minutes, 0) / 60;
     const maxCost = Math.max(1, ...r.byKind.map((k) => k.cost));
+    const maxTruck = Math.max(1, ...r.truck.causes.map((c) => c.minutes));
     const departed = ctx.sim().visits.filter((v) => v.departedAt !== null && v.departedAt >= r.from && v.departedAt < r.to);
     return `<div class="rp-head"><h3>Shift ${r.n + 1} · ${esc(clock(r.from))} to ${esc(clock(r.to).slice(-5))}${r.complete ? '' : ' (so far)'}</h3>
 <span class="muted">RTG gangs ${esc(r.gangs)} · drivers ${esc(r.drivers)} · ${r.alarms.reduce((a, x) => a + x.n, 0)} alarms</span></div>
@@ -114,6 +116,10 @@ ${departed.length ? `<p>Left in this shift: ${departed.map((v) => `<a href="#" d
 <h4>What delays cost, by root cause</h4>
 <table class="rp-table"><tr><th>Cause</th><th>Stoppages</th><th>Hours stood</th><th>Cost (standing and the waiting it caused)</th></tr>
 ${r.byKind.map((k) => `<tr><td>${esc(KIND_LABEL[k.kind] ?? k.kind)}</td><td>${k.n}</td><td>${k.hours.toFixed(1)}</td><td><span class="rp-bar" style="width:${(k.cost / maxCost) * 160}px"></span> ${fmtUsd(k.cost)}</td></tr>`).join('')}</table>
+<h4>Where truck time went</h4>
+<p class="muted">${r.truck.fleet} trucks × ${hrs((r.to - r.from) / 3600)} = ${r.truck.hours.toFixed(0)} truck-hours. Queueing means the RTG or QC was there, serving another truck; waiting means it was not there (another block) or was stopped.</p>
+<table class="rp-table"><tr><th>Cause</th><th>Times</th><th>Truck-hours</th><th>Share</th><th>Cost</th></tr>
+${r.truck.causes.filter((c) => c.minutes >= 1).map((c) => `<tr><td>${esc(c.key.startsWith('stop:') ? `Truck ${(KIND_LABEL[c.label] ?? c.label).toLowerCase()}` : c.label)}</td><td>${c.n}</td><td><span class="rp-bar" style="width:${(c.minutes / maxTruck) * 160}px"></span> ${(c.minutes / 60).toFixed(1)}</td><td>${r.truck.hours > 0 ? ((100 * c.minutes) / 60 / r.truck.hours).toFixed(0) : 0}%</td><td>${fmtUsd(machineCost('Truck', c.minutes).total)}</td></tr>`).join('')}</table>
 <h4>Costliest stoppages</h4>
 <table class="rp-table"><tr><th>Stoppage</th><th>Machine</th><th>Cause</th><th>When</th><th>Held up</th><th>Cost</th></tr>
 ${r.stoppages.slice(0, 6).map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.machine)}</td><td>${esc(x.cause || x.kind)}</td><td>${esc(clock(x.start).slice(-5))}–${x.end === null ? 'ongoing' : esc(clock(x.end).slice(-5))}</td><td>${x.heldUp}</td><td>${fmtUsd(x.standingCost + x.heldUpCost)}</td></tr>`).join('')}</table>
@@ -121,10 +127,28 @@ ${r.stoppages.slice(0, 6).map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.machi
 <p class="muted">Re-runs the terminal from the start twice, as it was and with the change for breakdowns in this shift only, and compares them to 2 h after the shift.</p>
 <div class="rp-whatif"><button data-fix="spare RTG" class="primary">A spare RTG on standby</button> <button data-fix="QC cover">Cover broken QCs</button></div>
 <div id="rp-fix-out"></div>
+<h4>When to close part of the yard for maintenance?</h4>
+<p class="muted">Re-runs the terminal with a yard row or block closed (nothing stacked or picked there) from each start time, 3 h apart from this shift's start, and with it open, four replays each, and compares them to 4 h after the last option. Same breakdowns, storms and vessels in every run.</p>
+<div class="rp-whatif"><select id="rp-cl-block">${sections(ctx.sim().blocks.map((b) => b.id))}</select>
+<select id="rp-cl-hours"><option value="4">4 h</option><option value="6" selected>6 h</option><option value="8">8 h</option></select>
+<button id="rp-cl-go" class="primary">Compare start times</button></div>
+<div id="rp-cl-out"></div>
 ${queriesHtml(r.queries)}`;
   };
 
   const wireShift = (r: ShiftReport) => {
+    document.getElementById('rp-cl-go')?.addEventListener('click', () => {
+      const out = $('rp-cl-out');
+      const block = ($('rp-cl-block') as HTMLSelectElement).value.split(',');
+      const hours = Number(($('rp-cl-hours') as HTMLSelectElement).value);
+      out.innerHTML = `<p class="muted">Running ${block.length > 1 ? 'the section' : block[0]} closed for ${hours} h from 4 start times, 4 replays each…</p>`;
+      setTimeout(() => {
+        const sim = ctx.sim();
+        const t = performance.now();
+        const c = tryClosure(sim.cfg, block, hours, [0, 1, 2, 3].map((k) => r.from + k * 3 * 3600));
+        out.innerHTML = closureHtml(c, performance.now() - t);
+      }, 20);
+    });
     document.querySelectorAll<HTMLButtonElement>('#rp-body button[data-fix]').forEach((b) =>
       b.addEventListener('click', () => {
         const out = $('rp-fix-out');
@@ -139,6 +163,25 @@ ${queriesHtml(r.queries)}`;
         }, 20);
       }),
     );
+  };
+
+  // Whole yard rows first (a section closed for resurfacing or a crane rail repair), then single blocks.
+  const sections = (ids: string[]) => {
+    const rows = new Map<string, string[]>();
+    for (const id of ids) rows.set(id.slice(0, 2), [...(rows.get(id.slice(0, 2)) ?? []), id]);
+    const row = [...rows].map(([r, bs]) => `<option value="${esc(bs.join(','))}">Row ${esc(r.slice(1))} (${esc(bs[0])}–${esc(bs[bs.length - 1])})</option>`);
+    return `<optgroup label="Yard sections">${row.join('')}</optgroup><optgroup label="Single blocks">${ids.map((b) => `<option>${esc(b)}</option>`).join('')}</optgroup>`;
+  };
+
+  const closureHtml = (c: ClosureResult, ms: number) => {
+    const sign = (x: number) => (x < 0 ? '-' : '') + fmtUsd(Math.abs(x));
+    const h = (x: number) => `${x >= 0 ? '+' : '-'}${hrs(Math.abs(x))}`;
+    const rows = c.options
+      .map((o) => `<tr class="${o.costLow > 0 ? '' : 'best'}"><td>${esc(clock(o.from))}</td><td>${o.boxes} (${o.dueOut} due out)</td><td>${h(o.extraWaitH.QC)}</td><td>${h(o.extraWaitH.Truck)}</td><td>${h(o.vesselLostH)}</td><td>${o.extraRolled >= 0.5 ? '+' + Math.round(o.extraRolled) : '0'}</td><td class="${o.costLow > 0 ? 'bad' : ''}"><b>${o.costLow > 0 ? sign(o.cost) : 'within noise'}</b> <span class="muted">(${sign(o.costLow)} to ${sign(o.costHigh)})</span></td></tr>`)
+      .join('');
+    return `<div class="verdict ${c.options.some((o) => o.costLow > 0) ? 'wait' : 'act'}"><b>${esc(c.headline)}</b>
+<div class="muted">${c.replays} replays per option (same disruptions, different operational luck), ${((c.options.length + 1) * c.replays).toFixed(0)} runs in ${(ms / 1000).toFixed(1)} s. A cost whose range includes zero is within the noise: one changed decision reshuffles the rest of the day a little.</div></div>
+<table class="rp-table"><tr><th>Close at</th><th>Boxes in it</th><th>QC waiting</th><th>Truck and RTG waiting</th><th>Vessel time</th><th>Rolled</th><th>Cost of the extra waiting (range)</th></tr>${rows}</table>`;
   };
 
   const fixHtml = (f: ShiftFixResult, ms: number) => {

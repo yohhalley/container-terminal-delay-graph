@@ -70,6 +70,17 @@ RETURN c.id AS box, c.loc AS location, b.id AS block, a.id AS arrivedOn, d.id AS
   },
   {
     group: 'Equipment',
+    title: 'Trucks: queueing vs. machine not there, last 6 hours',
+    params: [],
+    cypher: `MATCH (t:Truck)-[w:WAITED_ON]->()
+WHERE w.end > $now - 21600 AND (w.on = 'RTG' OR w.on = 'QC')
+RETURN w.on AS waitedOn,
+       CASE w.presence WHEN 'queue' THEN 'queueing (machine there, serving another truck)' ELSE 'machine not there or stopped' END AS how,
+       count(*) AS waits, round(sum(w.durationS) / 60.0) AS minutes, round(avg(w.durationS) / 6.0) / 10 AS avgMin
+ORDER BY minutes DESC`,
+  },
+  {
+    group: 'Equipment',
     title: 'Equipment: waits and stoppages in the last hour',
     params: ['eq'],
     cypher: `MATCH (e:Equipment {id: $eq})-[w:WAITED_FOR]->(x)
