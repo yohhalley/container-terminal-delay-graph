@@ -73,25 +73,25 @@ assert.ok(ta.queries.every((q) => !q.error) && ta.nodes.length > 2, 'alarm trace
 console.log(`alarm ${alarm.id} (${alarm.kind}): simulator chain ${alarm.chain.map((c) => c.id).join(' → ')}; graph roots ${ta.roots.map((r) => r.id).join(', ')}`);
 console.log(`trace ${truck.id}: ${tr.nodes.length} nodes, roots ${tr.roots.map((r) => r.title).join(', ')}; alarm ${alarm.id}: ${ta.nodes.length} nodes`);
 // A machine in the chain that is itself waiting (an open wait, only a WAITING_FOR so far) is never "busy":
-// the trace follows its open wait. Seed 7, Day 2 16:29: QC05 waits for T21, which waits for RTG04, broken.
+// the trace follows its open wait. Seed 7, Day 2 12:50: QC02 waits for T07, which waits for RTG03, broken.
 // (Refind this anchor after any change to the simulator: a QC waiting on a truck waiting on a broken RTG.)
-const [A_QC, A_T, A_RTG] = ['QC05', 'T21', 'RTG04'];
-const T_QC05 = 86400 + 16 * 3600 + 29 * 60;
-if (sim.now <= T_QC05) {
-  for (let t = sim.now + 1800; t < T_QC05; t += 1800) { sim.advanceTo(t); run(ex.delta()); }
-  sim.advanceTo(T_QC05);
+const [A_QC, A_T, A_RTG] = ['QC02', 'T07', 'RTG03'];
+const T_ANCHOR = 86400 + 12 * 3600 + 50 * 60;
+if (sim.now <= T_ANCHOR) {
+  for (let t = sim.now + 1800; t < T_ANCHOR; t += 1800) { sim.advanceTo(t); run(ex.delta()); }
+  sim.advanceTo(T_ANCHOR);
   run(ex.delta());
-  const tq = await buildTrace(relate, { kind: 'equipment', id: A_QC, from: T_QC05 - 120, to: T_QC05 }, T_QC05);
+  const tq = await buildTrace(relate, { kind: 'equipment', id: A_QC, from: T_ANCHOR - 120, to: T_ANCHOR }, T_ANCHOR);
   const has = (a: string, b: string) => tq.edges.some((e) => e.from === a && e.to === b);
   assert.ok(has(A_QC, A_T) && has(A_T, A_RTG), `${A_QC} → ${A_T} → ${A_RTG} (open wait followed)`);
   assert.ok(tq.edges.some((e) => e.from === A_RTG && tq.nodes.find((n) => n.id === e.to)?.sub === 'breakdown'), `${A_RTG} → breakdown`);
   assert.ok(!tq.nodes.some((n) => n.id === `${A_T}:busy` || n.id === `${A_T}:away`), `${A_T} is waiting, not busy`);
-  // Over the last two minutes. (Over the whole hour QC05 also waited for trucks held up at busy RTGs, and
+  // Over the last two minutes. (Over the whole hour the QC also waited for trucks held up at busy RTGs, and
   // those finished waits weigh more.)
   assert.equal(tq.roots[0].sub, 'breakdown', `top root cause is the ${A_RTG} breakdown`);
-  console.log(`trace ${A_QC} at Day 2 16:29:`, tq.roots.map((r) => r.id).join(', '));
+  console.log(`trace ${A_QC} at Day 2 12:50:`, tq.roots.map((r) => r.id).join(', '));
   // And the other way: from the RTG's breakdown forward to the truck, the QC and its vessel.
-  const im = await buildImpact(relate, { kind: 'equipment', id: A_RTG }, T_QC05);
+  const im = await buildImpact(relate, { kind: 'equipment', id: A_RTG }, T_ANCHOR);
   const imHas = (a: string, b: string) => im.edges.some((e) => e.from === a && e.to === b);
   assert.ok(im.queries.every((q) => !q.error));
   assert.equal(im.roots[0].sub, 'breakdown');

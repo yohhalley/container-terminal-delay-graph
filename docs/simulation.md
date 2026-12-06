@@ -13,32 +13,21 @@ The simulator is a discrete-event model of a transshipment terminal, written in 
 
 ## The terminal
 
-The layout is generated from a few parameters (`src/sim/layout.ts`): x runs along the quay, y inland.
+The layout is generated from a few parameters (`src/sim/layout.ts`, `SimConfig.quays`): x runs along the quay, y inland. It is a generic two-quay terminal, not a model of any real one.
 
 | Part | Default | Notes |
 |---|---|---|
-| Quay | 3 berths of 380 m | Apron lane under the cranes, back road behind it. |
-| QCs | 3 per berth (`QC01`–`QC09`) | Gantry along the rails at 0.7 m/s. Hoist 40–70 s, set down 18–32 s. QCs do not refuel. |
-| Trucks | 5 per QC (`T01`–`T45`) | Each truck belongs to one QC's pool (`WORKS_FOR`). 6 m/s along the road graph by shortest path. Parked behind their QC when there is no work. |
-| Yard | 4 rows × 6 blocks (`BA1`…`BD6`) | Each block 30 bays × 6 rows × 5 tiers, 30% full of unrelated boxes at the start. Trucks stop in the lane beside the block. |
-| RTGs | one per 2 neighbouring blocks (`RTG01`–`RTG12`) | 2 m/s along the block, 3 min to change block, 45–75 s per lift. Blocks per RTG can be changed in the header. |
-| Fuel station | one, at the end of the back road | Trucks drive there; RTGs are refuelled where they stand by a bowser. |
+| Footprint | a strip about 370 m deep along a 1.5 km quay, one end cut on a diagonal | Drawn with the water at the top: the long side is the main quay; at the left end the quay turns about 132° back inland, along the short side. |
+| Quays | a main quay with 3 berths of 500 m (3 QCs each) and a short quay with 1 berth of 380 m (5 QCs): `QC01`–`QC14` | A QC only moves between berths of its own quay, also when it covers a broken QC. A vessel takes the free berth with the most QCs. Gantry along the rails at 0.7 m/s. Hoist 40–70 s, set down 18–32 s. QCs do not refuel. Apron lane under the cranes, back road behind it. |
+| Trucks | 5 per QC (`T01`–`T70`) | Each truck belongs to one QC's pool (`WORKS_FOR`). 6 m/s along the road graph by shortest path; trucks for the short quay drive round the corner. Parked behind their QC when there is no work. |
+| Yard | 8 rows × 6 sections of 33-bay blocks (`BA1`…`BH6`), cut on the diagonal: 46 blocks | Each block 33 bays × 6 rows × 5 tiers, 30% full of unrelated boxes at the start. The first section (left) gets shorter row by row, so no block reaches under the short quay's apron and back road. Trucks stop in the lane beside the block. |
+| RTGs | one per 2 neighbouring blocks (`RTG01`–`RTG24`) | 2 m/s along the block, 3 min to change block, 45–75 s per lift. Blocks per RTG can be changed in the header. Crews scale with the fleet. |
+| Services | 19 a week on grounded, 22 on berth overlap | |
+| Fuel station | one, at the right end of the back road | Trucks drive there; RTGs are refuelled where they stand by a bowser. |
 
-### Valencia layout
+![The terminal: the main quay along the top, the short quay turned back inland at the left, the yard cut on the diagonal](terminal-layout.png)
 
-The **Layout** menu in the header (or `?layout=valencia` in the URL) switches to a terminal shaped like APM Terminals Valencia (`LAYOUTS` in `src/sim/scenarios.ts`, `SimConfig.quays`):
-
-| Part | Valencia | Notes |
-|---|---|---|
-| Footprint | a strip about 370 m deep along a 1.5 km quay, its southern end cut on a diagonal | Follows the outline of APM Terminals Valencia, drawn with the water (west) at the top: the long west side is the main quay; at the southern tip, on the left, the quay turns about 132° back inland, along the short south-east side. |
-| Quays | a main quay with 3 berths of 500 m (3 QCs each) and a south quay with 1 berth of 380 m (5 QCs): `QC01`–`QC14` | A QC only moves between berths of its own quay, also when it covers a broken QC. A vessel takes the free berth with the most QCs. |
-| Yard | 8 rows × 6 sections of 33-bay blocks (`BA1`…`BH6`), cut on the diagonal: 46 blocks | The first section (left) gets shorter row by row (and the two bottom rows have five), so no block reaches under the south quay's apron and back road. RTGs at two blocks each; crews scale with the fleet. |
-| Trucks | 70 (5 per QC) | Trucks for the south quay drive along the main quay's apron or back road and round the corner. The fuel station is at the north end (right). |
-| Services | 19 a week on grounded, 22 on berth overlap (14/9 of the classic count) | Keeps anchorage waits and alarms per QC close to the classic layout's over seeds 7, 11 and 23. |
-
-![The Valencia layout: the main quay along the top, the south quay turned back inland at the left, the yard cut on the diagonal](valencia-layout.png)
-
-The sim keeps every quay on one line along x; only the map turns the south quay (`drawn` in `src/sim/layout.ts`): before the main quay's start the quay line goes round a corner centred inland, then on along the turned quay (`QuaySpec.turnDeg`; a turned first quay is drawn at the left, a turned last quay at the right). Distances along the quay are the sim's, except in the corner, where inner lanes are drawn a little shorter. Gate and rail are not modelled yet: no external trucks or trains add to the yard's work.
+The sim keeps every quay on one line along x; only the map turns the south quay (`drawn` in `src/sim/layout.ts`): before the main quay's start the quay line goes round a corner centred inland, then on along the turned quay (`QuaySpec.turnDeg`; a turned first quay is drawn at the left, a turned last quay at the right). Distances along the quay are the sim's, except in the corner, where inner lanes are drawn a little shorter. Gate and rail are not modelled: no external trucks or trains add to the yard's work.
 
 ## Weekly services, berth plan and transshipment matrix
 
@@ -172,9 +161,9 @@ Each scenario is a set of overrides on the defaults (`src/sim/scenarios.ts`). Se
 
 | Scenario | Overrides | 3 days, seed 7 |
 |---|---|---|
-| **Grounded** (`grounded`, default) | none | 119 breakdowns, 639 alarms |
-| **Stress: berth overlap** (`overlap`) | 14 services; 600–2200 boxes per call; 40% on time, 45% 2–12 h late, the rest 12–30 h late; 15% hot transshipment | 139 breakdowns, 895 alarms |
-| **Stress: heavy disruption** (`heavy`) | MTBF halved for every machine, longer repairs (QC 45–150, truck 30–75, RTG 45–120 min); 40 km truck tank; 250 moves per RTG tank; 40% on time, 27% late, 33% very late | 226 breakdowns, 727 alarms |
+| **Grounded** (`grounded`, default) | none | 209 breakdowns, 963 alarms |
+| **Stress: berth overlap** (`overlap`) | 22 services; 600–2200 boxes per call; 40% on time, 45% 2–12 h late, the rest 12–30 h late; 15% hot transshipment | 226 breakdowns, 1,288 alarms |
+| **Stress: heavy disruption** (`heavy`) | MTBF halved for every machine, longer repairs (QC 45–150, truck 30–75, RTG 45–120 min); 40 km truck tank; 250 moves per RTG tank; 40% on time, 27% late, 33% very late | 353 breakdowns, 1,009 alarms |
 
 The counts are from `stores/stores.json`.
 

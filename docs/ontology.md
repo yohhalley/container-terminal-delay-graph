@@ -96,7 +96,7 @@ Times are simulation seconds from Monday 00:00 of week 1. Properties marked *(no
 |---|---|---|---|
 | `Service` | `id`, `name`, `windowStart` (seconds into the week), `windowOpens` ("Tue 08:00"), `windowH` | at start | `AE1` |
 | `VesselVisit` | `id`, `vessel`, `week`, `scheduledArrival`, `scheduledDeparture`, `plannedArrival` (text), `cutoff` (planned departure + 2 h), `plannedDischarge`, `plannedLoad`; *(now)* `state` (planned, anchorage, approaching, berthed, departing, gone), `arrivedAt`, `berthedAt`, `departedAt`, `delayH` (only once arrived), `overdueH` (before arrival: hours late so far), `anchorageReason`, `dischargeDone`, `loadDone`, `rolled`, `berth` | at start, then each sync | `AE1-W2` |
-| `Berth` | `id`, `index`, `quay`, `qcs` | at start | `B1` (quay is the quay's name; the Valencia layout has a diagonal quay and a main quay) |
+| `Berth` | `id`, `index`, `quay`, `qcs` | at start | `B1` (quay is the quay's name: the main quay or the short quay turned on a diagonal) |
 | `YardBlock` | `id`, `row`, `bays`, `capacity` (boxes) | at start | `BA1` |
 | `Equipment` + `QC` / `Truck` / `RTG` | `id`, `kind`; *(now)* `state` (idle, driving, working, waiting, broken, refuel, handover, stopped), `reason` (status text), `since`, `fuel` (0 to 1, not for QCs), `movesPerHour` (last 15 min), `order`, `box`, `block`, `idleAlarm`, `lastCompletion` | at start, then each sync | `QC05`, `T21`, `RTG01` |
 | `Container` | `id`, `origin` (visit id, `…-W0` for boxes already in the yard at the start), `destination`; *(now)* `loc` (vessel, qc, truck, yard, loaded), `bay` | at start, then when it moves | `TCLU0001234` |
@@ -203,16 +203,16 @@ The incident signature is plain features, not a text embedding, so it needs no m
 
 | Nodes | | Relationships | |
 |---|---|---|---|
-| Container | 41,086 | ARRIVED_ON | 35,500 |
-| WorkOrder | 8,676 | DEPARTS_ON | 35,448 |
-| Stoppage | 782 (121 breakdowns, 115 refuels, 445 handovers, 57 restows, 10 twistlocks, 34 no crew) | LEG | 19,937 |
-| Alarm | 594 | WAITED_FOR | 15,929 |
-| Incident | 337 | WAITED_ON | 14,730 |
-| Equipment | 66 (9 QCs, 45 trucks, 12 RTGs) | MOVES, FOR_VISIT, PLANNED_ON | 8,676 each |
-| VesselVisit | 36 | AT_BLOCK | 6,749 |
-| YardBlock | 24 | IN_BLOCK | 5,881 |
-| Shift | 13 | HAD | 782 |
-| Service | 12 | CREWED | 138 |
-| Berth | 3 | RAISED_ON | 594 |
+| Container | 64,125 | ARRIVED_ON | 54,414 |
+| WorkOrder | 13,579 | DEPARTS_ON | 54,364 |
+| Stoppage | 1,564 (209 breakdowns, 326 refuels, 846 handovers, 108 restows, 10 twistlocks, 65 no crew) | LEG | 30,787 |
+| Alarm | 963 | WAITED_FOR | 25,434 |
+| Incident | 718 | WAITED_ON | 22,958 |
+| Equipment | 108 (14 QCs, 70 trucks, 24 RTGs) | MOVES, FOR_VISIT, PLANNED_ON | 13,579 each |
+| VesselVisit | 57 | AT_BLOCK | 10,457 |
+| YardBlock | 46 | IN_BLOCK | 9,547 |
+| Shift | 13 | HAD | 1,564 |
+| Service | 19 | CREWED | 276 |
+| Berth | 4 | RAISED_ON | 963 |
 
-Of the 14,730 wait facts, all but 9 have an inferred `WAITED_FOR` (9,351 trucks waiting for an RTG and 2,476 QCs waiting for a truck by `same work order`, 2,884 trucks by `queued at the QC`, 10 trucks by `inbound cargo`). Of the trucks' waits on an RTG, 4,493 were queueing while it was at the block and 4,864 were for an RTG that was not there or was stopped; at a QC, 2,692 queued and 192 waited for a stopped QC. On top of those, `pool truck down` adds 1,208 edges from QCs to trucks of their pool that were stopped through a wait. There is no storm in the first three days of seed 7 (the first is around day 7), so this store has no `Storm` yet; `stores/heavy` has more of everything. The other two stores are listed in `stores/stores.json`.
+Of the 22,958 wait facts, all but 15 have an inferred `WAITED_FOR` (14,546 trucks waiting for an RTG and 4,878 QCs waiting for a truck by `same work order`, 3,519 trucks by `queued at the QC`). Of the trucks' waits on an RTG, 7,088 were queueing while it was at the block and 7,466 were for an RTG that was not there or was stopped; at a QC, 3,275 queued and 244 waited for a stopped QC. On top of those, `pool truck down` adds 2,491 edges from QCs to trucks of their pool that were stopped through a wait. There is no storm in the first three days of seed 7, so this store has no `Storm` yet; `stores/heavy` has more of everything. The other two stores are listed in `stores/stores.json`.

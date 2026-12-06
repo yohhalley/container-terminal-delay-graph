@@ -13,10 +13,10 @@ import { initAgent, initConsole, initTrace, type GraphUiContext } from './graph/
 import { initReports } from './graph/reports-ui.ts';
 import { initTour } from './tour.ts';
 
-// ?layout=valencia (and ?scenario=, ?seed=) preselect the run, so a link opens the terminal it names.
+// ?scenario= and ?seed= preselect the run, so a link opens the run it names.
 {
   const q = new URLSearchParams(location.search);
-  for (const id of ['layout', 'scenario', 'seed']) {
+  for (const id of ['scenario', 'seed']) {
     const v = q.get(id);
     const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
     if (v && el) el.value = v;
@@ -112,7 +112,7 @@ setInterval(() => graph.sync(), 1500);
 function makeSim(): Terminal {
   const seed = Number($<HTMLInputElement>('seed').value) || 7;
   const blocksPerRtg = Number($<HTMLSelectElement>('bpr').value) || 2;
-  return new Terminal(scenarioConfig($<HTMLSelectElement>('scenario').value, seed, blocksPerRtg, $<HTMLSelectElement>('layout').value));
+  return new Terminal(scenarioConfig($<HTMLSelectElement>('scenario').value, seed, blocksPerRtg));
 }
 
 // ------------------------------------------------------------ time
@@ -379,7 +379,7 @@ $('restart').addEventListener('click', () => {
   graph.reset(sim);
 });
 
-// Demo week: the grounded scenario at seed 7 on the classic layout, simulated through all of Week 1 with its graph built, then paused
+// Demo week: the grounded scenario at seed 7, simulated through all of Week 1 with its graph built, then paused
 // on Week 2 Monday 00:00. The simulation is deterministic, so this is the same week every time (and the same as
 // stores/demo-week, built by npm run stores:week).
 let building = false;
@@ -388,7 +388,6 @@ async function loadDemoWeek(): Promise<void> {
   $<HTMLSelectElement>('scenario').value = 'grounded';
   $<HTMLInputElement>('seed').value = '7';
   $<HTMLSelectElement>('bpr').value = '2';
-  $<HTMLSelectElement>('layout').value = 'classic';
   if (playing) togglePlay();
   building = true;
   startOver();

@@ -16,15 +16,15 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 'grounded',
     name: 'Grounded',
-    description: 'The default terminal: 12 weekly services, about half the vessels on time, breakdowns every 30 to 60 operating hours per machine.',
+    description: 'The default: 19 weekly services, about half the vessels on time, breakdowns every 30 to 60 operating hours per machine.',
     overrides: {},
   },
   {
     id: 'overlap',
     name: 'Stress: berth overlap',
-    description: 'All 14 services call, with bigger exchanges and more late arrivals, so all three berths work at once for long stretches and the yard is shared by three vessels. 15% of transshipment boxes go to a vessel already alongside.',
+    description: 'All 22 services call, with bigger exchanges and more late arrivals, so all four berths work at once for long stretches and the yard is shared by three vessels. 15% of transshipment boxes go to a vessel already alongside.',
     overrides: {
-      services: 14,
+      services: 22,
       minMoves: 600,
       maxMoves: 2200,
       delay: { onTime: 0.4, late: 0.45, lateH: [2, 12], veryLateH: [12, 30] },
@@ -50,63 +50,22 @@ export const SCENARIOS: Scenario[] = [
   },
 ];
 
-export interface TerminalLayout {
-  id: string;
-  name: string;
-  description: string;
-  overrides: Partial<SimConfig>;
-  /** More quay cranes call for more services: 14/9 keeps anchorage waits and alarms per QC close to the classic layout's (seeds 7, 11 and 23). */
-  servicesScale: number;
-}
-
-export const LAYOUTS: TerminalLayout[] = [
-  {
-    id: 'classic',
-    name: 'Classic',
-    description: 'One straight quay with 3 berths and 9 QCs, a yard of 4 x 6 blocks.',
-    overrides: {},
-    servicesScale: 1,
-  },
-  {
-    id: 'valencia',
-    name: 'Valencia',
-    description:
-      'Shaped like APM Terminals Valencia: a long strip about 370 m deep, with a main quay of 1.5 km along its west side (3 berths, 9 QCs) and, at the southern tip, a 380 m quay turned back inland on a diagonal (1 berth, 5 QCs). The yard is 8 blocks deep in 6 sections, cut on the diagonal at its south end. No gate or rail yet.',
-    overrides: {
-      quays: [
-        // Drawn as on a map with the water to the north: the southern tip at the left, so the south quay comes first.
-        { name: 'South quay', qcs: [5], berthLength: 380, turnDeg: 132 },
-        { name: 'Main quay', qcs: [3, 3, 3], berthLength: 500, turnDeg: 0 },
-      ],
-      yardRows: 8,
-      yardCols: 6,
-      // Longer blocks, so the six sections run the length of the 1.5 km quay.
-      blockBays: 33,
-    },
-    servicesScale: 14 / 9,
-  },
-];
-
-export function layoutById(id: string | null | undefined): TerminalLayout {
-  return LAYOUTS.find((l) => l.id === id) ?? LAYOUTS[0];
-}
+/** The one terminal every scenario runs on (its quays and yard are in DEFAULT_CONFIG). */
+export const TERMINAL_DESCRIPTION =
+  'A long strip about 370 m deep, with a main quay of 1.5 km (3 berths, 9 QCs) and, at one end, a 380 m quay turned back inland on a diagonal (1 berth, 5 QCs). The yard is 8 blocks deep in 6 sections, cut on the diagonal at the end with the short quay. No gate or rail.';
 
 export function scenarioById(id: string | null | undefined): Scenario {
   return SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0];
 }
 
-/** The configuration for a scenario, seed, blocks per RTG and terminal layout. */
-export function scenarioConfig(id: string, seed: number, blocksPerRtg: number, layout = 'classic'): Partial<SimConfig> {
+/** The configuration for a scenario, seed and blocks per RTG. */
+export function scenarioConfig(id: string, seed: number, blocksPerRtg: number): Partial<SimConfig> {
   const s = scenarioById(id);
-  const l = layoutById(layout);
-  const services = Math.round((s.overrides.services ?? d.services) * l.servicesScale);
-  return { ...s.overrides, ...l.overrides, ...(l.servicesScale !== 1 ? { services } : {}), scenario: s.id, layout: l.id, seed, blocksPerRtg };
+  return { ...s.overrides, scenario: s.id, seed, blocksPerRtg };
 }
 
-/** The key of a run, used to keep the agent's memory per run. Grounded on the classic layout keeps the old "seed/bpr" key. */
-export function runKey(id: string, seed: number, blocksPerRtg: number, layout = 'classic'): string {
+/** The key of a run, used to keep the agent's memory per run. */
+export function runKey(id: string, seed: number, blocksPerRtg: number): string {
   const s = scenarioById(id).id;
-  const base = s === 'grounded' ? `${seed}/${blocksPerRtg}` : `${s}/${seed}/${blocksPerRtg}`;
-  const l = layoutById(layout).id;
-  return l === 'classic' ? base : `${l}/${base}`;
+  return s === 'grounded' ? `${seed}/${blocksPerRtg}` : `${s}/${seed}/${blocksPerRtg}`;
 }

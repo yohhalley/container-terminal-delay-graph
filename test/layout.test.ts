@@ -1,18 +1,11 @@
-// The Valencia layout: a main quay with 9 QCs and, at the southern tip, a quay turned back inland on a diagonal
-// with 5 QCs; a yard 8 blocks deep in 6 sections, cut on the diagonal; and QCs that never cross from one quay to the other. The classic layout stays as it was.
+// The terminal: a main quay with 9 QCs and, at the southern tip, a quay turned back inland on a diagonal
+// with 5 QCs; a yard 8 blocks deep in 6 sections, cut on the diagonal; and QCs that never cross from one quay to the other.
 import assert from 'node:assert/strict';
 import { Terminal } from '../src/sim/terminal.ts';
 import { scenarioConfig, runKey } from '../src/sim/scenarios.ts';
 import { drawn } from '../src/sim/layout.ts';
 
-const classic = new Terminal(scenarioConfig('grounded', 7, 2));
-assert.equal(classic.layout.berths.length, 3);
-assert.equal(classic.qcs.length, 9);
-assert.equal(classic.blocks.length, 24);
-assert.equal(classic.layout.bend, null);
-assert.equal(runKey('grounded', 7, 2), '7/2');
-
-const cfg = { ...scenarioConfig('grounded', 7, 2, 'valencia'), fixes: { qcCover: true, rtgCover: true, spareRtgs: 0, minRepairMin: 30, only: null } };
+const cfg = { ...scenarioConfig('grounded', 7, 2), fixes: { qcCover: true, rtgCover: true, spareRtgs: 0, minRepairMin: 30, only: null } };
 const sim = new Terminal(cfg);
 const L = sim.layout;
 assert.equal(L.quays.length, 2);
@@ -26,7 +19,7 @@ assert.ok(perRow[7].length < 6 && perRow[7].length >= 4);
 const rowEnd = (r: number) => Math.max(...perRow[r].map((b) => b.geom.x0 + b.geom.length));
 for (let r = 1; r < 8; r++) assert.ok(rowEnd(r) <= rowEnd(r - 1), 'each row ends at or before the one above it');
 assert.ok(sim.rtgs.length >= 22);
-assert.equal(runKey('grounded', 7, 2, 'valencia'), 'valencia/7/2');
+assert.equal(runKey('grounded', 7, 2), '7/2');
 // Drawn: the main quay runs along x; the south quay turns back inland (down and to the left) at the tip.
 const b = L.bend!;
 assert.ok(b && b.side === -1 && Math.abs((b.phi * 180) / Math.PI - 132) < 0.01);
@@ -66,5 +59,5 @@ for (let h = 1; h <= 72; h++) {
 assert.equal(crossed, 0, 'no QC works a vessel on the other quay');
 const used = new Set(sim.visits.filter((v) => v.berth >= 0).map((v) => quayOf(v.berth)));
 assert.deepEqual([...used].sort(), [0, 1], 'both quays get vessels');
-console.log(`Valencia layout: ${sim.visits.filter((v) => v.departedAt).length} vessels departed in 3 days, ${covered} QC-hours covering a broken QC, none across quays.`);
+console.log(`Terminal layout: ${sim.visits.filter((v) => v.departedAt).length} vessels departed in 3 days, ${covered} QC-hours covering a broken QC, none across quays.`);
 console.log('All checks passed.');

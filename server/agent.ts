@@ -13,7 +13,7 @@ import { resolve } from 'node:path';
 import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { Terminal } from '../src/sim/terminal.ts';
-import { layoutById, runKey, scenarioById, scenarioConfig } from '../src/sim/scenarios.ts';
+import { TERMINAL_DESCRIPTION, runKey, scenarioById, scenarioConfig } from '../src/sim/scenarios.ts';
 import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts';
 import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
 import { COST_RATES, COST_SOURCES } from '../src/graph/cost.ts';
@@ -30,8 +30,6 @@ export interface AskInput {
   prompt: string;
   t: number;
   scenario?: string;
-  /** Terminal layout id (scenarios.ts LAYOUTS); classic when left out. */
-  layout?: string;
   seed: number;
   blocksPerRtg: number;
   selected?: string | null;
@@ -151,12 +149,12 @@ export class AgentSidecar {
   }
 
   /** Bring the copy to time `t` of the run with these settings. Starts over for other settings or an earlier time. */
-  syncTo(scenario: string, seed: number, blocksPerRtg: number, t: number, layout = 'classic'): { ms: number; rebuilt: boolean } {
+  syncTo(scenario: string, seed: number, blocksPerRtg: number, t: number): { ms: number; rebuilt: boolean } {
     const t0 = Date.now();
-    const key = runKey(scenario, seed, blocksPerRtg, layout);
+    const key = runKey(scenario, seed, blocksPerRtg);
     let rebuilt = false;
     if (!this.sim || key !== this.key || t < this.sim.now) {
-      this.sim = new Terminal(scenarioConfig(scenario, seed, blocksPerRtg, layout));
+      this.sim = new Terminal(scenarioConfig(scenario, seed, blocksPerRtg));
       this.exporter = new GraphExporter(this.sim);
       this.db?.close?.();
       if (this.mcpCommand) {
@@ -373,7 +371,7 @@ ${GRAPH_MODEL}
 
 Rules of the terminal:
 - Scenario: ${scenarioById(c.scenario).name}. ${scenarioById(c.scenario).description}
-- Terminal layout: ${layoutById(c.layout).name}. ${layoutById(c.layout).description} QCs only move between berths of the same quay.
+- Terminal: ${TERMINAL_DESCRIPTION} QCs only move between berths of the same quay.
 - Discharge: QC lifts the box off the vessel, sets it on a truck, the truck drives to a yard block, an RTG stacks it. Load is the reverse: a truck is sent to the box's block, the RTG picks the box onto it, the truck drives to the QC, the QC puts it on the vessel.
 - Each QC has ${c.trucksPerQc} trucks of its own. Each RTG serves ${c.blocksPerRtg} block(s); moving between blocks takes ${Math.round(c.rtgBlockChangeS / 60)} min.
 - Alarms (Alarm.kind): vessel_at_risk when a berthed vessel's forecast finish (moves left at its gross rate over the last hour) passes its planned stay, counted from berthing, by ${c.alarms.vesselRiskMin} min, and again at each further ${c.alarms.vesselRiskMin} min; qc_starved when a working QC makes under ${Math.round(c.alarms.qcStarvedShare * 100)}% of the planned ${c.plannedQcMovesPerHour} moves/h over ${c.alarms.qcStarvedWindowMin} min without being stopped itself; equipment_idle when a QC with work completes nothing for ${c.alarms.qcIdleMin} min; yard_hotspot when ${c.alarms.hotspotTrucks}+ trucks have queued at one RTG for ${c.alarms.hotspotMin}+ min; yard_productivity (raised on a Shift, once a shift) when, an hour into the shift with vessels working, the RTGs with a gang average under ${c.alarms.yardMovesPerRtgHour} moves/h: too many gangs for the work reaching the yard (plan is ${c.plannedRtgMovesPerHour} moves/h per RTG); order_overdue when a move is slower than ${Math.round(c.alarms.orderPercentile * 100)}% of the same kind of move over the last ${c.alarms.orderWindowH} h (never under ${c.alarms.orderFloorMin} min). Vessel at risk is the one that matters most; trace it to the QC and then to the root cause.
@@ -411,9 +409,9 @@ How to work:
     return job;
   }
 
-  private async doAsk({ prompt, t, scenario, layout, seed, blocksPerRtg, selected, sessionId, signal }: AskInput, onEvent: (ev: AgentEvent) => void) {
+  private async doAsk({ prompt, t, scenario, seed, blocksPerRtg, selected, sessionId, signal }: AskInput, onEvent: (ev: AgentEvent) => void) {
     onEvent({ type: 'syncing', t });
-    const { ms, rebuilt } = this.syncTo(scenario ?? 'grounded', seed, blocksPerRtg, t, layout ?? 'classic');
+    const { ms, rebuilt } = this.syncTo(scenario ?? 'grounded', seed, blocksPerRtg, t);
     onEvent({ type: 'sync', t, ms, rebuilt, time: simClock(t), via: this.mcpCommand ? 'relate MCP server' : 'built-in read tools' });
     this.question = prompt;
     this.listener = onEvent;
