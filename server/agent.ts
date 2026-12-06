@@ -431,7 +431,13 @@ How to work:
       if (problem && problem !== this.mcpProblem) console.warn(`[agent] relate MCP server did not start (${this.mcpCommand} ${this.mcpArgs().join(' ')}): ${problem}. Using the built-in read tools.`);
       this.mcpProblem = problem;
       // The store is written by the @relate/relate library; an older relate CLI cannot always read it.
-      const hint = problem && /storage error|parquet|manifest|format/i.test(problem) ? ` The relate CLI is probably older than the @relate/relate library that wrote the store (${RELATE_LIB_VERSION}): run \`relate upgrade\` and check \`relate --version\`.` : '';
+      const hint = !problem
+        ? ''
+        : /legacy|cypherlite/i.test(problem)
+          ? ` The store was written by an older @relate/relate library than the relate CLI: run \`npm install\` so the app uses @relate/relate ${RELATE_LIB_VERSION}, then restart \`npm run dev\`.`
+          : /storage error|parquet|manifest|format/i.test(problem)
+            ? ` The relate CLI is probably older than the @relate/relate library that wrote the store (${RELATE_LIB_VERSION}): run \`relate upgrade\` and check \`relate --version\`.`
+            : '';
       if (problem) onEvent({ type: 'notice', message: `relate's MCP server did not start (${problem}), so this answer uses the built-in read tools on the same graph.${hint}` });
     }
     onEvent({ type: 'sync', t, ms, rebuilt, time: simClock(t), via: this.viaMcp ? 'relate MCP server' : 'built-in read tools' });
