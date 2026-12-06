@@ -17,7 +17,8 @@ import { layoutById, runKey, scenarioById, scenarioConfig } from '../src/sim/sce
 import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts';
 import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
 import { COST_RATES, COST_SOURCES } from '../src/graph/cost.ts';
-import { explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
+import { checkExplanation, explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
+import { buildTrace, type TraceTarget } from '../src/graph/trace.ts';
 import { breakdownOngoing, tryClosure, tryFix, tryFixNow } from '../src/sim/whatif.ts';
 
 const require = createRequire(import.meta.url);
@@ -97,8 +98,30 @@ export class AgentSidecar {
       .rows.map((r) => JSON.parse(String(r.json)) as ExplanationRecord);
   }
 
-  private recordExplanation(input: { about: string; text: string; recommendations?: string[]; blames?: { id: string; minutes: number }[] }): ExplanationRecord {
+  /**
+   * The deterministic trace of what an explanation is about (an alarm, or a machine over the last hour), as a
+   * set of node ids, to check the agent's blamed causes against. Null when there is nothing to trace.
+   */
+  private async traceIds(about: string): Promise<Set<string> | null> {
+    const sim = this.sim!;
+    const plain = (v: any): any => (typeof v === 'bigint' ? Number(v) : Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v);
+    const relate: any = { exec: async (q: string, p: any) => { try { return { rows: this.conn!.query(q, p).rows.map(plain) }; } catch (e) { return { rows: [], error: String(e) }; } } };
+    let target: TraceTarget | null = null;
+    if (sim.alarms.some((a) => a.id === about)) target = { kind: 'alarm', id: about };
+    else if (sim.allEquipment().some((e) => e.id === about)) target = { kind: 'equipment', id: about, from: Math.max(0, sim.now - 3600), to: sim.now };
+    if (!target) return null;
+    try {
+      const tr = await buildTrace(relate, target, sim.now);
+      return new Set(tr.nodes.map((n) => n.id));
+    } catch {
+      return null;
+    }
+  }
+
+  private async recordExplanation(input: { about: string; text: string; recommendations?: string[]; blames?: { id: string; minutes: number }[] }): Promise<ExplanationRecord> {
     const n = Number(this.mem().query('MATCH (n:SavedExplanation) RETURN count(n) AS n').rows[0].n) + 1;
+    const blames = (input.blames ?? []).map((b) => ({ id: b.id, minutes: Math.round(Number(b.minutes) || 0) }));
+    const check = checkExplanation(blames, await this.traceIds(input.about));
     const rec: ExplanationRecord = {
       id: `EX${String(n).padStart(4, '0')}`,
       at: this.sim!.now,
@@ -106,8 +129,9 @@ export class AgentSidecar {
       about: input.about,
       text: input.text,
       recommendations: input.recommendations ?? [],
-      blames: (input.blames ?? []).map((b) => ({ id: b.id, minutes: Math.round(Number(b.minutes) || 0) })),
+      blames,
       question: this.question,
+      ...check,
     };
     this.mem().query('CREATE (:SavedExplanation {id: $id, run: $run, at: $at, json: $json})', { id: rec.id, run: rec.run, at: rec.at, json: JSON.stringify(rec) });
     this.run(explanationStatements([rec], simClock));
@@ -224,10 +248,11 @@ export class AgentSidecar {
             blames: z.array(z.object({ id: z.string(), minutes: z.number() })).max(6).optional().describe('Root causes by id (stoppage BD…/RF…/HO…, machine, vessel visit or cause) with the minutes of delay each explains'),
           },
           async (input) => {
-            const rec = this.recordExplanation(input);
+            const rec = await this.recordExplanation(input);
             emit({ type: 'explanation', record: rec });
-            emit({ type: 'tool_result', name: 'record_explanation', env: { rows: [{ id: rec.id }], rowCount: 1 } });
-            return asText({ saved: rec.id });
+            emit({ type: 'tool_result', name: 'record_explanation', env: { rows: [{ id: rec.id, verified: rec.verified ?? null }], rowCount: 1 } });
+            // Tell the agent when its blame did not match the trace, so it can correct itself before answering.
+            return asText({ saved: rec.id, verified: rec.verified ?? null, check: rec.check });
           },
         ),
         tool(
@@ -363,7 +388,7 @@ How to work:
 - Quantify: minutes lost per cause, number of alarms, moves per hour. Prefer aggregates and LIMIT; one statement per call; use parameters.
 - Cross-vessel knock-on (blast radius): some transshipment boxes go to a vessel already alongside, so a vessel slow to discharge holds up another's loading. From a slowed vessel V, find the connecting vessels W through (V)<-[:ARRIVED_ON]-(:Container)-[:DEPARTS_ON]->(W), how many of those boxes are still aboard (Container.loc 'vessel'), V's discharge left (plannedDischarge - dischargeDone) at its last hour's rate, and W's cut-off; trucks of W's QCs WAITED_FOR / WAITING_FOR V (rule 'inbound cargo') show it is already biting. Say which boxes may roll and which vessel may leave late, and follow W's own connections one hop further if W is at risk. In a cause trace, a truck waiting for V leads to V's QCs and why they were slow.
 - For the impact of a stoppage (forward, from the root cause): find who is WAITING_FOR the stopped machine now and who WAITED_FOR it since the stoppage started, then who waited for those, up to the QCs and the vessel visits they work. A truck held up means its QC (WORKS_FOR) is next. For an RTG, count the boxes still in its blocks (loc 'yard', IN_BLOCK) per departing vessel and compare each vessel's cut-off with when the RTG is likely back: the average durationS of finished stoppages of the same kind for that machine type is the estimate. Say which boxes are at risk of rolling.
-- Memory: when the root is a breakdown or refuel, look up similar past incidents with the incident_sig vector index (from the Incident with the stoppage's id) and any Explanation that BLAMES them, and say whether this happened before and what was advised then. Use the memory_text full-text index to find what was concluded earlier about a machine or vessel. When you have your answer, call record_explanation once: about = the id asked about, a two or three sentence explanation with the chain, your recommendations, and the root causes it blames by id (stoppage ids like BD… where there is one) with minutes.
+- Memory: when the root is a breakdown or refuel, look up similar past incidents with the incident_sig vector index (from the Incident with the stoppage's id) and any Explanation that BLAMES them, and say whether this happened before and what was advised then. An Explanation with verified = false (or none) was never confirmed by the trace: say its advice is unverified and do not lean on it. Use the memory_text full-text index to find what was concluded earlier about a machine or vessel. When you have your answer, call record_explanation: about = the id asked about, a two or three sentence explanation with the chain, your recommendations, and the root causes it blames by id (stoppage ids like BD… where there is one) with minutes. It checks the causes you blame against the trace; if it answers verified: false, look again and correct your answer (you may record once more).
 - After the cause, recommend what the shift manager can do now, ranked by how much waiting it saves, and back each one with numbers from the graph. Typical actions:
   - Broken or refuelling RTG: send another RTG to cover its block(s): find RTGs that are idle or have little queued work (state, WAITING_FOR and recent LEG counts, (:RTG)-[:ASSIGNED_TO]->(:YardBlock)), and say what it would leave uncovered; or bring a spare crane in if none can be spared.
   - Short of crew (a NoCrew stoppage, or a busy RTG covering blocks whose own RTG had no gang): compare Shift.gangsOrdered and gangsPresent with the work ahead (yard boxes for vessels alongside or due within 12 h, by block) and recommend how many RTG gangs to order for the next shift, e.g. 'order 1 extra RTG gang for the 18:00 shift'. A NoCrew stoppage's cause says whether the gang was not ordered or did not turn up.

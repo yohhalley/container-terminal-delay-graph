@@ -121,6 +121,16 @@ if (sim.now <= T_QC05) {
   assert.ok(ft.some((r: any) => r.id === 'EX0001'), 'explanation found by full-text search');
   const like2 = q(Q_SIMILAR, { id: bd, now: sim.now });
   assert.ok(like2.some((r: any) => Number(r.explained) > 0 && (r.advice as string[])[0] === 'Send RTG04 to cover BA1'), 'similar incident carries the advice given');
+  // Explanations are checked against the trace (review, 6 Dec): blaming something the trace of QC06 does not
+  // contain is unverified, and similar-incident retrieval says so.
+  const { checkExplanation } = await import('../src/graph/memory.ts');
+  assert.equal(checkExplanation([{ id: 'BD1' }], new Set(['QC06', 'T29', 'BD1'])).verified, true);
+  assert.equal(checkExplanation([{ id: 'BD1' }, { id: 'RTG09' }], new Set(['QC06', 'BD1'])).verified, false);
+  assert.equal(checkExplanation([{ id: 'BD1' }], null).verified, undefined);
+  assert.ok(like2.some((r: any) => Number(r.explained) > 0 && r.adviceVerified === false), 'advice never checked comes back unverified');
+  run(explanationStatements([{ id: 'EX0002', at: sim.now, run: '7/2', about: 'QC06', text: 'Checked.', recommendations: ['Checked advice'], blames: [{ id: String(like[0].id), minutes: 40 }], question: 'test', verified: true, check: 'ok' }], simClock));
+  const like3 = q(Q_SIMILAR, { id: bd, now: sim.now });
+  assert.ok(like3.some((r: any) => r.adviceVerified === true && (r.advice as string[])[0] === 'Checked advice'), 'verified advice comes first');
   console.log('memory: explanation linked, full-text and similar-incident retrieval ok');
 }
 

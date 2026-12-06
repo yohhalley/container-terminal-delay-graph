@@ -183,7 +183,7 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
       .map(
         (r) =>
           `<li>${esc(r.summary)} <span class="sim">· ${esc(simClock(Number(r.start)).slice(7))} · similarity ${Number(r.similarity).toFixed(2)}</span>${
-            r.advice ? `<span class="advice">Agent advised then: ${esc((r.advice as string[]).join(' · '))}</span>` : ''
+            r.advice ? `<span class="advice">${r.adviceVerified ? 'Agent advised then (checked against the trace)' : 'Agent advised then, <b>unverified</b> (its causes were not all in the trace)'}: ${esc((r.advice as string[]).join(' · '))}</span>` : ''
           }</li>`,
       )
       .join('')}</ol>`;

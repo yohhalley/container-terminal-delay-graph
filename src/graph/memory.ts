@@ -127,12 +127,33 @@ export interface ExplanationRecord {
   /** Ids of what it blames: stoppages, machines, vessel visits or causes. */
   blames: { id: string; minutes: number }[];
   question: string;
+  /**
+   * Checked against the deterministic trace when saved: true when every cause it blames is in the trace of
+   * what it explains, false when one is not, absent when there was nothing to check it against. The agent's
+   * own words are a proposal; only a verified explanation is retrieved as advice without a warning.
+   */
+  verified?: boolean;
+  /** What the check found, in a line. */
+  check?: string;
+}
+
+/**
+ * Check an explanation's blamed causes against the trace of what it explains (node ids of buildTrace). Each
+ * blamed id must be a node of the trace (a stoppage, machine, vessel or cause on a chain from it).
+ */
+export function checkExplanation(blames: { id: string }[], traceIds: Set<string> | null): { verified?: boolean; check: string } {
+  if (!traceIds) return { check: 'not checked: no trace for what it explains' };
+  if (!blames.length) return { verified: false, check: 'blames nothing' };
+  const missing = blames.map((b) => b.id).filter((id) => !traceIds.has(id) && !traceIds.has(`${id}:late`));
+  return missing.length
+    ? { verified: false, check: `not in the trace: ${missing.join(', ')}` }
+    : { verified: true, check: `every cause it blames is in the trace (${blames.map((b) => b.id).join(', ')})` };
 }
 
 /** Write (or rewrite) explanations into a terminal graph and link them to what they explain and blame. */
 export function explanationStatements(rows: ExplanationRecord[], time: (t: number) => string): Statement[] {
   if (!rows.length) return [];
-  const data = rows.map((r) => ({ ...r, time: time(r.at), recText: r.recommendations.join(' · ') }));
+  const data = rows.map((r) => ({ ...r, verified: r.verified ?? null, check: r.check ?? null, time: time(r.at), recText: r.recommendations.join(' · ') }));
   return [
     {
       label: 'agent explanations (memory)',
@@ -140,6 +161,7 @@ export function explanationStatements(rows: ExplanationRecord[], time: (t: numbe
       cypher: `UNWIND $rows AS r
 MERGE (x:Explanation {id: r.id})
 SET x.at = r.at, x.time = r.time, x.run = r.run, x.about = r.about, x.question = r.question,
+    x.verified = r.verified, x.check = r.check,
     x.text = r.text, x.recommendations = r.recommendations,
     x.summary = r.about + ': ' + r.text + CASE WHEN r.recText = '' THEN '' ELSE ' Recommended: ' + r.recText END
 WITH x, r
@@ -162,7 +184,10 @@ MATCH (i:Incident)
 SEARCH i IN (VECTOR INDEX incident_sig FOR me.sig LIMIT 25) SCORE AS score
 WHERE i.id <> me.id AND i.ongoing = false AND i.end <= $now AND i.machineKind = me.machineKind
 OPTIONAL MATCH (x:Explanation)-[:BLAMES]->(:Stoppage {id: i.id})
-WITH i, score, collect(DISTINCT x.recommendations)[0] AS advice, count(DISTINCT x) AS explained
+// Verified explanations first; advice that was never checked against the trace comes back marked as such.
+WITH i, score, x ORDER BY coalesce(x.verified, false) DESC
+WITH i, score, collect(x) AS xs
 RETURN i.id AS id, i.summary AS summary, i.start AS start, round(score * 1000) / 1000.0 AS similarity,
-       i.minutesHeld AS minutesHeld, explained, advice
+       i.minutesHeld AS minutesHeld, size(xs) AS explained, xs[0].recommendations AS advice,
+       coalesce(xs[0].verified, false) AS adviceVerified
 ORDER BY score DESC LIMIT 5`;
