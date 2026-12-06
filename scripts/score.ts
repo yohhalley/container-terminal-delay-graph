@@ -199,7 +199,9 @@ async function runOne(scenario: string, seed: number): Promise<{ cases: Case[]; 
 }
 
 if (ONE) {
-  process.stdout.write(JSON.stringify(await runOne(process.argv[3], Number(process.argv[4]))));
+  // Wait for the write to flush before exiting: on macOS a pipe write over 64 KB is cut off by process.exit.
+  const json = JSON.stringify(await runOne(process.argv[3], Number(process.argv[4])));
+  await new Promise<void>((done) => process.stdout.write(json, () => done()));
   process.exit(0);
 }
 

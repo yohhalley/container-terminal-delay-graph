@@ -25,39 +25,43 @@ The simulator knows exactly what went wrong; the graph is never told. This page 
 
 ## Results
 
-Over 60 runs (3 scenarios × 20 seeds × 2 days), 24,165 alarms fired. 8,557 of them (35%) end at a disruption and are scored; the other 65% end at a machine that was just busy. Every scored alarm was traced: median 8 ms, 95th percentile 29 ms per trace. (Re-run on 6 Dec 2026, after alarms became episodes: an alarm stays active until its condition clears and is reopened, not raised again, if it comes back within 30 min. That removed repeats, mostly of vessel-at-risk alarms, which were raised again at every further 30 min of forecast overrun. The run before, on 5 Dec, gave 88% live and 56% for the baseline over 9,528 alarms.)
+Re-run on 6 Dec 2026 after the external review's fixes (trace keeps each machine's separate stretches of time; stoppages still going on rank first) and with the dependency-walk baseline added.
 
-| | Alarms scored | Graph, live: top root cause | Graph, live: among root causes | Graph, after the shift: among root causes | Baseline: nearest stopped machine | Baseline: most recent stoppage |
-|---|---|---|---|---|---|---|
-| grounded | 2438 | 66% | 87% | 85% | 53% | 17% |
-| overlap | 2914 | 66% | 87% | 86% | 53% | 14% |
-| heavy | 3205 | 68% | 89% | 83% | 53% | 10% |
-| **All** | 8557 | 67% | 87% | 85% | 53% | 14% |
-| Alarm machine itself stopped (1 hop) | 1676 | 86% | 91% | 97% | 95% | 16% |
-| Cause 2 hops away | 6233 | 65% | 89% | 89% | 46% | 13% |
-| Cause 3 or more hops away | 648 | 37% | 64% | 16% | 14% | 12% |
-| Cause: breakdown | 4384 | 77% | 93% | 86% | 61% | 15% |
-| Cause: handover | 2167 | 38% | 75% | 76% | 32% | 6% |
-| Cause: late vessel | 40 | 88% | 93% | 63% | 0% | 0% |
-| Cause: nocrew | 210 | 81% | 94% | 91% | 52% | 5% |
-| Cause: refuel | 1183 | 78% | 92% | 91% | 50% | 23% |
-| Cause: twistlock | 318 | 68% | 69% | 100% | 82% | 24% |
-| Cause: weather | 255 | 82% | 95% | 95% | 83% | 11% |
-| Alarm: equipment_idle | 1122 | 80% | 91% | 80% | 68% | 13% |
-| Alarm: order_overdue | 5462 | 66% | 89% | 91% | 47% | 14% |
-| Alarm: qc_starved | 899 | 41% | 73% | 50% | 31% | 10% |
-| Alarm: vessel_at_risk | 448 | 57% | 76% | 71% | 68% | 7% |
-| Alarm: yard_hotspot | 570 | 96% | 100% | 100% | 98% | 18% |
-| Alarm: yard_productivity | 56 | 61% | 88% | 88% | 98% | 13% |
+Over 60 runs (3 scenarios × 20 seeds × 2 days), 24,165 alarms fired. 8,557 of them (35%) end at a disruption and are scored; the other 65% end at a machine that was just busy, and every percentage below is of the scored third. Median 5 ms per trace, 95th percentile 19 ms. The trace names 2.3 causes on average (never more than 3); precision 48%.
+
+| | Alarms scored | Graph, live: top cause | Baseline: dependency walk | Baseline: nearest stopped machine | Baseline: most recent stoppage | Graph, live: within its 3 causes | Graph, after the shift: within its 3 causes |
+|---|---|---|---|---|---|---|---|
+| grounded | 2438 | 69% | 78% | 53% | 17% | 93% | 91% |
+| overlap | 2914 | 69% | 76% | 53% | 14% | 93% | 92% |
+| heavy | 3205 | 72% | 78% | 53% | 10% | 94% | 88% |
+| **All** | 8557 | 70% | 77% | 53% | 14% | 93% | 91% |
+| Alarm machine itself stopped (1 hop) | 1676 | 87% | 94% | 95% | 16% | 93% | 99% |
+| Cause 2 hops away | 6233 | 68% | 78% | 46% | 13% | 94% | 96% |
+| Cause 3 or more hops away | 648 | 45% | 28% | 14% | 12% | 85% | 18% |
+| Cause: breakdown | 4384 | 81% | 82% | 61% | 15% | 97% | 89% |
+| Cause: handover | 2167 | 42% | 62% | 32% | 6% | 87% | 90% |
+| Cause: late vessel | 40 | 85% | 0% | 0% | 0% | 95% | 63% |
+| Cause: nocrew | 210 | 86% | 47% | 52% | 5% | 98% | 95% |
+| Cause: refuel | 1183 | 78% | 90% | 50% | 23% | 95% | 95% |
+| Cause: twistlock | 318 | 68% | 82% | 82% | 24% | 69% | 100% |
+| Cause: weather | 255 | 82% | 98% | 83% | 11% | 100% | 100% |
+| Alarm: equipment_idle | 1122 | 85% | 70% | 68% | 13% | 96% | 81% |
+| Alarm: order_overdue | 5462 | 68% | 85% | 47% | 14% | 93% | 98% |
+| Alarm: qc_starved | 899 | 51% | 37% | 31% | 10% | 91% | 59% |
+| Alarm: vessel_at_risk | 448 | 65% | 54% | 68% | 7% | 91% | 81% |
+| Alarm: yard_hotspot | 570 | 96% | 98% | 98% | 18% | 100% | 100% |
+| Alarm: yard_productivity | 56 | 61% | 98% | 98% | 13% | 100% | 100% |
+
+**Holdout, seeds 21 to 40** (never used for tuning; [scoring-holdout.json](scoring-holdout.json)): 23,605 alarms, 8,572 scored. Top cause: graph 70%, dependency walk 79%, nearest stopped machine 55%, most recent 14%. Within its 3 causes 93% live, 91% after the shift; precision 49%. Three or more hops away: graph 42%, dependency walk 32%, nearest 11%. The holdout is within a few points of the tuning seeds everywhere, so the rules are not fitted to seeds 1 to 20.
 
 **What it says.**
 
-- **The graph finds the injected cause for 87% of alarms live, and 85% after the shift; the better baseline gets 53%.** Blaming whatever stopped last gets 14%.
-- **The further away the cause, the bigger the gap.** When the alarm's own machine is stopped, a dashboard does as well (95% for the nearest stopped machine, 91% for the graph live). Two machines away (a QC starved because its truck waits for a broken RTG), the graph finds it 89% of the time and the baseline 46%. Three or more away, 64% against 14%. That is the case the graph is for.
-- **Late vessels**: 93% for the graph, 0% for both baselines, which only see stopped machines.
-- **The top root cause is right 67% of the time.** The trace ranks causes by the minutes they explain over the half hour before the alarm; the alarm's chain is the cause at one instant. They agree two times in three; when they differ, the true cause is still listed (87%).
-- **Weakest: shift handovers (75%), starved QCs (73%) and vessels at risk (76%; 88% before repeats were removed).** At a shift change many machines stop for ten minutes at once and any of them can be "the" cause; the trace usually lists several and the answer key names one. For starved QCs the answer key is the simulator's guess of which truck the QC expected next (see *Limits*).
-- **Live against after the shift.** After the shift the open-wait rules (`its trucks held up`, `RTG of the block`) have been replaced by finished-wait ones, which find more for a stopped alarm machine (98%) and less for long chains (16% at three hops or more): a chain through a wait that was still open when the alarm fired is linked by the truck that finally came, not by the machine that held it then. Jammed twistlocks go the other way (69% live, 100% after); why is not yet investigated.
+- **One guess each, the dependency walk wins overall: 77% against the graph's 70%** (79% against 70% on the holdout). Both beat a dashboard (nearest stopped machine 53%, most recent stoppage 14%). Plain code that follows work orders and equipment assignments is a strong rule for the common case: a slow order whose truck waits at a stopped RTG, a QC whose own truck is refuelling, a shift handover.
+- **The graph wins where the dependency is not in any one table.** Causes three or more machines away: 45% against 28% (42% against 32% on the holdout). Starved QCs 51% against 37%, idle QCs 85% against 70%, RTGs without a gang 86% against 47%, late vessels 85% against 0%, vessels at risk 65% against 54%. Those need the chain to be followed through time (a truck that waited for an RTG that was covering for another block's missing gang; a truck waiting for boxes still aboard a late vessel), which is what the path query over waits does.
+- **The graph's top choice is weakest at shift handovers (42% against 62%)**: many machines stop for ten minutes at once, the trace ranks them by minutes explained over the half hour, and the answer key names the one at that instant. The right one is among its causes 87% of the time.
+- **Within its 3 causes the graph finds 93%** (precision 48%). That is how an operator reads a trace, but it is three guesses against one, so it is not the headline.
+- **After the shift, long chains collapse (18%, 20% on the holdout).** Once a wait finishes, the rule that links it to the truck that finally came replaces the link to the machine that held it then. See *Limits*.
+- **Jammed twistlocks** go the other way (69% live, 100% after); why is not yet investigated.
 
 ## What the scoring changed
 
@@ -72,7 +76,7 @@ Over one seed per scenario these took the graph from 84% to 93% (live) and from 
 ## Limits
 
 - The answer key is the simulator's chain at the instant the alarm fired. For a QC waiting for a truck it is the truck the simulator expected next, which is a guess; the graph links the truck that actually came, and the trucks of its pool that were down.
-- Chains of three or more machines are rare (about 6% of scored alarms) and the hardest: the trace stops expanding at 40 nodes and five branches per machine.
+- Chains of three or more machines are rare (about 8% of scored alarms) and the hardest: the trace stops expanding at 40 nodes and five branches per machine.
 - Alarms whose chain ends at a busy machine (contention) are not scored: there is no injected disruption to find. The trace names the busy machine and how many others queued for it. That is about two alarms in three, so every percentage here is of the third that end at a disruption, not of all alarms.
-- **After the shift, long chains get worse** (16% at three hops or more before the 6 Dec changes). Once a wait finishes, the finished-wait rules link it to the machine that finally served the order, and that replaces the open-wait link to the machine that was holding it at the time. So the explanation can get worse as more is known. The fix is to keep time-bounded "was blocked by" observations as they are made, apart from "who served this order", and have the history trace walk those. Not done before the hackathon.
+- **After the shift, long chains get worse** (18% at three hops or more after the shift, against 45% live). Once a wait finishes, the finished-wait rules link it to the machine that finally served the order, and that replaces the open-wait link to the machine that was holding it at the time. So the explanation can get worse as more is known. The fix is to keep time-bounded "was blocked by" observations as they are made, apart from "who served this order", and have the history trace walk those. Not done before the hackathon.
 - **Validation against a world we built.** The simulator gives clean identities, work orders and status messages. Robustness to missing or late events, wrong assignments and clock skew is not shown yet; a noisy-ingestion run (drop and delay a share of the facts the export writes) and an incident reviewed by someone from a terminal are the next steps.
