@@ -57,7 +57,7 @@ The app opens with a one-minute **guided tour** of the screen on the first visit
 5. Open **Graph query**, pick an example (try *Breakdowns ranked by the waiting they caused*, or anything under *Retrieval and memory*) and press Run. Every query the trace ran is listed under *Cypher run on relate* and opens here.
 6. With a key set, open **Agent** and pick a suggested question. The answer ends with recommendations and is saved to the graph as an `Explanation`.
 
-Controls: play or pause (space), speed from 1× to 1200×, scenario, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
+Controls: play or pause (space), speed from 1× to 1200×, scenario, terminal layout (classic, or Valencia: a diagonal quay with 5 QCs and a main quay with 9, see [simulation](docs/simulation.md#valencia-layout)), seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
 
 Under the map, the **quay timeline** puts place across and time going down, with three quarters of the window in the past and one quarter ahead:
 - **Berth view**: berths across. Each vessel stay is a rectangle from berthing to departure, with its planned window dashed, so a late or overrunning call stands out. Each QC is a line moving across the bays of its vessel, coloured by state (red while broken, pink during a handover).
@@ -238,7 +238,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/sim/engine.ts` | discrete-event clock and queue |
 | `src/sim/model.ts` | types: equipment, blocks, containers, visits, work orders, tasks, waits, alarms (TIC 4.0 names where they exist) |
 | `src/sim/terminal.ts` | the simulation |
-| `src/sim/scenarios.ts` | the three scenarios |
+| `src/sim/scenarios.ts` | the three scenarios and the two terminal layouts |
 | `src/sim/whatif.ts` | "Try the fix": the same run with and without a fix for one breakdown (or for a shift), and the act-or-wait verdict |
 | `src/graph/commercial.ts`, `reports.ts`, `reports-ui.ts` | revenue and penalties; the shift and vessel reports |
 | `src/render/map.ts` | canvas map |

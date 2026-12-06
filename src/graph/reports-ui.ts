@@ -7,6 +7,7 @@ import { COMMERCIAL, CAUSE_LABEL, fmtUsd } from './commercial.ts';
 import { tryClosure, tryShiftFix, type ClosureResult, type ShiftFixResult } from '../sim/whatif.ts';
 import type { GraphUiContext } from './ui.ts';
 import { machineCost } from './cost.ts';
+import { avgQcsPerBerth } from '../sim/config.ts';
 
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const $ = (id: string) => document.getElementById(id)!;
@@ -55,7 +56,7 @@ export function initReports(ctx: GraphUiContext, openInConsole: (c: string, p: R
         wireShift(r);
       } else if (pick) {
         const t = performance.now();
-        const r = await buildVesselReport(ctx.graph.relate, pick, sim.now, sim.cfg, (d, n) => {
+        const r = await buildVesselReport(ctx.graph.relate, pick, sim.now, { ...sim.cfg, qcsPerBerth: berthCranes(pick) }, (d, n) => {
           out.innerHTML = `<p class="muted">Tracing each crane over the stay: ${d} of ${n}…</p>`;
         });
         out.innerHTML = vesselHtml(r, performance.now() - t);
@@ -89,11 +90,18 @@ export function initReports(ctx: GraphUiContext, openInConsole: (c: string, p: R
     return `<details class="rp-queries"><summary>${qs.length} Cypher queries on relate, ${ms.toFixed(0)} ms${extra}</summary>${main.map(({ q, i }) => `<div>${esc(q.label)} · ${q.ms.toFixed(1)} ms <button data-q="${i}">Open in query console</button></div>`).join('')}</details>`;
   };
 
+  /** QCs planned for a visit: those of its berth (berths differ on the Valencia layout). */
+  const berthCranes = (id: string) => {
+    const sim = ctx.sim();
+    const v = sim.visits.find((x) => x.id === id);
+    return v && v.berth >= 0 ? sim.layout.berths[v.berth].qcs : sim.cfg.qcsPerBerth;
+  };
+
   // ------------------------------------------------------------------------------------- shift report
   const shiftHtml = (r: ShiftReport) => {
     const g = COMMERCIAL.productivityGuarantee;
     const plannedPerQc = ctx.sim().cfg.plannedQcMovesPerHour;
-    const qcs = ctx.sim().cfg.qcsPerBerth;
+    const qcs = avgQcsPerBerth(ctx.sim().cfg);
     const guarantee = g * plannedPerQc * qcs;
     const waitH = (k: string) => r.waits.filter((w) => w.kind === k).reduce((a, w) => a + w.minutes, 0) / 60;
     const maxCost = Math.max(1, ...r.byKind.map((k) => k.cost));
@@ -239,7 +247,7 @@ ${queriesHtml(r.queries)}`;
 <tr><td>Arrival</td><td>${esc(clock(r.scheduledArrival))}</td><td>${r.arrivedAt === null ? '–' : esc(clock(r.arrivedAt))}${r.delayH > 0.05 ? ` (+${r.delayH.toFixed(1)} h)` : ''}</td></tr>
 <tr><td>Alongside</td><td></td><td>${r.berthedAt === null ? '–' : esc(clock(r.berthedAt))}</td></tr>
 <tr><td>Departure</td><td>${esc(clock(r.scheduledDeparture))}${r.windowMoved ? ` → ${esc(clock(r.windowEnd))} (window moved)` : ''}</td><td>${stillAlongside ? 'still alongside' : esc(clock(r.end))}</td></tr>
-<tr><td>Cranes</td><td>${ctx.sim().cfg.qcsPerBerth}</td><td>${r.cranes.map((c) => `${esc(c.id)} ${c.moves}`).join(', ')}</td></tr></table>
+<tr><td>Cranes</td><td>${berthCranes(r.id)}</td><td>${r.cranes.map((c) => `${esc(c.id)} ${c.moves}`).join(', ')}</td></tr></table>
 <h4>Who caused the time lost alongside</h4>
 <table class="rp-table rp-causes"><tr><th>Cause</th><th>Crane-hours</th><th>Vessel-hours</th><th>Terminal's cost</th><th>Hours past the window</th></tr>${bySide}</table>
 <p class="muted">From the delay trace of each crane over the stay, three hours at a time (${r.traces} traces): what each crane lost waiting or stopped is shared out over the root causes the trace found. Vessel-hours are crane-hours over the ${r.cranes.length} cranes that worked it. Hours past the window: a late arrival within the grace is the line's; the rest is split by who caused the vessel-hours lost. Penalties: ${fmtUsd(COMMERCIAL.latePenaltyPerHour)} per hour past the window (terminal's share only) and a ${Math.round(COMMERCIAL.productivityRebate * 100)}% rebate if net moves per hour fall under ${Math.round(COMMERCIAL.productivityGuarantee * 100)}% of planned; both assumed. <a href="https://github.com/Neo4j-Hackaton/container-terminal-delay-graph/blob/main/docs/costs.md" target="_blank" rel="noopener">Rates and sources</a>.</p>

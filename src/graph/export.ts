@@ -109,8 +109,8 @@ export class GraphExporter {
     });
     out.push({
       label: 'berths',
-      cypher: 'UNWIND $rows AS r CREATE (:Berth {id: r.id, index: r.i})',
-      params: { rows: sim.layout.berths.map((_, i) => ({ id: `B${i + 1}`, i })) },
+      cypher: 'UNWIND $rows AS r CREATE (:Berth {id: r.id, index: r.i, quay: r.quay, qcs: r.qcs})',
+      params: { rows: sim.layout.berths.map((b, i) => ({ id: `B${i + 1}`, i, quay: sim.layout.quays[b.quay].name, qcs: b.qcs })) },
     });
     const calls = sim.services.flatMap((s) => s.calls.filter((c) => c.week >= 0));
     out.push({

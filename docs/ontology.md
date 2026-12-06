@@ -96,7 +96,7 @@ Times are simulation seconds from Monday 00:00 of week 1. Properties marked *(no
 |---|---|---|---|
 | `Service` | `id`, `name`, `windowStart` (seconds into the week), `windowOpens` ("Tue 08:00"), `windowH` | at start | `AE1` |
 | `VesselVisit` | `id`, `vessel`, `week`, `scheduledArrival`, `scheduledDeparture`, `plannedArrival` (text), `cutoff` (planned departure + 2 h), `plannedDischarge`, `plannedLoad`; *(now)* `state` (planned, anchorage, approaching, berthed, departing, gone), `arrivedAt`, `berthedAt`, `departedAt`, `delayH` (only once arrived), `overdueH` (before arrival: hours late so far), `anchorageReason`, `dischargeDone`, `loadDone`, `rolled`, `berth` | at start, then each sync | `AE1-W2` |
-| `Berth` | `id`, `index` | at start | `B1` |
+| `Berth` | `id`, `index`, `quay`, `qcs` | at start | `B1` (quay is the quay's name; the Valencia layout has a diagonal quay and a main quay) |
 | `YardBlock` | `id`, `row`, `bays`, `capacity` (boxes) | at start | `BA1` |
 | `Equipment` + `QC` / `Truck` / `RTG` | `id`, `kind`; *(now)* `state` (idle, driving, working, waiting, broken, refuel, handover, stopped), `reason` (status text), `since`, `fuel` (0 to 1, not for QCs), `movesPerHour` (last 15 min), `order`, `box`, `block`, `idleAlarm`, `lastCompletion` | at start, then each sync | `QC05`, `T21`, `RTG01` |
 | `Container` | `id`, `origin` (visit id, `…-W0` for boxes already in the yard at the start), `destination`; *(now)* `loc` (vessel, qc, truck, yard, loaded), `bay` | at start, then when it moves | `TCLU0001234` |

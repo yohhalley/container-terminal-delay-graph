@@ -13,6 +13,16 @@ import { initAgent, initConsole, initTrace, type GraphUiContext } from './graph/
 import { initReports } from './graph/reports-ui.ts';
 import { initTour } from './tour.ts';
 
+// ?layout=valencia (and ?scenario=, ?seed=) preselect the run, so a link opens the terminal it names.
+{
+  const q = new URLSearchParams(location.search);
+  for (const id of ['layout', 'scenario', 'seed']) {
+    const v = q.get(id);
+    const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
+    if (v && el) el.value = v;
+  }
+}
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let sim = makeSim();
@@ -92,7 +102,7 @@ setInterval(() => graph.sync(), 1500);
 function makeSim(): Terminal {
   const seed = Number($<HTMLInputElement>('seed').value) || 7;
   const blocksPerRtg = Number($<HTMLSelectElement>('bpr').value) || 2;
-  return new Terminal(scenarioConfig($<HTMLSelectElement>('scenario').value, seed, blocksPerRtg));
+  return new Terminal(scenarioConfig($<HTMLSelectElement>('scenario').value, seed, blocksPerRtg, $<HTMLSelectElement>('layout').value));
 }
 
 // ------------------------------------------------------------ time

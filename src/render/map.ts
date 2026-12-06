@@ -1,7 +1,7 @@
 // Canvas renderer for the terminal map: water, quay, vessels, QCs, roads, yard blocks, RTGs and trucks,
 // plus "waiting for" links that show delay chains as they form.
 
-import { GEOM, motionAt } from '../sim/layout.ts';
+import { GEOM, motionAt, undrawn } from '../sim/layout.ts';
 import type { Terminal } from '../sim/terminal.ts';
 import { STOPPED_STATES, type EqState, type Equipment, type QC, type RTG, type Truck, type Visit } from '../sim/model.ts';
 
@@ -64,7 +64,8 @@ export class MapRenderer {
   fit(): void {
     const r = this.canvas.getBoundingClientRect();
     const L = this.sim().layout;
-    const top = -125; // room for vessel names above the hulls
+    // Room for vessel names above the hulls, and for a turned quay rising towards the water.
+    const top = -125 + (L.tilt ? L.tilt.slope * (L.quayX0 - 40 - L.tilt.joinX) : 0);
     const worldW = L.width + 40;
     const worldH = L.height - top;
     const s = Math.min(r.width / worldW, r.height / worldH);
@@ -90,7 +91,7 @@ export class MapRenderer {
   /** The equipment nearest to a screen point, within a few pixels. */
   pick(px: number, py: number): Equipment | null {
     const sim = this.sim();
-    const w = this.toWorld(px, py);
+    const w = undrawn(sim.layout, this.toWorld(px, py));
     let best: Equipment | null = null;
     let bestD = Math.max(8, 12 / this.view.scale);
     for (const eq of sim.allEquipment()) {
@@ -106,30 +107,72 @@ export class MapRenderer {
   }
 
   draw(opts: DrawOptions): void {
-    const sim = this.sim();
-    const L = sim.layout;
+    const L = this.sim().layout;
     const c = this.ctx;
-    const t = sim.now;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const r = this.canvas.getBoundingClientRect();
     c.fillStyle = COLORS.land;
     c.fillRect(0, 0, r.width, r.height);
     c.setTransform(this.dpr * this.view.scale, 0, 0, this.dpr * this.view.scale, this.dpr * this.view.ox, this.dpr * this.view.oy);
     const px = 1 / this.view.scale; // one screen pixel in metres
+    if (!L.tilt) return this.drawWorld(opts, px);
+    // A turned quay: the part left of the join is drawn sheared up towards the water, the rest as it is.
+    const { joinX, slope } = L.tilt;
+    c.fillStyle = COLORS.water;
+    c.fillRect(-4000, -4000, L.width + 8000, 8000);
+    c.save();
+    c.beginPath();
+    c.rect(joinX, -4000, L.width + 4000, 8000);
+    c.clip();
+    this.drawWorld(opts, px);
+    c.restore();
+    c.save();
+    c.transform(1, slope, 0, 1, 0, -slope * joinX);
+    c.beginPath();
+    c.rect(L.quayX0 - 40, -4000, joinX - L.quayX0 + 40, 8000);
+    c.clip();
+    this.drawWorld(opts, px);
+    c.restore();
+    // Quay names
+    c.fillStyle = COLORS.text;
+    c.font = `600 ${Math.max(9, 13 * px)}px system-ui, sans-serif`;
+    c.textBaseline = 'top';
+    for (const q of L.quays) {
+      const x = q.x0 + 10;
+      const y = -GEOM.vesselBeam - 70 + (q.angleDeg ? slope * (x - joinX) : 0);
+      c.fillText(q.name, x, y);
+    }
+    c.font = `${Math.max(7, 11 * px)}px system-ui, sans-serif`;
+  }
+
+  private drawWorld(opts: DrawOptions, px: number): void {
+    const sim = this.sim();
+    const L = sim.layout;
+    const c = this.ctx;
+    const t = sim.now;
+    if (L.tilt) {
+      // The yard's land, and a strip of land behind the turned quay (water beyond it, as at a pier).
+      c.fillStyle = COLORS.land;
+      c.fillRect(L.tilt.joinX, 0, L.width + 4000, 8000);
+      c.fillRect(-4000, 0, L.tilt.joinX + 4000, GEOM.backRoadY + 16);
+    }
 
     // Water
     c.fillStyle = COLORS.water;
     c.fillRect(-2000, -3000, L.width + 4000, 3000);
-    c.fillStyle = COLORS.waterDeep;
-    c.fillRect(-2000, -3000, L.width + 4000, 3000 + L.waterY);
+    if (!L.tilt) {
+      c.fillStyle = COLORS.waterDeep;
+      c.fillRect(-2000, -3000, L.width + 4000, 3000 + L.waterY);
+    }
 
     // Apron and quay edge
     c.fillStyle = COLORS.apron;
-    c.fillRect(0, 0, L.width, GEOM.backRoadY - 8);
+    const apronX0 = L.tilt ? L.quayX0 - 40 : 0;
+    c.fillRect(apronX0, 0, L.width - apronX0, GEOM.backRoadY - 8);
     c.strokeStyle = COLORS.quayEdge;
     c.lineWidth = 2 * px;
     c.beginPath();
-    c.moveTo(0, 0);
+    c.moveTo(apronX0, 0);
     c.lineTo(L.width, 0);
     c.stroke();
 
@@ -157,7 +200,8 @@ export class MapRenderer {
     c.lineCap = 'butt';
     c.beginPath();
     for (const y of L.lanes) {
-      c.moveTo(L.connectors[0], y);
+      // On a turned quay the apron lane and back road run on along it.
+      c.moveTo(L.tilt && y <= GEOM.backRoadY ? L.quayX0 - 20 : L.connectors[0], y);
       c.lineTo(L.connectors[L.connectors.length - 1], y);
     }
     for (const x of L.connectors) {
@@ -201,7 +245,7 @@ export class MapRenderer {
     // Vessels alongside, and the ones waiting at anchorage
     for (const v of sim.visits) this.drawVessel(v, t, px);
     sim.anchorage.forEach((v, k) => {
-      const x = L.quayX0 + k * 150;
+      const x = (L.tilt ? L.tilt.joinX : L.quayX0) + k * 150;
       const y = L.waterY + 10;
       c.fillStyle = '#3d4451';
       c.globalAlpha = 0.85;

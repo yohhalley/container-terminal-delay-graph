@@ -50,18 +50,60 @@ export const SCENARIOS: Scenario[] = [
   },
 ];
 
+export interface TerminalLayout {
+  id: string;
+  name: string;
+  description: string;
+  overrides: Partial<SimConfig>;
+  /** More quay cranes call for more services. 13/9 (not 14/9) keeps anchorage waits and alarms per QC close to the classic layout's over seeds 7, 11 and 23. */
+  servicesScale: number;
+}
+
+export const LAYOUTS: TerminalLayout[] = [
+  {
+    id: 'classic',
+    name: 'Classic',
+    description: 'One straight quay with 3 berths and 9 QCs, a yard of 4 x 6 blocks.',
+    overrides: {},
+    servicesScale: 1,
+  },
+  {
+    id: 'valencia',
+    name: 'Valencia',
+    description:
+      'Shaped like APM Terminals Valencia: a diagonal quay with 2 berths and 5 QCs, a straight quay with 3 berths and 9 QCs, and a yard 8 blocks deep in 6 sections. No gate or rail yet.',
+    overrides: {
+      quays: [
+        { name: 'Diagonal quay', qcs: [3, 2], angleDeg: 32 },
+        { name: 'Main quay', qcs: [3, 3, 3], angleDeg: 0 },
+      ],
+      yardRows: 8,
+      yardCols: 6,
+    },
+    servicesScale: 13 / 9,
+  },
+];
+
+export function layoutById(id: string | null | undefined): TerminalLayout {
+  return LAYOUTS.find((l) => l.id === id) ?? LAYOUTS[0];
+}
+
 export function scenarioById(id: string | null | undefined): Scenario {
   return SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0];
 }
 
-/** The configuration for a scenario, seed and blocks per RTG. */
-export function scenarioConfig(id: string, seed: number, blocksPerRtg: number): Partial<SimConfig> {
+/** The configuration for a scenario, seed, blocks per RTG and terminal layout. */
+export function scenarioConfig(id: string, seed: number, blocksPerRtg: number, layout = 'classic'): Partial<SimConfig> {
   const s = scenarioById(id);
-  return { ...s.overrides, scenario: s.id, seed, blocksPerRtg };
+  const l = layoutById(layout);
+  const services = Math.round((s.overrides.services ?? d.services) * l.servicesScale);
+  return { ...s.overrides, ...l.overrides, ...(l.servicesScale !== 1 ? { services } : {}), scenario: s.id, layout: l.id, seed, blocksPerRtg };
 }
 
-/** The key of a run, used to keep the agent's memory per run. Grounded keeps the old "seed/bpr" key. */
-export function runKey(id: string, seed: number, blocksPerRtg: number): string {
+/** The key of a run, used to keep the agent's memory per run. Grounded on the classic layout keeps the old "seed/bpr" key. */
+export function runKey(id: string, seed: number, blocksPerRtg: number, layout = 'classic'): string {
   const s = scenarioById(id).id;
-  return s === 'grounded' ? `${seed}/${blocksPerRtg}` : `${s}/${seed}/${blocksPerRtg}`;
+  const base = s === 'grounded' ? `${seed}/${blocksPerRtg}` : `${s}/${seed}/${blocksPerRtg}`;
+  const l = layoutById(layout).id;
+  return l === 'classic' ? base : `${l}/${base}`;
 }

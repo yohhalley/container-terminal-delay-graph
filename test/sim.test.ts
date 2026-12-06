@@ -1,10 +1,14 @@
 // Headless run: simulate a few days and check the terminal keeps moving and its books balance.
 import assert from 'node:assert/strict';
 import { Terminal } from '../src/sim/terminal.ts';
+import { scenarioConfig } from '../src/sim/scenarios.ts';
 
 const days = Number(process.env.DAYS ?? 14);
 const t0 = Date.now();
-const sim = new Terminal({ seed: Number(process.env.SEED ?? 7), ...(process.env.BPR ? { blocksPerRtg: Number(process.env.BPR) } : {}) });
+const seed = Number(process.env.SEED ?? 7);
+const bpr = Number(process.env.BPR ?? 2);
+// LAYOUT=valencia runs the same checks on the two-quay terminal.
+const sim = new Terminal(process.env.LAYOUT ? scenarioConfig('grounded', seed, bpr, process.env.LAYOUT) : { seed, ...(process.env.BPR ? { blocksPerRtg: bpr } : {}) });
 const H = 3600;
 for (let h = 0; h <= days * 24; h += 12) {
   sim.advanceTo(h * H);

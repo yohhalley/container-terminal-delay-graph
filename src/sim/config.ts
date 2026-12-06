@@ -27,15 +27,31 @@ export interface BreakdownSpec {
   mttrMin: [number, number];
 }
 
+/** A quay: its berths, in order along it, and how many QCs work each berth. */
+export interface QuaySpec {
+  name: string;
+  /** QCs at each berth of this quay. */
+  qcs: number[];
+  /**
+   * Drawn turned towards the water by this many degrees (the diagonal quay at Valencia). Only the first quay
+   * can be turned. The sim keeps every quay on one line along x; the map tilts the turned one.
+   */
+  angleDeg: number;
+}
+
 export interface SimConfig {
   seed: number;
   /** Scenario id (scenarios.ts), kept so a run knows which one it is. */
   scenario: string;
+  /** Terminal layout id (scenarios.ts LAYOUTS), kept so a run knows which one it is. */
+  layout: string;
 
   // Quay
   berths: number;
   berthLength: number;
   qcsPerBerth: number;
+  /** Quays and QCs per berth. Null: one straight quay of `berths` berths with `qcsPerBerth` QCs each. */
+  quays: QuaySpec[] | null;
   trucksPerQc: number;
 
   // Yard
@@ -139,10 +155,12 @@ export interface SimConfig {
 export const DEFAULT_CONFIG: SimConfig = {
   seed: 7,
   scenario: 'grounded',
+  layout: 'classic',
 
   berths: 3,
   berthLength: 380,
   qcsPerBerth: 3,
+  quays: null,
   trucksPerQc: 5,
 
   yardRows: 4,
@@ -240,4 +258,15 @@ export class Rng {
     }
     return xs;
   }
+}
+
+/** The quays of a configuration, with the plain one-quay layout spelled out. */
+export function quaysOf(cfg: SimConfig): QuaySpec[] {
+  return cfg.quays ?? [{ name: 'Quay', qcs: new Array<number>(cfg.berths).fill(cfg.qcsPerBerth), angleDeg: 0 }];
+}
+
+/** Average QCs per berth, used to size berth windows and planned productivity. */
+export function avgQcsPerBerth(cfg: SimConfig): number {
+  const q = quaysOf(cfg).flatMap((x) => x.qcs);
+  return q.reduce((a, b) => a + b, 0) / Math.max(1, q.length);
 }

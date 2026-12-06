@@ -24,6 +24,21 @@ The layout is generated from a few parameters (`src/sim/layout.ts`): x runs alon
 | RTGs | one per 2 neighbouring blocks (`RTG01`–`RTG12`) | 2 m/s along the block, 3 min to change block, 45–75 s per lift. Blocks per RTG can be changed in the header. |
 | Fuel station | one, at the end of the back road | Trucks drive there; RTGs are refuelled where they stand by a bowser. |
 
+### Valencia layout
+
+The **Layout** menu in the header (or `?layout=valencia` in the URL) switches to a terminal shaped like APM Terminals Valencia (`LAYOUTS` in `src/sim/scenarios.ts`, `SimConfig.quays`):
+
+| Part | Valencia | Notes |
+|---|---|---|
+| Quays | a diagonal quay with 2 berths (3 + 2 QCs) and a main quay with 3 berths (3 QCs each): `QC01`–`QC14` | A QC only moves between berths of its own quay, also when it covers a broken QC. A vessel takes the free berth with the most QCs. |
+| Yard | 8 rows × 6 blocks (`BA1`…`BH6`), behind the main quay | 24 RTGs at two blocks each; crews scale with the fleet. |
+| Trucks | 70 (5 per QC) | Trucks for the diagonal quay drive along its apron and back road to the yard. |
+| Services | 17 a week on grounded, 20 on berth overlap (13/9 of the classic count) | Keeps anchorage waits and alarms per QC close to the classic layout's over seeds 7, 11 and 23. |
+
+![The Valencia layout: diagonal quay on the left, main quay and an 8-deep yard on the right](valencia-layout.png)
+
+The sim keeps every quay on one line along x; only the map turns the diagonal quay (a shear of the part left of where it joins the main quay, so roads stay joined and distances along the quay are the sim's). Gate and rail are not modelled yet: no external trucks or trains add to the yard's work.
+
 ## Weekly services, berth plan and transshipment matrix
 
 Built once in `buildBerthPlan`:
