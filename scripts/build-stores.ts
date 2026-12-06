@@ -1,6 +1,6 @@
 // Writes one relate store per scenario into stores/, so the graph can be inspected without running the app:
 //   npm run stores            (or: node --experimental-strip-types scripts/build-stores.ts [days] [dir|rl] [scenario] [name])
-//   npm run stores:week       the demo week: grounded, all of Week 1, in stores/demo-week (the app's Demo week button)
+//   npm run stores:day        the demo day: grounded, Day 1, in stores/demo-day (what the app opens on)
 //   STORES_DIR=... writes them elsewhere.
 // Each store holds what the app's graph holds after `days` simulated days of that scenario (seed 7, two blocks
 // per RTG): the plan, the observed facts, the inferred waits, incidents and indexes. Open one with the relate

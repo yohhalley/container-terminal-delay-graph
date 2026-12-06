@@ -36,7 +36,7 @@ export default function agentPlugin(): Plugin {
       if (!req.url?.startsWith('/api/agent/')) return next();
       const sc = get();
       if (req.url === '/api/agent/status') {
-        return json(res, 200, { model: sc.model || 'Agent SDK default', tools: sc.mcpCommand ? `relate MCP server (${sc.mcpCommand} serve --mcp stdio)` : 'built-in read tools', hasKey: !!(env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY), syncedTo: sc.syncedTo });
+        return json(res, 200, { model: sc.model || 'Agent SDK default', tools: sc.mcpCommand && !sc.mcpProblem ? `relate MCP server (${sc.mcpCommand} serve --mcp stdio)` : sc.mcpProblem ? `built-in read tools (relate MCP server did not start: ${sc.mcpProblem})` : 'built-in read tools', hasKey: !!(env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY), syncedTo: sc.syncedTo });
       }
       if (req.url.startsWith('/api/agent/memory')) {
         const q = new URL(req.url, 'http://x').searchParams;

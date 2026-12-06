@@ -571,6 +571,8 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
       } else if (ev.type === 'explanation') {
         writeExplanations(ctx, [ev.record]);
         turn.insertAdjacentHTML('beforeend', `<div class="sub">Saved to the graph as <b>${esc(ev.record.id)}</b> (Explanation), linked to ${esc(ev.record.about)}${ev.record.blames?.length ? ` and ${ev.record.blames.length} root cause${ev.record.blames.length > 1 ? 's' : ''}` : ''}. Find it again under Graph query → Retrieval and memory.</div>`);
+      } else if (ev.type === 'notice') {
+        turn.insertBefore(Object.assign(document.createElement('div'), { className: 'sub', textContent: ev.message }), status);
       } else if (ev.type === 'error') {
         status.className = 'error';
         status.textContent = ev.message;
