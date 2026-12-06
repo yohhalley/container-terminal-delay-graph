@@ -38,7 +38,7 @@ async function writeExplanations(ctx: GraphUiContext, recs: ExplanationRecord[])
 export async function replayMemory(ctx: GraphUiContext) {
   const sim = ctx.sim();
   try {
-    const r = await fetch(`/api/agent/memory?scenario=${sim.cfg.scenario}&seed=${sim.cfg.seed}&bpr=${sim.cfg.blocksPerRtg}&t=${sim.now}`);
+    const r = await fetch(`/api/agent/memory?scenario=${sim.cfg.scenario}&seed=${sim.cfg.seed}&bpr=${sim.cfg.blocksPerRtg}&layout=${sim.cfg.layout}&t=${sim.now}`);
     if (!r.ok) return;
     await writeExplanations(ctx, (await r.json()) as ExplanationRecord[]);
   } catch {
@@ -554,7 +554,7 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         signal: running.signal,
-        body: JSON.stringify({ prompt, t: sim.now, scenario: sim.cfg.scenario, seed: sim.cfg.seed, blocksPerRtg: sim.cfg.blocksPerRtg, selected: ctx.selected(), sessionId }),
+        body: JSON.stringify({ prompt, t: sim.now, scenario: sim.cfg.scenario, layout: sim.cfg.layout, seed: sim.cfg.seed, blocksPerRtg: sim.cfg.blocksPerRtg, selected: ctx.selected(), sessionId }),
       });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();

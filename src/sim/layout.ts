@@ -1,7 +1,7 @@
 // Terminal geometry: quay, berths, apron lane, back road, yard blocks, connector roads and a fuel station.
 // x runs along the quay (left to right), y runs inland (water is at negative y).
 
-import type { SimConfig } from './config.ts';
+import { quaysOf, type SimConfig } from './config.ts';
 
 export interface Point {
   x: number;
@@ -13,6 +13,25 @@ export interface BerthGeom {
   index: number;
   x0: number;
   x1: number;
+  /** Index of its quay in cfg.quays, and how many QCs work it. */
+  quay: number;
+  qcs: number;
+}
+
+export interface QuayGeom {
+  name: string;
+  x0: number;
+  x1: number;
+  angleDeg: number;
+}
+
+/**
+ * A quay drawn turned towards the water. The sim keeps it on the same line as the others (x < joinX); the
+ * map shears that part, y' = y + slope * (x - joinX), so roads stay joined at joinX.
+ */
+export interface Tilt {
+  joinX: number;
+  slope: number;
 }
 
 export interface BlockGeom {
@@ -43,6 +62,8 @@ export interface Layout {
   /** y of every horizontal lane, apron first. */
   lanes: number[];
   berths: BerthGeom[];
+  quays: QuayGeom[];
+  tilt: Tilt | null;
   blocks: BlockGeom[];
   fuelStation: Point;
   quayX0: number;
@@ -67,9 +88,14 @@ export function buildLayout(cfg: SimConfig): Layout {
   const blockWidth = cfg.blockRows * GEOM.rowWidth;
   const pitchX = blockLength + GEOM.blockGapX;
   const pitchY = blockWidth + GEOM.laneGap + GEOM.rowGap;
+  const quaySpecs = quaysOf(cfg);
+  // A turned first quay sits to the left of the yard; the straight quays start where the yard does.
+  const turned = quaySpecs.length > 1 && quaySpecs[0].angleDeg !== 0 ? quaySpecs[0] : null;
+  const turnedLength = turned ? turned.qcs.length * cfg.berthLength : 0;
+  const yardX = turned ? 20 + turnedLength + 40 : 0;
 
   const connectors: number[] = [];
-  for (let c = 0; c <= cfg.yardCols; c++) connectors.push(GEOM.blockGapX / 2 + c * pitchX);
+  for (let c = 0; c <= cfg.yardCols; c++) connectors.push(yardX + GEOM.blockGapX / 2 + c * pitchX);
 
   const blocks: BlockGeom[] = [];
   const lanes: number[] = [GEOM.apronLaneY, GEOM.backRoadY];
@@ -78,7 +104,7 @@ export function buildLayout(cfg: SimConfig): Layout {
     const laneY = y0 + blockWidth + GEOM.laneGap / 2;
     lanes.push(laneY);
     for (let c = 0; c < cfg.yardCols; c++) {
-      const x0 = GEOM.blockGapX + c * pitchX;
+      const x0 = yardX + GEOM.blockGapX + c * pitchX;
       blocks.push({
         id: `B${String.fromCharCode(65 + r)}${c + 1}`,
         row: r,
@@ -95,14 +121,21 @@ export function buildLayout(cfg: SimConfig): Layout {
     }
   }
 
-  const width = connectors[connectors.length - 1] + GEOM.blockGapX / 2;
-  const quayLength = cfg.berths * cfg.berthLength;
-  const quayX0 = Math.max(20, (width - quayLength) / 2);
+  const nBerths = quaySpecs.reduce((a, q) => a + q.qcs.length, 0);
+  const quayLength = nBerths * cfg.berthLength;
+  const width = Math.max(connectors[connectors.length - 1] + GEOM.blockGapX / 2, turned ? connectors[0] - turnedLength + quayLength + 20 : 0);
+  const quayX0 = turned ? connectors[0] - turnedLength : Math.max(20, (width - quayLength) / 2);
   const berths: BerthGeom[] = [];
-  for (let i = 0; i < cfg.berths; i++) {
-    const x0 = quayX0 + i * cfg.berthLength;
-    berths.push({ id: `BERTH${i + 1}`, index: i, x0, x1: x0 + cfg.berthLength });
-  }
+  const quays: QuayGeom[] = [];
+  let x = quayX0;
+  quaySpecs.forEach((q, qi) => {
+    const qx0 = x;
+    for (const n of q.qcs) {
+      berths.push({ id: `BERTH${berths.length + 1}`, index: berths.length, x0: x, x1: x + cfg.berthLength, quay: qi, qcs: n });
+      x += cfg.berthLength;
+    }
+    quays.push({ name: q.name, x0: qx0, x1: x, angleDeg: qi === 0 && turned ? q.angleDeg : 0 });
+  });
 
   const height = GEOM.yardY0 + cfg.yardRows * pitchY + 10;
   return {
@@ -115,11 +148,25 @@ export function buildLayout(cfg: SimConfig): Layout {
     connectors,
     lanes,
     berths,
+    quays,
+    tilt: turned ? { joinX: connectors[0], slope: Math.tan((turned.angleDeg * Math.PI) / 180) } : null,
     blocks,
     fuelStation: { x: width - 8, y: GEOM.backRoadY },
     quayX0,
     quayX1: quayX0 + quayLength,
   };
+}
+
+/** Where a sim point is drawn: points on a turned quay are sheared up towards the water. */
+export function drawn(L: Layout, p: Point): Point {
+  if (!L.tilt || p.x >= L.tilt.joinX) return p;
+  return { x: p.x, y: p.y + L.tilt.slope * (p.x - L.tilt.joinX) };
+}
+
+/** The sim point drawn at a map point (the inverse of drawn). */
+export function undrawn(L: Layout, p: Point): Point {
+  if (!L.tilt || p.x >= L.tilt.joinX) return p;
+  return { x: p.x, y: p.y - L.tilt.slope * (p.x - L.tilt.joinX) };
 }
 
 /** x of the middle of a bay in a block. */

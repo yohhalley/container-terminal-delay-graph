@@ -1,7 +1,7 @@
 // The terminal simulation: berth plan and transshipment matrix, QC -> truck -> RTG -> block for discharge,
 // block -> RTG -> truck -> QC for load, plus breakdowns, refuels, shift handovers and alarms.
 
-import { DEFAULT_CONFIG, Rng, type SimConfig, type BreakdownSpec } from './config.ts';
+import { DEFAULT_CONFIG, Rng, avgQcsPerBerth, type SimConfig, type BreakdownSpec } from './config.ts';
 import { EventQueue } from './engine.ts';
 import { stream } from './streams.ts';
 import { GEOM, bayX, buildLayout, makeMotion, motionAt, pathLength, route, type Layout, type Point } from './layout.ts';
@@ -40,6 +40,9 @@ const VESSEL_NAMES = [
   'Elara', 'Faro', 'Gemma', 'Hydra', 'Ionia', 'Jura', 'Kobe', 'Luna', 'Mira', 'Nora',
   'Oslo', 'Pavia', 'Quito', 'Riga', 'Sola', 'Tromso', 'Uppsala', 'Varna', 'Wismar', 'Xiamen',
   'Yokohama', 'Zadar', 'Antares', 'Bellatrix', 'Capella', 'Deneb',
+  'Albufera', 'Benidorm', 'Cullera', 'Denia', 'Elche', 'Gandia', 'Javea', 'Llíria', 'Morella', 'Nules',
+  'Oliva', 'Peniscola', 'Requena', 'Sagunto', 'Turia', 'Xativa', 'Alcoy', 'Burjassot', 'Calpe', 'Durro',
+  'Enguera', 'Foios', 'Godella', 'Jalance', 'Manises', 'Onda', 'Paterna', 'Sueca', 'Teulada', 'Utiel', 'Vinaros', 'Xeraco',
 ];
 const SERVICE_DEFS = [
   { code: 'AE1', name: 'Asia–Europe 1' },
@@ -56,6 +59,14 @@ const SERVICE_DEFS = [
   { code: 'EAF', name: 'East Africa' },
   { code: 'ADR', name: 'Adriatic Feeder' },
   { code: 'BSF', name: 'Black Sea Feeder' },
+  { code: 'CAN', name: 'Canary Islands Feeder' },
+  { code: 'MAG', name: 'Maghreb Shuttle' },
+  { code: 'USG', name: 'US Gulf' },
+  { code: 'ECS', name: 'East Coast South America' },
+  { code: 'TYR', name: 'Tyrrhenian Feeder' },
+  { code: 'BAL', name: 'Balearic Shuttle' },
+  { code: 'CAR', name: 'Caribbean Express' },
+  { code: 'LEV', name: 'Levant Feeder' },
 ];
 
 export class Terminal {
@@ -421,8 +432,8 @@ export class Terminal {
     let truckNo = 0;
     for (const berth of L.berths) {
       this.berthOccupant.push(null);
-      for (let k = 0; k < this.cfg.qcsPerBerth; k++) {
-        const x = berth.x0 + ((k + 0.5) * this.cfg.berthLength) / this.cfg.qcsPerBerth;
+      for (let k = 0; k < berth.qcs; k++) {
+        const x = berth.x0 + ((k + 0.5) * this.cfg.berthLength) / berth.qcs;
         const base = this.newEquipment(`QC${String(this.qcs.length + 1).padStart(2, '0')}`, 'QC', { x, y: GEOM.apronLaneY });
         const qc: QC = {
           ...base,
@@ -511,8 +522,8 @@ export class Terminal {
         name: def.name,
         color: VESSEL_COLORS[i % VESSEL_COLORS.length],
         windowStart: Math.round(((i * 7 * 24) / S + this.rng.range(0, 8)) * 3600),
-        windowH: Math.ceil(moves / (c.qcsPerBerth * c.plannedQcMovesPerHour)) + 3,
-        vessels: VESSEL_NAMES.slice(i * 4, i * 4 + 4),
+        windowH: Math.ceil(moves / (avgQcsPerBerth(c) * c.plannedQcMovesPerHour)) + 3,
+        vessels: [0, 1, 2, 3].map((k) => VESSEL_NAMES[(i * 4 + k) % VESSEL_NAMES.length]),
         calls: [],
       });
     }
@@ -849,7 +860,11 @@ export class Terminal {
 
   private vesselArrives(v: Visit): void {
     v.arrivedAt = this.now;
-    const berth = this.berthOccupant.findIndex((o) => o === null);
+    // The free berth with the most QCs (berths differ on the Valencia layout; on the classic one this is the first free).
+    let berth = -1;
+    this.berthOccupant.forEach((o, i) => {
+      if (o === null && (berth < 0 || this.layout.berths[i].qcs > this.layout.berths[berth].qcs)) berth = i;
+    });
     if (berth < 0) {
       v.state = 'anchorage';
       // The berth expected to free first decides the wait.
@@ -968,6 +983,11 @@ export class Terminal {
 
   // ---------------------------------------------------------------- fixes: covering a broken machine
 
+  /** Two berths on the same quay: a QC can gantry between them. */
+  private sameQuay(a: number, b: number): boolean {
+    return this.layout.berths[a].quay === this.layout.berths[b].quay;
+  }
+
   private takeOutOfService(eq: Equipment): void {
     eq.outOfService = true;
     if (eq.kind === 'RTG') return this.coverBlocks();
@@ -975,7 +995,7 @@ export class Terminal {
     const v = qc.visit!;
     // An idle QC on the next berth along joins (the QCs in between each shift one section towards the gap).
     const away = (b: number) => this.qcs.some((q) => q.berth === b && q.helping);
-    const others = this.qcs.filter((q) => q !== qc && !q.outOfService && q.state !== 'broken' && q.visit === null && !q.busy && Math.abs(q.berth - v.berth) === 1 && !away(q.berth));
+    const others = this.qcs.filter((q) => q !== qc && !q.outOfService && q.state !== 'broken' && q.visit === null && !q.busy && Math.abs(q.berth - v.berth) === 1 && this.sameQuay(q.berth, v.berth) && !away(q.berth));
     const free = others.filter((q) => !this.berthOccupant[q.berth] || this.berthOccupant[q.berth]!.state !== 'berthed');
     const helper = free.sort((a, b) => Math.abs(a.homeX - qc.homeX) - Math.abs(b.homeX - qc.homeX))[0];
     if (helper) {
