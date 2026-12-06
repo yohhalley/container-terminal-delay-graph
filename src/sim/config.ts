@@ -41,7 +41,7 @@ export interface QuaySpec {
   /** Length of each of its berths, in metres; cfg.berthLength when left out. */
   berthLength?: number;
   /**
-   * Turned back inland from the main quay by this many degrees, at a rounded corner (Valencia's short quay
+   * Turned back inland from the main quay by this many degrees, at a rounded corner (the short quay
    * turns about 132° from the main quay at the terminal's southern tip). Only the first quay (turning at the
    * main quay's start, drawn at the left) or the last (at its end) can turn. The sim keeps every quay on one
    * line along x; the map draws the turn.
@@ -53,8 +53,6 @@ export interface SimConfig {
   seed: number;
   /** Scenario id (scenarios.ts), kept so a run knows which one it is. */
   scenario: string;
-  /** Terminal layout id (scenarios.ts LAYOUTS), kept so a run knows which one it is. */
-  layout: string;
 
   // Quay
   berths: number;
@@ -168,17 +166,21 @@ export interface SimConfig {
 export const DEFAULT_CONFIG: SimConfig = {
   seed: 7,
   scenario: 'grounded',
-  layout: 'classic',
 
   berths: 3,
   berthLength: 380,
   qcsPerBerth: 3,
-  quays: null,
+  quays: [
+    // Drawn as on a map with the water to the north: the southern tip at the left, so the south quay comes first.
+    { name: 'South quay', qcs: [5], berthLength: 380, turnDeg: 132 },
+    { name: 'Main quay', qcs: [3, 3, 3], berthLength: 500, turnDeg: 0 },
+  ],
   trucksPerQc: 5,
 
-  yardRows: 4,
+  yardRows: 8,
   yardCols: 6,
-  blockBays: 30,
+  // Long blocks, so the six sections run the length of the 1.5 km quay.
+  blockBays: 33,
   blockRows: 6,
   blockTiers: 5,
   initialFill: 0.3,
@@ -192,7 +194,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   qcSetS: [18, 32],
   rtgHandleS: [45, 75],
 
-  services: 12,
+  services: 19,
   weeks: 3,
   minMoves: 100,
   maxMoves: 2000,

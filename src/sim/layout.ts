@@ -26,7 +26,7 @@ export interface QuayGeom {
 }
 
 /**
- * A quay turned back inland at one end of the main quay (Valencia's south quay). The sim keeps it on the quay
+ * A quay turned back inland at one end of the main quay (the south quay). The sim keeps it on the quay
  * line: past the main quay's end xc (side +1) or before its start (side -1). The map draws the stretch from xc
  * to xEnd as a corner bent around a centre inland, and the turned quay beyond it as a rotation by phi (radians,
  * towards inland). Distances along the quay stay the sim's, except in the corner, where inner lanes are drawn

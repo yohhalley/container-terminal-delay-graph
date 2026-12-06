@@ -11,7 +11,7 @@ A transshipment hub simulator with a live terminal map, built for the [Relate by
 | **Question** | *Why is this happening, which machine started it, and what will it hit next?* The cause is usually two or three machines away from the alarm. |
 | **Today** | Equipment dashboards show states (working, idle, fault) per machine. Finding the cause means radioing drivers and scrolling event logs, and by the time it is found the delay has usually spread further. |
 | **With this** | One click on the alarm traces the chain of waits back to its root (a broken RTG, a refuel at the wrong moment, a late feeder) in under a second, shows which vessels and boxes are at risk downstream, recalls similar past incidents and what was done about them, and an agent proposes the next action. |
-| **Does it work?** | Scored against the simulator's own record of what went wrong (which the graph never sees), over the 8,557 alarms (of 24,165) whose cause was a disruption, in three scenarios and 20 seeds, plus 20 unseen holdout seeds. One guess each: a rule in plain code that follows work orders and equipment assignments is right 77% of the time, the graph's top cause 70%, the nearest stopped machine 53%. The graph wins where the chain runs through time and several machines: three or more machines away 45% against 28%, starved QCs 51% against 37%, missing crews 86% against 47%, late vessels 85% against 0%. Its three causes contain the right one 93% of the time ([scoring](docs/scoring.md)). |
+| **Does it work?** | Scored against the simulator's own record of what went wrong (which the graph never sees), over the 14,688 alarms (of 37,392) whose cause was a disruption, in three scenarios and 20 seeds, plus 20 unseen holdout seeds. One guess each: a rule in plain code that follows work orders and equipment assignments is right 79% of the time, the graph's top cause 71%, the nearest stopped machine 52%. The graph wins where the chain runs through time and several machines: three or more machines away 44% against 26%, starved QCs 54% against 40%, missing crews 89% against 58%, late vessels 93% against 0%. Its three causes contain the right one 94% of the time ([scoring](docs/scoring.md)). |
 | **Value** | Every root cause and every stoppage's impact comes with a cost: an hour of a QC with work standing costs about $5,400 in labour and lost moves, an hour of a truck or RTG held up about $170 ([how](docs/costs.md)). Minutes saved per alarm are crane minutes on the quay: the decision to send a spare RTG or resequence a load happens while it still protects the vessel's departure. After the shift, the same graph answers "which incidents cost us the most" and settles delay disputes with a shipping line. |
 
 As the simulation runs, everything it does is written into **relate**, an embedded graph database running in the browser (WebAssembly). The app uses relate's graph, retrieval and agent sides together:
@@ -27,7 +27,7 @@ As the simulation runs, everything it does is written into **relate**, an embedd
 - [How the simulation works](docs/simulation.md): the terminal, weekly services and the transshipment matrix, how a box moves, waits, breakdowns, refuels, shifts, alarms, seeds and the three scenarios.
 - [The ontology](docs/ontology.md): every node and relationship type with its properties, a diagram, the mapping to TIC 4.0 terms, the inference rules and the indexes.
 - [What delays cost](docs/costs.md): labour, fuel/power and QC moves lost, the rates and their sources, and where costs show in the app.
-- [Does the graph find the right root cause?](docs/scoring.md): 8,557 alarms over three scenarios and 20 seeds, scored against the simulator's answer key and two baselines that do not use the graph.
+- [Does the graph find the right root cause?](docs/scoring.md): 14,688 alarms over three scenarios and 20 seeds, scored against the simulator's answer key and two baselines that do not use the graph.
 - [From simulator events to answers](docs/pipeline.md): how the graph is filled at each sync, how the rules infer who waited for whom, and how the delay trace, impact, retrieval and agent read it, with example Cypher run on the committed store.
 
 ## Try it
@@ -59,7 +59,7 @@ The app opens with a one-minute **guided tour** of the screen on the first visit
 5. Open **Graph query**, pick an example (try *Breakdowns ranked by the waiting they caused*, or anything under *Retrieval and memory*) and press Run. Every query the trace ran is listed under *Cypher run on relate* and opens here.
 6. With a key set, open **Agent** and pick a suggested question. The answer ends with recommendations and is saved to the graph as an `Explanation`.
 
-Controls: play or pause (space), speed from 1× to 1200×, scenario, terminal layout (classic, or Valencia: the outline of APM Terminals Valencia, a 1.5 km main quay with 9 QCs and a south quay with 5 QCs turned back inland on a diagonal, see [simulation](docs/simulation.md#valencia-layout)), seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
+Controls: play or pause (space), speed from 1× to 1200×, scenario, seed, blocks per RTG, restart, fit. Scroll to zoom, drag to pan, and click a machine to see what it is doing and what it is waiting for. Click an alarm to freeze the clock and highlight its delay chain on the map.
 
 Under the map, the **quay timeline** puts place across and time going down, with three quarters of the window in the past and one quarter ahead:
 - **Berth view**: berths across. Each vessel stay is a rectangle from berthing to departure, with its planned window dashed, so a late or overrunning call stands out. Each QC is a line moving across the bays of its vessel, coloured by state (red while broken, pink during a handover).
@@ -86,15 +86,15 @@ Pick one in the header, then **Restart**:
 
 | Scenario | What changes | 3 days, seed 7 |
 |---|---|---|
-| **Grounded** (default) | 12 weekly services, about half the vessels on time, breakdowns every 30 to 60 operating hours per machine | 121 breakdowns, 594 alarms |
-| **Stress: berth overlap** | all 14 services, bigger exchanges and more late arrivals, so all three berths work at once for long stretches | 134 breakdowns, 883 alarms, a graph two thirds larger |
-| **Stress: heavy disruption** | machines break down twice as often and take longer to repair, trucks and RTGs refuel more often, a third of the vessels very late, twice the storms, 40% of stowage plans wrong | 224 breakdowns, 767 alarms |
+| **Grounded** (default) | 19 weekly services, about half the vessels on time, breakdowns every 30 to 60 operating hours per machine | 209 breakdowns, 963 alarms |
+| **Stress: berth overlap** | all 22 services, bigger exchanges and more late arrivals, so all four berths work at once for long stretches | 226 breakdowns, 1,288 alarms, a graph two thirds larger |
+| **Stress: heavy disruption** | machines break down twice as often and take longer to repair, trucks and RTGs refuel more often, a third of the vessels very late, twice the storms, 40% of stowage plans wrong | 353 breakdowns, 1,009 alarms |
 
 The presets are in `src/sim/scenarios.ts`.
 
 ### Where the data lives
 - **Mode.** In the app, relate runs **in memory** (WebAssembly, in a worker), because the graph is rebuilt from a deterministic simulation as the clock runs and nothing has to outlive the tab. The agent sidecar does the same on Node.
-- **Committed stores.** So the graph can be inspected without running anything, `stores/` holds one relate **directory store** per scenario: `stores/grounded`, `stores/overlap` and `stores/heavy`, each the graph after three simulated days with seed 7 (52k to 86k nodes, 162k to 264k relationships, 6 to 10 MB). A directory store is a manifest plus Parquet files, ten times smaller than the single-file `.rl` format for the same graph, and it opens read-only. `stores/stores.json` lists what is in each. `stores/demo-week` is the demo week: the grounded scenario through all of Week 1 (seven days, 67k nodes, 323k relationships, 16 MB). Rebuild them with `npm run stores` and `npm run stores:week`; `npm test` opens them, checks the counts and runs a trace and a similar-incident search on each.
+- **Committed stores.** So the graph can be inspected without running anything, `stores/` holds one relate **directory store** per scenario: `stores/grounded`, `stores/overlap` and `stores/heavy`, each the graph after three simulated days with seed 7 (81k to 139k nodes, 248k to 409k relationships, 9 to 14 MB). A directory store is a manifest plus Parquet files, ten times smaller than the single-file `.rl` format for the same graph, and it opens read-only. `stores/stores.json` lists what is in each. `stores/demo-week` is the demo week: the grounded scenario through all of Week 1 (seven days, 109k nodes, 518k relationships, 23 MB). Rebuild them with `npm run stores` and `npm run stores:week`; `npm test` opens them, checks the counts and runs a trace and a similar-incident search on each.
   ```bash
   relate serve --mcp stdio --database stores/grounded --read-only     # any MCP client, e.g. Claude Desktop
   node -e "const {Database}=require('@relate/relate'); const c=Database.open('stores/grounded', true).connect(); console.log(c.query('MATCH ()-[w:WAITED_FOR]->() RETURN w.rule AS rule, count(*) AS n').rows)"
@@ -106,10 +106,10 @@ The presets are in `src/sim/scenarios.ts`.
 
 | Part | Default | Where |
 |---|---|---|
-| Quay | 3 berths of 380 m, 3 QCs per berth | `src/sim/config.ts` |
-| Trucks | 5 per QC (45), pooled per QC | |
-| Yard | 4 rows × 6 blocks parallel to the quay; each block 30 TEU bays × 6 rows × 5 tiers, 30% full of unrelated boxes at the start | |
-| RTGs | one per 2 neighbouring blocks (12), 3 minutes to change block | |
+| Quay | a 1.5 km main quay with 3 berths of 3 QCs, and a short quay turned back inland on a diagonal with 1 berth of 5 QCs (14 QCs); a QC stays on its own quay | `src/sim/config.ts` |
+| Trucks | 5 per QC (70), pooled per QC | |
+| Yard | 8 rows × 6 sections parallel to the quay, cut on the diagonal (46 blocks); each block 33 TEU bays × 6 rows × 5 tiers, 30% full of unrelated boxes at the start | |
+| RTGs | one per 2 neighbouring blocks (24), 3 minutes to change block | |
 | Weekly schedule | 12 liner services, each calling once a week in a fixed berth window sized from its volume, with a rotation of 4 vessels; 3 simulated weeks. A vessel waits at anchorage when all berths are taken | `buildBerthPlan` |
 | Transshipment matrix | `matrix[i][j]` = boxes one call of service *i* discharges for service *j* (100 to 2000 per call, ±15% call to call). Each box waits in the yard for *j*'s next call at least 8 h later. The week before the start is not simulated: its boxes are the yard inventory at t = 0 | `buildBerthPlan`, `matrixActual` |
 | Hot transshipment | 5% of a call's boxes for another service (15% in the berth-overlap scenario) go to that service's vessel already alongside, not its next call, so the two vessels work together and a slow discharge on one holds up loading on the other | `buildBerthPlan`, `config.hotTransship` |

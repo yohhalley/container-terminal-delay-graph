@@ -1,7 +1,7 @@
 // Cross-vessel knock-on ("blast radius"). In the berth-overlap scenario some transshipment boxes go to a
-// vessel already alongside, so a vessel slow to discharge holds up another vessel's loading. Seed 7, Wed
-// 05:50: QC01 is down while discharging MED-W1 (itself 28 h late), and AE5-W1's trucks wait for MED-W1's
-// boxes. The impact view follows the boxes to AE5-W1; the delay trace follows the trucks back to MED-W1's QCs.
+// vessel already alongside, so a vessel slow to discharge holds up another vessel's loading. Seed 7, Tue
+// 14:50: QC12 is down while discharging WAF-W1, and AE1-W1's trucks wait for WAF-W1's boxes. The impact
+// view follows the boxes to AE1-W1; the delay trace follows the trucks back to WAF-W1's QCs.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { Terminal } from '../src/sim/terminal.ts';
@@ -20,7 +20,7 @@ const plain = (v: any): any => (typeof v === 'bigint' ? Number(v) : Array.isArra
 const relate: any = { exec: async (q: string, p: any) => ({ rows: conn.query(q, p).rows.map(plain) }) };
 const q = (c: string, p = {}) => conn.query(c, p).rows.map(plain);
 
-const T = 2 * 86400 + 5 * 3600 + 50 * 60;
+const T = 86400 + 14 * 3600 + 50 * 60;
 run(ex.init());
 for (let t = 1800; t < T; t += 1800) { sim.advanceTo(t); run(ex.delta()); }
 sim.advanceTo(T);

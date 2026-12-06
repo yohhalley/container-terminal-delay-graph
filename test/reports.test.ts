@@ -45,8 +45,10 @@ for (const v of sim.visits.filter((x) => x.berthedAt !== null)) {
   assert.ok(Math.abs(split - r.overrunH) < 1e-6, `${v.id}: overrun split adds up`);
   assert.ok(r.latePenalty + r.productivityRebate <= r.penaltyUnattributed + 1e-6, `${v.id}: attribution only lowers the penalty`);
   assert.ok(r.netMph >= r.grossMph - 1e-9, `${v.id}: net rate at least the gross rate`);
-  // Moves are QC lifts (the QC legs in the graph); the simulator's own counters of boxes off and on the vessel.
-  assert.ok(Math.abs(r.moves - (v.dischargeDone + v.loadDone)) <= 3, `${v.id}: moves ${r.moves} match ${v.dischargeDone + v.loadDone}`);
+  // Moves are QC lifts (the QC legs in the graph), against the QC lifts the simulator logged for the call (a box
+  // lifted but still on its way to the yard counts, though the vessel's own counters wait for it to arrive).
+  const lifts = sim.closedTasks.filter((k) => (k.step === 'qc_discharge' || k.step === 'qc_load') && k.order.visit === v).length;
+  assert.ok(Math.abs(r.moves - lifts) <= 3, `${v.id}: moves ${r.moves} match ${lifts}`);
   const lost = r.causes.reduce((a, c) => a + c.qcMin, 0);
   assert.ok(lost <= r.cranes.length * r.alongsideH * 60 + 1, `${v.id}: crane time lost fits in the stay`);
   if (r.stowage.reduce((a, s) => a + s.minutes, 0) >= 10) assert.ok(r.causes.some((c) => c.side === 'line'), `${v.id}: stowage-plan stops show as the line's`);

@@ -49,8 +49,11 @@ console.log(`ok tryFix ${bd.id} ${bd.eq.id}: moves ${r.asRun.moves} -> ${r.withF
   const t: any = new Terminal({ ...(cfg as any), closures: [{ block: blk, from, to }] });
   t.advanceTo(to + 3600);
   const inBlock = t.closedTasks.filter((k: any) => k.block === blk && (k.step === 'rtg_stack' || k.step === 'rtg_pick'));
-  // A move already under way when the block closed may finish just after; nothing new starts in there.
-  assert.equal(inBlock.filter((k: any) => k.start > from + 900 && k.start < to).length, 0, `no new moves in ${blk} while closed`);
+  // A move already under way when the block closed (its truck already sent there) may finish after; nothing
+  // new is sent there.
+  const id = (k: any) => k.order?.id ?? k.orderId;
+  const sentBefore = new Set(t.closedTasks.filter((k: any) => k.step === 'truck_to_yard' && k.start < from).map(id));
+  assert.equal(inBlock.filter((k: any) => k.start > from && k.start < to && !sentBefore.has(id(k))).length, 0, `no new moves in ${blk} while closed`);
   assert.ok(inBlock.some((k: any) => k.start >= to), `${blk} works again after it reopens`);
   const open: any = new Terminal(cfg as any);
   open.advanceTo(to + 3600);

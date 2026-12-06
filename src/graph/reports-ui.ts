@@ -96,7 +96,7 @@ export function initReports(ctx: GraphUiContext, openInConsole: (c: string, p: R
     return `<details class="rp-queries"><summary>${qs.length} Cypher queries on relate, ${ms.toFixed(0)} ms${extra}</summary>${main.map(({ q, i }) => `<div>${esc(q.label)} · ${q.ms.toFixed(1)} ms <button data-q="${i}">Open in query console</button></div>`).join('')}</details>`;
   };
 
-  /** QCs planned for a visit: those of its berth (berths differ on the Valencia layout). */
+  /** QCs planned for a visit: those of its berth (the south quay's berth has more). */
   const berthCranes = (id: string) => {
     const sim = ctx.sim();
     const v = sim.visits.find((x) => x.id === id);

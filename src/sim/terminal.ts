@@ -878,7 +878,7 @@ export class Terminal {
 
   private vesselArrives(v: Visit): void {
     v.arrivedAt = this.now;
-    // The free berth with the most QCs (berths differ on the Valencia layout; on the classic one this is the first free).
+    // The free berth with the most QCs (the south quay's berth has 5, the main quay's 3).
     let berth = -1;
     this.berthOccupant.forEach((o, i) => {
       if (o === null && (berth < 0 || this.layout.berths[i].qcs > this.layout.berths[berth].qcs)) berth = i;

@@ -41,7 +41,7 @@ export default function agentPlugin(): Plugin {
       if (req.url.startsWith('/api/agent/memory')) {
         const q = new URL(req.url, 'http://x').searchParams;
         try {
-          return json(res, 200, sc.savedExplanations(runKey(q.get('scenario') ?? 'grounded', Number(q.get('seed')), Number(q.get('bpr')), q.get('layout') ?? 'classic'), Number(q.get('t'))));
+          return json(res, 200, sc.savedExplanations(runKey(q.get('scenario') ?? 'grounded', Number(q.get('seed')), Number(q.get('bpr'))), Number(q.get('t'))));
         } catch (e) {
           return json(res, 500, { error: (e as Error).message });
         }
