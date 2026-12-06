@@ -83,6 +83,16 @@ export interface SimConfig {
    * breakdowns starting inside `window` [from, to) when it is set (the shift report: "a spare RTG this shift").
    */
   fixes: { qcCover: boolean; rtgCover: boolean; spareRtgs: number; minRepairMin: number; only: string[] | null; window?: [number, number] | null };
+  /**
+   * Yard blocks closed for maintenance (a what-if, see whatif.ts tryClosure): from `from` to `to` (sim seconds)
+   * no new box is stacked there and no box is picked from there. Moves already under way finish. Empty by default.
+   */
+  closures: { block: string; from: number; to: number }[];
+  /**
+   * Replays the same disruptions with different operational luck (handling times, slot choice): 0 is the run
+   * itself. What-ifs average over a few of these, since one decision changed shifts every later draw a little.
+   */
+  opsSeed: number;
   /** Planned QC moves per hour, used to size each service's berth window. */
   plannedQcMovesPerHour: number;
   /** Planned RTG moves per hour, used to say how many gangs the yard's work needs. */
@@ -159,6 +169,8 @@ export const DEFAULT_CONFIG: SimConfig = {
   connectionH: 8,
   hotTransship: { share: 0.05, minH: 10 },
   fixes: { qcCover: false, rtgCover: false, spareRtgs: 0, minRepairMin: 30, only: null },
+  closures: [],
+  opsSeed: 0,
   plannedQcMovesPerHour: 25,
   plannedRtgMovesPerHour: 10,
   delay: { onTime: 0.55, late: 0.33, lateH: [2, 12], veryLateH: [12, 36] },

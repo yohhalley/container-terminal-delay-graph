@@ -18,7 +18,7 @@ import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts'
 import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
 import { COST_RATES, COST_SOURCES } from '../src/graph/cost.ts';
 import { explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
-import { tryFix } from '../src/sim/whatif.ts';
+import { tryClosure, tryFix } from '../src/sim/whatif.ts';
 
 const require = createRequire(import.meta.url);
 const { Database } = require('@relate/relate');
@@ -245,6 +245,32 @@ export class AgentSidecar {
           },
           { annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } },
         ),
+        tool(
+          'try_closure',
+          'Plan maintenance on a yard block or section: re-run the terminal simulation with it closed (no stacking or picking there) for some hours, starting at each of up to 5 times 3 h apart from a given start, and with it open, averaged over 4 replays, and compare waiting, its cost, vessel time and boxes rolled terminal-wide. A projection: it runs past the current time and takes several seconds. Use it when asked when to close a block, or what closing one costs.',
+          { block: z.string().describe('Yard block id, e.g. BA3, or several comma-separated for a section, e.g. BB1,BB2,BB3,BB4,BB5,BB6'), hours: z.number().min(1).max(12).describe('How long it is closed'), start: z.number().describe('Earliest start, sim seconds (default: now)').optional(), options: z.number().min(1).max(5).describe('How many start times to compare, 3 h apart').optional() },
+          async ({ block, hours, start, options }) => {
+            const sim = this.sim!;
+            const ids = block.split(',').map((b) => b.trim()).filter(Boolean);
+            const bad = ids.filter((id) => !sim.blocks.some((b) => b.id === id));
+            if (!ids.length || bad.length) return asText({ error: `${bad.join(', ') || block} is not a yard block` });
+            const t = performance.now();
+            const s0 = start ?? sim.now;
+            const r = tryClosure(sim.cfg, ids, hours, Array.from({ length: options ?? 4 }, (_, i) => s0 + i * 3 * 3600));
+            const out = {
+              block,
+              hours,
+              comparedFrom: simClock(r.from),
+              to: simClock(r.horizon),
+              replays: r.replays,
+              verdict: r.headline,
+              options: r.options.map((o) => ({ start: simClock(o.from), costUsd: Math.round(o.cost), rangeUsd: [Math.round(o.costLow), Math.round(o.costHigh)], extraQcWaitH: +o.extraWaitH.QC.toFixed(1), extraTruckRtgWaitH: +o.extraWaitH.Truck.toFixed(1), vesselHoursLost: +o.vesselLostH.toFixed(1), extraRolled: Math.round(o.extraRolled), boxesInBlock: o.boxes, dueOutWhileClosed: o.dueOut })),
+            };
+            emit({ type: 'tool_result', name: 'try_closure', env: { rows: [out], rowCount: 1, elapsed_ms: performance.now() - t } });
+            return asText(out);
+          },
+          { annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } },
+        ),
       ],
     });
     // relate's own MCP server over the store on disk, read-only.
@@ -308,7 +334,7 @@ Rules of the terminal:
 - Alarms (Alarm.kind): vessel_at_risk when a berthed vessel's forecast finish (moves left at its gross rate over the last hour) passes its planned stay, counted from berthing, by ${c.alarms.vesselRiskMin} min, and again at each further ${c.alarms.vesselRiskMin} min; qc_starved when a working QC makes under ${Math.round(c.alarms.qcStarvedShare * 100)}% of the planned ${c.plannedQcMovesPerHour} moves/h over ${c.alarms.qcStarvedWindowMin} min without being stopped itself; equipment_idle when a QC with work completes nothing for ${c.alarms.qcIdleMin} min; yard_hotspot when ${c.alarms.hotspotTrucks}+ trucks have queued at one RTG for ${c.alarms.hotspotMin}+ min; yard_productivity (raised on a Shift, once a shift) when, an hour into the shift with vessels working, the RTGs with a gang average under ${c.alarms.yardMovesPerRtgHour} moves/h: too many gangs for the work reaching the yard (plan is ${c.plannedRtgMovesPerHour} moves/h per RTG); order_overdue when a move is slower than ${Math.round(c.alarms.orderPercentile * 100)}% of the same kind of move over the last ${c.alarms.orderWindowH} h (never under ${c.alarms.orderFloorMin} min). Vessel at risk is the one that matters most; trace it to the QC and then to the root cause.
 - Equipment breaks down, refuels (trucks and RTGs) and hands over at each shift change (${c.handoverMin} min). QCs stop in storms (wind over their limit; about ${c.weather.stormsPerWeek} a week). A wrong stowage plan makes a QC restow (move boxes stowed on top away and back) and jam twistlocks; these are the vessel's fault, not the crane's: blame the vessel visit (ON_VISIT) and say so.
 - A vessel leaves at its cut-off (planned departure + ${c.cutoffGraceH} h) when the only boxes left to load have not reached the yard, usually because the vessel bringing them is late. Those boxes roll to the service's next call.
-- Root causes are what a chain of waits ends in: a breakdown, a refuel, a shift handover, a storm, a bad stowage plan (restows, jammed twistlocks), an RTG busy elsewhere (too few RTGs for the blocks), a late vessel whose boxes have not arrived, a full yard, or simply too many trucks queuing at one place.
+- Root causes are what a chain of waits ends in: a breakdown, a refuel, a shift handover, a storm, a bad stowage plan (restows, jammed twistlocks), a machine busy at the block with other trucks (a queue: w.presence = 'queue'), an RTG away working another block (w.presence = 'absent'; too few RTGs for the blocks), a late vessel whose boxes have not arrived, a full yard, or simply too many trucks queuing at one place.
 
 How to work:
 - Start from the thing asked about. For equipment, read its current state and WAITING_FOR, then its WAITED_FOR waits and HAD stoppages in the period asked (default: the last hour, WHERE w.end > $now - 3600). Follow WAITED_FOR from what it waited for, within the same time window, until you reach a stoppage, a vessel or a Cause. WAITED_FOR and WAITING_FOR are inferred by rules from the observed wait facts (WAITED_ON / WAITING_ON); say which rule linked a step when it matters (w.rule), and check the facts if a link looks doubtful. An alarm says only what fired: start from what it was RAISED_ON (for a vessel, the QCs that worked it in the hour before) and trace from there.
@@ -327,6 +353,7 @@ How to work:
   - Late feeder vessel: say which boxes and connecting vessels are at risk of rolling, by the cut-off.
   - Broken QC: move its trucks to the other QCs on the vessel and say what that does to the planned departure.
   The simulation does not carry out these actions; say so if asked, and say they are advice.
+- Planned maintenance: when asked when to close a yard block (or what closing it costs), call try_closure and quote its verdict: a start costs something only when its whole range over the replays is above zero; otherwise say it is within the noise.
 - Try the fix: for a QC or RTG breakdown that matters, call try_fix with its id before recommending cover. It re-runs the terminal with and without the cover and gives moves, waiting and cost both ways; quote its verdict (wait or act, the net saving after what the fix costs, and the vessel time), and if the fix did not help (it can, e.g. a QC pulled from the next berth slows that vessel), say so and recommend something else.
 - Cost: put a dollar figure on each root cause and on each recommendation (what it would save), with these rates (US$; some sourced, some assumptions, say so if asked): labour $${COST_RATES.labourPerHour} per person-hour, ${COST_RATES.crew.QC} people per QC and 1 per RTG or truck, paid while the machine waits or stands (not for a machine without a crew); fuel/power while waiting: RTG ${COST_RATES.idleDieselPerHour.RTG} L/h and truck ${COST_RATES.idleDieselPerHour.Truck} L/h of diesel at $${COST_RATES.dieselPerLitre}/L, QC ${COST_RATES.idlePowerKWhPerHour.QC} kWh/h at $${COST_RATES.powerPerKWh}/kWh, none for a broken machine; lost productivity: a QC with work that waits or stands loses ${COST_RATES.qcMovesPerHour} moves an hour, each valued at the operator's cost per move of $${COST_RATES.costPerMove}. Count lost moves on QCs only (a yard or truck delay costs moves only through the QC it holds up), so a root cause costs the QC minutes it explains at about $${Math.round(COST_RATES.crew.QC * COST_RATES.labourPerHour + COST_RATES.qcMovesPerHour * COST_RATES.costPerMove)}/h plus the truck and RTG minutes at about $${Math.round(COST_RATES.labourPerHour)}/h. Give the total and the split (labour, fuel/power, moves lost). Basis of the rates: ${COST_SOURCES.map((c) => `${c.rate} ${c.value} (${c.basis})`).join('; ')}.
 - Answer in plain English for a terminal operations manager, short. Name equipment, vessels and boxes by id, give the chain as A → B → root cause, say which data supports each claim and how sure you are.`;
@@ -356,7 +383,7 @@ How to work:
         options: {
           mcpServers: this.mcpServers(),
           tools: [],
-          allowedTools: this.mcpCommand ? ['mcp__relate', 'mcp__memory__record_explanation', 'mcp__memory__try_fix'] : ['mcp__relate__get_schema', 'mcp__relate__read_cypher', 'mcp__memory__record_explanation', 'mcp__memory__try_fix'],
+          allowedTools: this.mcpCommand ? ['mcp__relate', 'mcp__memory__record_explanation', 'mcp__memory__try_fix', 'mcp__memory__try_closure'] : ['mcp__relate__get_schema', 'mcp__relate__read_cypher', 'mcp__memory__record_explanation', 'mcp__memory__try_fix', 'mcp__memory__try_closure'],
           permissionMode: 'dontAsk',
           strictMcpConfig: true,
           settingSources: [],

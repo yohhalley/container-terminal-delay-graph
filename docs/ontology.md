@@ -40,7 +40,7 @@ flowchart LR
     WorkOrder -- PLANNED_ON --> QC
     WorkOrder -- AT_BLOCK --> YardBlock
     WorkOrder -- "LEG {seq, step, start, end}" --> Equipment
-    Equipment -- "WAITED_ON / WAITING_ON {on, place, order}" --> WorkOrder
+    Equipment -- "WAITED_ON / WAITING_ON {on, place, order, presence}" --> WorkOrder
     Equipment -- HAD --> Stoppage
     Equipment -- WORKING_ON --> WorkOrder
     Alarm -- RAISED_ON --> Equipment
@@ -135,8 +135,8 @@ Times are simulation seconds from Monday 00:00 of week 1. Properties marked *(no
 | `PLANNED_ON` | WorkOrder → QC | | The QC whose section of the vessel holds the box. |
 | `AT_BLOCK` | WorkOrder → YardBlock | | The yard block of its RTG leg. |
 | `LEG` | WorkOrder → Equipment | `seq`, `step`, `start`, `end`, `durationS`, `block` | One finished task. Discharge: `qc_discharge` → `truck_to_yard` → `rtg_stack`. Load: `truck_to_quay` (starts first, when the truck is sent to the box's block) → `rtg_pick` → `qc_load`. |
-| `WAITED_ON` | Equipment → WorkOrder, VesselVisit, QC or Cause | `start`, `end`, `durationS`, `reason`, `on` (QC, Truck, RTG, Vessel, Yard), `place`, `order`, `shift`, `block`, `inferred` | **A fact**: a finished wait of 30 s or more. `on` is the kind of thing waited for; `place` is the QC the machine queued at or the yard block it stood at. Attached to the work order when there is one, else to the outbound vessel (waiting for cargo), else to the QC, else to a `Cause`. `inferred` is set once a rule has used it. |
-| `WAITING_ON` | Equipment → WorkOrder, VesselVisit or Equipment | `since`, `reason`, `on`, `place`, `order` | **A fact** about a wait still open. Deleted and rewritten at every sync. |
+| `WAITED_ON` | Equipment → WorkOrder, VesselVisit, QC or Cause | `start`, `end`, `durationS`, `reason`, `on` (QC, Truck, RTG, Vessel, Yard), `place`, `order`, `presence`, `shift`, `block`, `inferred` | **A fact**: a finished wait of 30 s or more. `on` is the kind of thing waited for; `place` is the QC the machine queued at or the yard block it stood at; `presence`, for a truck waiting on an RTG or a QC, is `queue` (that crane was there and working: serving another truck) or `absent` (in another block, or stopped). The inferred `WAITED_FOR` / `WAITING_FOR` copy it. Attached to the work order when there is one, else to the outbound vessel (waiting for cargo), else to the QC, else to a `Cause`. `inferred` is set once a rule has used it. |
+| `WAITING_ON` | Equipment → WorkOrder, VesselVisit or Equipment | `since`, `reason`, `on`, `place`, `order`, `presence` | **A fact** about a wait still open. Deleted and rewritten at every sync. |
 | `WORKING_ON` | Equipment → WorkOrder | | Busy with this order right now. Rewritten at every sync. |
 | `HAD` | Equipment → Stoppage | | A stoppage of that machine: breakdown, refuel, handover, weather stop, restow, jammed twistlock or no crew. |
 | `IN_SHIFT` | Stoppage:NoCrew → Shift | | The shift the machine had no crew in. |
@@ -205,14 +205,14 @@ The incident signature is plain features, not a text embedding, so it needs no m
 |---|---|---|---|
 | Container | 41,086 | ARRIVED_ON | 35,500 |
 | WorkOrder | 8,676 | DEPARTS_ON | 35,448 |
-| Stoppage | 778 (119 breakdowns, 115 refuels, 443 handovers, 56 restows, 10 twistlocks, 35 no crew) | LEG | 19,749 |
-| Alarm | 639 | WAITED_ON | 13,663 |
-| Incident | 335 | WAITED_FOR | 13,650 |
+| Stoppage | 782 (121 breakdowns, 115 refuels, 445 handovers, 57 restows, 10 twistlocks, 34 no crew) | LEG | 19,937 |
+| Alarm | 594 | WAITED_FOR | 15,929 |
+| Incident | 337 | WAITED_ON | 14,730 |
 | Equipment | 66 (9 QCs, 45 trucks, 12 RTGs) | MOVES, FOR_VISIT, PLANNED_ON | 8,676 each |
-| VesselVisit | 36 | AT_BLOCK | 6,689 |
-| YardBlock | 24 | IN_BLOCK | 5,911 |
-| Shift | 13 | HAD | 778 |
+| VesselVisit | 36 | AT_BLOCK | 6,749 |
+| YardBlock | 24 | IN_BLOCK | 5,881 |
+| Shift | 13 | HAD | 782 |
 | Service | 12 | CREWED | 138 |
-| Berth | 3 | RAISED_ON | 639 |
+| Berth | 3 | RAISED_ON | 594 |
 
-Of the 13,663 wait facts, all but 13 have an inferred `WAITED_FOR` (8,471 trucks waiting for an RTG and 2,503 QCs waiting for a truck by `same work order`, 2,671 trucks by `queued at the QC`, 5 trucks by `inbound cargo`). On top of those, `pool truck down` adds 1,168 edges from QCs to trucks of their pool that were stopped through a wait. There is no storm in the first three days of seed 7 (the first is around day 7), so this store has no `Storm` yet; `stores/heavy` has more of everything. The other two stores are listed in `stores/stores.json`.
+Of the 14,730 wait facts, all but 9 have an inferred `WAITED_FOR` (9,351 trucks waiting for an RTG and 2,476 QCs waiting for a truck by `same work order`, 2,884 trucks by `queued at the QC`, 10 trucks by `inbound cargo`). Of the trucks' waits on an RTG, 4,493 were queueing while it was at the block and 4,864 were for an RTG that was not there or was stopped; at a QC, 2,692 queued and 192 waited for a stopped QC. On top of those, `pool truck down` adds 1,208 edges from QCs to trucks of their pool that were stopped through a wait. There is no storm in the first three days of seed 7 (the first is around day 7), so this store has no `Storm` yet; `stores/heavy` has more of everything. The other two stores are listed in `stores/stores.json`.

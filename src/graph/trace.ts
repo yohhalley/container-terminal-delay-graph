@@ -80,6 +80,15 @@ WITH e, count(l) AS moves, collect(DISTINCT l.block) AS blocks
 OPTIONAL MATCH (q:Equipment)-[w:WAITED_FOR]->(e) WHERE w.end > $from AND w.start < $to
 RETURN moves, blocks, count(DISTINCT q) AS queued, coalesce(sum(w.durationS), 0) AS queuedS`;
 
+// How the machines before it in the chain waited for it: queueing while it was there and working, or while
+// it was away (an RTG in another block). Seconds of each, clipped to the window; open waits run to $now.
+const Q_PRESENCE = `MATCH (q:Equipment)-[w:WAITED_FOR|WAITING_FOR]->(e:Equipment {id: $id})
+WHERE q.id IN $ups AND coalesce(w.end, $now) > $from AND coalesce(w.start, w.since) < $to
+WITH coalesce(w.presence, 'queue') AS presence,
+     CASE WHEN coalesce(w.end, $now) < $to THEN coalesce(w.end, $now) ELSE $to END AS b,
+     CASE WHEN coalesce(w.start, w.since) > $from THEN coalesce(w.start, w.since) ELSE $from END AS a
+RETURN presence, sum(b - a) AS s`;
+
 // An RTG in the chain working blocks whose own RTG had no gang at the time: had that gang been there, the
 // waits at those blocks would not have been for this RTG at all. The blocks come from the waits for it and
 // the moves it made in the window.
@@ -276,19 +285,32 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
       if (!d) continue;
       const blocks = (d.blocks as (string | null)[]).filter(Boolean);
       const qMin = Number(d.queuedS) / 60;
-      const cid = `${n.id}:busy`;
-      addNode({
-        id: cid,
-        kind: 'cause',
-        sub: 'Busy',
-        title: `${n.id} was busy`,
-        detail: `${d.moves} moves${blocks.length ? ` in ${blocks.join(', ')}` : ''} in ${fmtMin((c.to - from) / 60)} · ${d.queued} queued for it`,
-        depth: n.depth + 1,
-        lostMin: n.lostMin,
-        from,
-        to: c.to,
-      });
-      edges.push({ from: n.id, to: cid, label: 'busy', minutes: n.lostMin, kind: 'stopped', reason: `queued ${fmtMin(qMin)} in total` });
+      // Split by where it was while the chain waited for it: there and serving others (a queue), or away.
+      const ups = edges.filter((e) => e.to === n.id).map((e) => e.from);
+      const pres = await run(`${n.id}: queue or away`, Q_PRESENCE, { id: n.id, ups, from, to: c.to, now: c.to });
+      const secs = (p: string) => Number(pres.find((r) => r.presence === p)?.s ?? 0);
+      const total = secs('queue') + secs('absent');
+      const awayShare = total > 0 ? secs('absent') / total : 0;
+      const parts: { share: number; away: boolean }[] = awayShare >= 0.95 ? [{ share: 1, away: true }] : awayShare <= 0.05 ? [{ share: 1, away: false }] : [{ share: 1 - awayShare, away: false }, { share: awayShare, away: true }];
+      const elsewhere = blocks.length ? ` in ${blocks.join(', ')}` : '';
+      for (const p of parts) {
+        const cid = `${n.id}:${p.away ? 'away' : 'busy'}`;
+        const min = n.lostMin * p.share;
+        addNode({
+          id: cid,
+          kind: 'cause',
+          sub: p.away ? 'Away' : 'Busy',
+          title: p.away ? `${n.id} was away` : `${n.id} was busy here`,
+          detail: p.away
+            ? `working other blocks while trucks waited · ${d.moves} moves${elsewhere} in ${fmtMin((c.to - from) / 60)}`
+            : `serving other trucks · ${d.moves} moves${elsewhere} in ${fmtMin((c.to - from) / 60)} · ${d.queued} queued for it`,
+          depth: n.depth + 1,
+          lostMin: min,
+          from,
+          to: c.to,
+        });
+        edges.push({ from: n.id, to: cid, label: p.away ? 'away' : 'queue', minutes: min, kind: 'stopped', reason: p.away ? 'not at the block: trucks waited for it to come' : `queued ${fmtMin(qMin)} in total` });
+      }
     }
   };
 
@@ -431,6 +453,7 @@ const KIND_COLOR: Record<string, string> = {
   VesselVisit: '#f3a712',
   Cause: '#6b7280',
   Busy: '#f4a261',
+  Away: '#e76f51',
   equipment_idle: '#f44747',
   order_overdue: '#f44747',
   vessel_at_risk: '#f44747',

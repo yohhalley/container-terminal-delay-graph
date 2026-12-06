@@ -40,3 +40,39 @@ plain.advanceTo(horizon);
 assert.equal(r.asRun.moves, plain.completedOrders.filter((o: any) => o.completed > bd.start).length, 'as-run moves match a plain run');
 assert.ok(r.asRun.cost.total >= 0 && r.withFix.cost.total >= 0);
 console.log(`ok tryFix ${bd.id} ${bd.eq.id}: moves ${r.asRun.moves} -> ${r.withFix.moves}, cost ${Math.round(r.asRun.cost.total)} -> ${Math.round(r.withFix.cost.total)}`);
+
+// Closing a yard block: nothing is stacked there or picked from there while it is closed, and it works again
+// once it reopens.
+{
+  const blk = 'BA3';
+  const from = 36 * 3600, to = from + 6 * 3600;
+  const t: any = new Terminal({ ...(cfg as any), closures: [{ block: blk, from, to }] });
+  t.advanceTo(to + 3600);
+  const inBlock = t.closedTasks.filter((k: any) => k.block === blk && (k.step === 'rtg_stack' || k.step === 'rtg_pick'));
+  // A move already under way when the block closed may finish just after; nothing new starts in there.
+  assert.equal(inBlock.filter((k: any) => k.start > from + 900 && k.start < to).length, 0, `no new moves in ${blk} while closed`);
+  assert.ok(inBlock.some((k: any) => k.start >= to), `${blk} works again after it reopens`);
+  const open: any = new Terminal(cfg as any);
+  open.advanceTo(to + 3600);
+  // Breakdowns come from each machine's own stream, so the closed run breaks down about as often.
+  const n = (s: any) => s.equipmentEvents.filter((e: any) => e.kind === 'breakdown').length;
+  assert.ok(Math.abs(n(t) - n(open)) <= Math.max(3, 0.1 * n(open)), 'about the same breakdowns with the block closed');
+  const { tryClosure } = await import('../src/sim/whatif.ts');
+  const c = tryClosure(cfg, blk, 6, [from, from + 3 * 3600], 2, 2);
+  assert.equal(c.options.length, 2);
+  assert.ok(c.options.every((o) => o.costLow <= o.cost && o.cost <= o.costHigh), 'average within the replays');
+  console.log(`ok tryClosure: ${c.headline}`);
+}
+
+// Trucks waiting for an RTG or a QC say whether that machine was there (queue) or not (absent), and the
+// RTG's state and block back it up.
+{
+  const t: any = new Terminal(cfg as any);
+  t.advanceTo(DAY);
+  const ws = t.closedWaits.filter((w: any) => w.eq.kind === 'TRUCK' && (w.on === 'RTG' || w.on === 'QC'));
+  assert.ok(ws.length > 100 && ws.every((w: any) => w.presence === 'queue' || w.presence === 'absent'), 'every truck wait on a crane has a presence');
+  const h = (p: string, on: string) => ws.filter((w: any) => w.presence === p && w.on === on).reduce((a: number, w: any) => a + (w.end - w.start), 0) / 3600;
+  assert.ok(h('queue', 'RTG') > 0 && h('absent', 'RTG') > 0, 'both kinds of RTG wait happen');
+  assert.ok(ws.filter((w: any) => w.presence === 'absent' && w.on === 'QC').every((w: any) => / \((broken|refuel|handover|stopped)\)$/.test(w.reason)), 'a QC is only absent when stopped');
+  console.log(`ok presence: RTG queue ${h('queue', 'RTG').toFixed(1)} h, absent ${h('absent', 'RTG').toFixed(1)} h; QC queue ${h('queue', 'QC').toFixed(1)} h, absent ${h('absent', 'QC').toFixed(1)} h`);
+}

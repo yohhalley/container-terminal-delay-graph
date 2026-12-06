@@ -97,6 +97,8 @@ export interface RTG extends Equipment {
   block: Block;
   queue: RtgRequest[];
   serving: RtgRequest | null;
+  /** Driving to another block for the request it serves (so not at that truck's block yet). */
+  changingBlock?: boolean;
 }
 
 export interface Block {
@@ -215,7 +217,16 @@ export interface WaitFact {
   order?: string;
   /** Outbound vessel visit a truck waits to load for. */
   visit?: string;
+  /**
+   * For a truck waiting on an RTG or a QC, where that machine is: 'queue' when it is there and working (serving
+   * another truck, or on its way along the block to this one), 'absent' when it is not (in another block, or
+   * stopped: broken, refuelling, handover, no crew, weather). A TOS sees this from the machines' positions and
+   * states; it still does not say who is to blame.
+   */
+  presence?: Presence;
 }
+
+export type Presence = 'queue' | 'absent';
 
 export interface WaitRecord extends Partial<WaitFact> {
   eq: Equipment;

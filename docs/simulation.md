@@ -5,7 +5,8 @@ The simulator is a discrete-event model of a transshipment terminal, written in 
 ## Engine, randomness and seeds
 
 - **Clock.** `src/sim/engine.ts` is a priority queue of callbacks ordered by time, with an insertion counter to break ties. `advanceTo(t)` runs every event up to `t`. The map interpolates movement between events, so it draws smoothly at any speed from 1× to 1200× without simulating every frame. Time is seconds from Monday 00:00 of week 1; a run covers 3 weeks.
-- **Operations stream.** `Rng` is a seeded mulberry32 generator. The berth plan, matrix, arrival delays, starting fuel levels, crane and RTG cycle times and slot choices come from one main stream, in the order events happen.
+- **Plan stream.** `Rng` is a seeded mulberry32 generator. The berth plan, matrix, arrival delays and starting fuel levels come from one main stream.
+- **Operations streams.** Handling times (QC hoist and set, RTG lifts), where a truck stops along a block, and which block and bay a box goes to draw from one stream per machine and one for the yard (`ops` and `yardRng` in `src/sim/terminal.ts`). A what-if that changes one decision then leaves every other machine's draws where they were (common random numbers), instead of shifting one shared stream for the rest of the run. That cut the noise of a 15-minute block closure about threefold. `SimConfig.opsSeed` replays the same disruptions with different operational luck (0 is the run itself); the yard-closure what-if averages over a few of these.
 - **Disruption streams.** Disruptions draw from their own streams (`src/sim/streams.ts`), keyed by the seed and what they happen to: each machine's breakdown times, repair times, refuel and handover durations (`Equipment.luck`), the storms (one weather stream), each call's stowage (one stream per vessel visit) and each shift's crew (one stream per shift). So the same machines break down at the same times whatever the terminal does about it, which makes a "what if" run comparable with the original. The same scenario, seed and blocks-per-RTG setting always give the same run, to the second.
 - **Why it matters.** The agent sidecar does not receive the browser's graph: it re-runs the same simulation headless to the app's clock and writes the same Cypher, and gets an identical graph (`server/agent.ts`). The committed stores are rebuilt the same way (`scripts/build-stores.ts`), with seed 7.
 - **Kept out of the stream.** The fault cause of a breakdown ("hydraulic leak", "spreader fault"…) is picked by hashing the stoppage id from a list for the kind of machine (a QC is electric and on rails, so no engine or tyre faults; a truck has no spreader or hoist) (`stoppageCause` in `src/graph/memory.ts`), so adding labels never changes a run.
@@ -84,10 +85,14 @@ A machine is `waiting` whenever it cannot go on without someone else. Each wait 
 |---|---|---|---|
 | QC with a box over the apron | waiting for a truck | Truck | the truck expected next |
 | QC loading | waiting for a truck with a box | Truck | the truck expected next with a box |
-| Truck at a QC | queue at QC05 | QC | the QC |
-| Truck at a block | waiting for RTG01 / RTG01 on its way | RTG | the RTG |
+| Truck at a QC, QC working | queue at QC05 | QC, `presence: queue` | the QC |
+| Truck at a QC, QC stopped | waiting for QC05 (broken) | QC, `presence: absent` | the QC |
+| Truck at a block, RTG there and working | queue for RTG01 / RTG01 on its way | RTG, `presence: queue` | the RTG |
+| Truck at a block, RTG elsewhere or stopped | waiting for RTG01 (in another block) / RTG01 coming from another block / waiting for RTG01 (refuel) | RTG, `presence: absent` | the RTG |
 | Truck with nothing to load | cargo not in yard yet | Vessel | the inbound visit bringing most of the missing boxes |
 | Truck with a box and no slot | yard full | Yard | none |
+
+**Queue or absent.** A truck waiting for an RTG or a QC also records `presence`: `queue` when that machine is there and working (serving another truck, or coming along the block to this one), `absent` when it is not (an RTG in another block or driving over from one, or the crane stopped: broken, refuelling, handover, no crew, weather). A TOS knows this from the cranes' positions and states, so it is a fact, not blame. When the crane stops, starts or changes block, the trucks queued for it close their wait and open a new one with the new presence. On grounded, seed 7, the first two days: trucks spent 85 h queueing for an RTG that was there, 21 h with it gantrying to them, 221 h waiting for one that was in or coming from another block, and 82 h for one that was stopped.
 
 ## Disruptions
 
@@ -119,6 +124,12 @@ Breakdowns, handovers, refuels, weather stops and no-crew stops only start at a 
 | **Window** (`window`) | Apply them only to breakdowns starting in [from, to): the shift report's "a spare RTG on standby this shift" (`tryShiftFix`). |
 
 **Try the fix** (`src/sim/whatif.ts`, `tryFix`) runs the same scenario and seed twice from the start: as it happened, and with the fix applied to one QC or RTG breakdown only. Disruptions come from their own streams, so both runs have the same breakdowns, storms, late vessels and crews; only what the terminal did about that stoppage differs. It compares them from the stoppage's start to 4 h after the repair, terminal-wide: moves done, machine-minutes of waiting by kind, what the waiting cost ([costs](costs.md)), boxes rolled, and moves left on each vessel alongside. Both runs together take 100–350 ms. The result opens with a verdict (`verdict()`), act or wait: the cost of waiting saved plus the late-departure penalties avoided, less what the fix costs (see [costs](costs.md)). The fix does not always pay: on grounded, seed 7, the spare RTG saved money on 4 of the 7 longest RTG breakdowns of the first two and a half days (up to about $16k and 87 more moves) and cost $500–1,500 more on the other 3, and QC cover saved a little on two of three QC breakdowns and cost a little on the third, where the trucks spread over more cranes waited longer. `test/fixes.test.ts` runs every scenario with all fixes on and checks the bookkeeping, and checks that the "as run" side of `tryFix` matches a plain run.
+
+### Closing part of the yard for maintenance
+
+`tryClosure` in `src/sim/whatif.ts` answers *"when should we close this block (or this yard row) for maintenance?"*. `SimConfig.closures` lists blocks closed between two times: nothing new is stacked there (`allocSlot` skips it), nothing is picked from there (`takeLoadOrder` skips its boxes, and a truck with only such boxes to fetch parks with *block closed for maintenance*), and moves already under way finish. When the block opens, parked trucks go back to work. For each start time (four, 3 h apart, from the shift's start in the shift report), the terminal runs from the start with the closure and without it, to 4 h after the last option, and the two are compared: extra QC, truck and RTG waiting, its cost, vessel time and boxes rolled.
+
+One changed decision still reshuffles the rest of the day a little, so each comparison is run four times with different operational luck (`opsSeed`) and the same disruptions, and the report keeps the range. A start counts as costly only when every replay agrees; otherwise it is *within the noise*. A single block for 4–6 h is usually within the noise (the yard absorbs it); a whole row is not. On grounded, seed 7, closing row B (BB1–BB6) for 6 h on Tuesday costs nothing measurable from 06:00, but about $31k ($27k to $33k) from 09:00, $18k from 12:00 and $25k from 15:00. Late-departure penalties are left out of that cost and vessel time is shown apart, because it swings much more between replays. Twenty runs take 3 to 5 s on Day 2. The agent has the same tool (`try_closure`).
 
 ## Alarms
 

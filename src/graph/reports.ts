@@ -101,6 +101,7 @@ const SIDES: CauseSide[] = ['line', 'other line', 'weather', 'terminal'];
 /** Which family a trace root belongs to. */
 function rootCause(r: { id: string; kind: string; sub: string }, visit: string): string {
   if (r.id.endsWith(':busy')) return 'busy';
+  if (r.id.endsWith(':away')) return 'away';
   if (r.kind === 'stoppage') return r.sub;
   if (r.kind === 'visit' || r.id.endsWith(':late')) return r.id.replace(/:late$/, '') === visit ? 'late arrival' : 'other vessel late';
   if (r.id === 'yard full') return 'yard full';
@@ -265,6 +266,40 @@ RETURN e.kind AS kind, labels(x)[-1] AS on, count(*) AS waits,
        sum((CASE WHEN w.end < $to THEN w.end ELSE $to END - CASE WHEN w.start > $from THEN w.start ELSE $from END) / 60.0) AS minutes
 ORDER BY minutes DESC`;
 
+// Truck time in the shift that was not work, by cause, from the observed facts alone: what each truck was
+// waiting on (an RTG or a QC, and whether that machine was there serving another truck or not there at all,
+// cargo, a full yard), waits still open included, and its own stoppages.
+const Q_SHIFT_TRUCK_WAITS = `MATCH (t:Truck)-[w:WAITED_ON|WAITING_ON]->()
+WITH w, coalesce(w.start, w.since) AS s0, coalesce(w.end, $now) AS s1
+WHERE s0 < $to AND s1 > $from
+WITH w.on AS on, coalesce(w.presence, '') AS presence,
+     (CASE WHEN s1 < $to THEN s1 ELSE $to END - CASE WHEN s0 > $from THEN s0 ELSE $from END) / 60.0 AS m
+RETURN on, presence, count(*) AS waits, sum(m) AS minutes ORDER BY minutes DESC`;
+
+const Q_SHIFT_TRUCK_STOPS = `MATCH (t:Truck)-[:HAD]->(s:Stoppage)
+WITH s, coalesce(s.end, $now) AS s1 WHERE s.start < $to AND s1 > $from
+RETURN s.kind AS kind, count(*) AS n,
+       sum((CASE WHEN s1 < $to THEN s1 ELSE $to END - CASE WHEN s.start > $from THEN s.start ELSE $from END) / 60.0) AS minutes
+ORDER BY minutes DESC`;
+
+const Q_TRUCKS = `MATCH (t:Truck) RETURN count(t) AS n`;
+
+/** One line of the truck breakdown: a wait (on + presence) or a stoppage of the trucks themselves. */
+export interface TruckCause {
+  key: string;
+  label: string;
+  n: number;
+  minutes: number;
+}
+
+export function truckWaitLabel(on: string, presence: string): string {
+  if (on === 'RTG') return presence === 'queue' ? 'Queueing for an RTG (at the block, serving another truck)' : presence === 'absent' ? 'Waiting for an RTG (not at the block, or stopped)' : 'Waiting for an RTG';
+  if (on === 'QC') return presence === 'absent' ? 'Waiting for a QC (stopped)' : 'Queueing at a QC';
+  if (on === 'Vessel') return 'Waiting for cargo (box not in the yard yet)';
+  if (on === 'Yard') return 'Yard full';
+  return `Waiting (${on})`;
+}
+
 const Q_SHIFT_ALARMS = `MATCH (a:Alarm) WHERE a.at >= $from AND a.at < $to RETURN a.kind AS kind, count(*) AS n ORDER BY n DESC`;
 
 export interface ShiftReport {
@@ -283,6 +318,8 @@ export interface ShiftReport {
   byKind: { kind: string; n: number; hours: number; cost: number }[];
   delayCost: number;
   waits: { kind: string; on: string; waits: number; minutes: number }[];
+  /** Truck time lost in the shift, by cause (waits by what for and where that machine was; stoppages by kind). */
+  truck: { fleet: number; hours: number; causes: TruckCause[] };
   alarms: { kind: string; n: number }[];
   queries: ReportQuery[];
 }
@@ -325,6 +362,14 @@ export async function buildShiftReport(relate: RelateClient, n: number, now: num
   }
   const byKind = [...kinds.values()].sort((a, b) => b.cost - a.cost);
   const waits = (await rows(relate, Q_SHIFT_WAITS, p, queries, 'waiting by machine and what for')).map((r) => ({ kind: String(r.kind), on: String(r.on), waits: Number(r.waits), minutes: Number(r.minutes) }));
+  const tw = await rows(relate, Q_SHIFT_TRUCK_WAITS, p, queries, 'truck waiting by cause (queue or absent)');
+  const ts = await rows(relate, Q_SHIFT_TRUCK_STOPS, p, queries, 'truck stoppages');
+  const [fl] = await rows(relate, Q_TRUCKS, {}, queries, 'truck fleet');
+  const truckCauses: TruckCause[] = [
+    ...tw.map((r) => ({ key: `${r.on}:${r.presence}`, label: truckWaitLabel(String(r.on), String(r.presence)), n: Number(r.waits), minutes: Number(r.minutes) })),
+    ...ts.map((r) => ({ key: `stop:${r.kind}`, label: String(r.kind), n: Number(r.n), minutes: Number(r.minutes) })),
+  ].sort((a, b) => b.minutes - a.minutes);
+  const truck = { fleet: Number(fl?.n ?? 0), hours: (Number(fl?.n ?? 0) * (to - from)) / 3600, causes: truckCauses };
   const alarms = (await rows(relate, Q_SHIFT_ALARMS, p, queries, 'alarms')).map((r) => ({ kind: String(r.kind), n: Number(r.n) }));
   return {
     n,
@@ -342,6 +387,7 @@ export async function buildShiftReport(relate: RelateClient, n: number, now: num
     byKind,
     delayCost: byKind.reduce((a, k) => a + k.cost, 0),
     waits,
+    truck,
     alarms,
     queries,
   };

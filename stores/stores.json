@@ -8,36 +8,36 @@
       "name": "Grounded",
       "file": "stores/grounded",
       "until": "Week 1 Thu 00:00",
-      "nodes": 51670,
-      "relationships": 160624,
-      "inferredWaits": 14818,
-      "alarms": 639,
-      "breakdowns": 119,
-      "sizeMB": 6
+      "nodes": 51631,
+      "relationships": 162980,
+      "inferredWaits": 15929,
+      "alarms": 594,
+      "breakdowns": 121,
+      "sizeMB": 6.3
     },
     {
       "scenario": "overlap",
       "name": "Stress: berth overlap",
       "file": "stores/overlap",
       "until": "Week 1 Thu 00:00",
-      "nodes": 86181,
-      "relationships": 259434,
-      "inferredWaits": 22423,
-      "alarms": 895,
-      "breakdowns": 139,
-      "sizeMB": 9.3
+      "nodes": 86170,
+      "relationships": 263686,
+      "inferredWaits": 24265,
+      "alarms": 883,
+      "breakdowns": 134,
+      "sizeMB": 9.7
     },
     {
       "scenario": "heavy",
       "name": "Stress: heavy disruption",
       "file": "stores/heavy",
       "until": "Week 1 Thu 00:00",
-      "nodes": 52168,
-      "relationships": 159589,
-      "inferredWaits": 14737,
-      "alarms": 727,
-      "breakdowns": 226,
-      "sizeMB": 5.9
+      "nodes": 52198,
+      "relationships": 161831,
+      "inferredWaits": 15777,
+      "alarms": 767,
+      "breakdowns": 224,
+      "sizeMB": 6.2
     }
   ]
 }

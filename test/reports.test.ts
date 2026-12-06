@@ -29,6 +29,11 @@ const simMoves = sim.completedOrders.filter((o) => o.completed !== null && o.com
 assert.equal(sr.moves, simMoves, 'shift moves match the simulator');
 assert.ok(sr.revenue > 0 && sr.delayCost > 0 && sr.byKind.length > 0 && sr.stoppages.length > 0);
 assert.ok(sr.complete);
+// Truck time by cause: waits on an RTG or QC are split by whether that machine was there (queue) or not.
+assert.ok(sr.truck.fleet > 0 && sr.truck.causes.some((c) => c.key === 'RTG:queue') && sr.truck.causes.some((c) => c.key === 'RTG:absent'), 'truck breakdown splits queue and absent');
+const lostH = sr.truck.causes.reduce((a, c) => a + c.minutes, 0) / 60;
+assert.ok(lostH > 0 && lostH < sr.truck.hours, 'truck time lost is part of the truck-hours');
+console.log(`shift ${n + 1} trucks: ${sr.truck.causes.slice(0, 4).map((c) => `${c.label} ${(c.minutes / 60).toFixed(1)} h`).join('; ')}`);
 console.log(`shift ${n + 1}: ${sr.moves} moves, ${Math.round(sr.revenue)} earned, ${Math.round(sr.delayCost)} cost of delays, top cause ${sr.byKind[0].kind}`);
 
 // Vessel reports: the hours past the window are split over the sides without loss, and what the terminal owes

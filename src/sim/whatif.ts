@@ -7,6 +7,7 @@ import { Terminal } from './terminal.ts';
 import type { SimConfig } from './config.ts';
 import { addCost, machineCost, spareRtgCost, ZERO_COST, type Cost, type MachineKind } from '../graph/cost.ts';
 import { COMMERCIAL } from '../graph/commercial.ts';
+import { simClock } from '../graph/export.ts';
 
 export interface RunStats {
   /** Moves completed from the stoppage's start to the horizon. */
@@ -198,4 +199,127 @@ export function tryShiftFix(cfg: Partial<SimConfig>, policy: 'spare RTG' | 'QC c
   v.headline = v.headline.replace('a spare RTG for the shift', 'a spare RTG on standby all shift').replace('covering the QCs', 'covering broken QCs');
   if (!isQc) v.fixCostNote = v.fixCostNote.replace('spare RTG and driver for', 'spare RTG and driver on standby for');
   return { policy, from, to, horizon, breakdowns, asRun: a, withFix: b, verdict: v };
+}
+
+// ------------------------------------------------------------------------------ closing a yard block
+
+export interface ClosureOption {
+  from: number;
+  to: number;
+  /** Averages over the replays, against the run with the block open: extra machine-hours of waiting, etc. */
+  extraWaitH: { QC: number; Truck: number };
+  vesselLostH: number;
+  extraRolled: number;
+  movesLost: number;
+  /**
+   * What the closure costs the terminal: the cost of the extra machine waiting (crews, fuel, QC moves lost).
+   * Late-departure penalties are left out: vessel time is shown apart, as it swings much more between replays.
+   */
+  cost: number;
+  /** The cheapest and dearest replay, to show how sure the average is. */
+  costLow: number;
+  costHigh: number;
+  /** Boxes in the block when it closes, and how many of those are due out on a vessel arriving before it reopens. */
+  boxes: number;
+  dueOut: number;
+}
+
+export interface ClosureResult {
+  /** The block, or the first and last of a section. */
+  block: string;
+  hours: number;
+  /** Compared from the earliest start to the horizon, the same stretch for every option. */
+  from: number;
+  horizon: number;
+  replays: number;
+  options: ClosureOption[];
+  best: number;
+  headline: string;
+}
+
+/**
+ * "When should we close this block for maintenance?" For each start time, re-runs the terminal from the start
+ * with the block closed for `hours` and with it open, to the same horizon (the last option's end plus
+ * `afterH`), and compares them: extra waiting, vessel time, boxes rolled and what that costs. Disruptions are
+ * the same in every run (breakdowns, storms, vessels); operational luck is not quite (one decision changed
+ * shifts later draws), so each comparison is averaged over `replays` replays with different operational
+ * luck, and the spread is kept.
+ */
+export function tryClosure(cfg: Partial<SimConfig>, blocks: string | string[], hours: number, starts: number[], afterH = 4, replays = 4): ClosureResult {
+  const ids = Array.isArray(blocks) ? blocks : [blocks];
+  const block = ids.length > 1 ? `${ids[0]}–${ids[ids.length - 1]}` : ids[0];
+  const base = { ...cfg, fixes: { qcCover: false, rtgCover: false, spareRtgs: 0, minRepairMin: 30, only: null }, closures: [] };
+  const from = Math.min(...starts);
+  const horizon = Math.max(...starts) + (hours + afterH) * 3600;
+  const spanH = (horizon - from) / 3600;
+  type One = { cost: number; qc: number; truck: number; vessel: number; rolled: number; moves: number; boxes: number; dueOut: number };
+  const runs: One[][] = starts.map(() => []);
+  for (let k = 0; k < replays; k++) {
+    const openSim = new Terminal({ ...base, opsSeed: k });
+    openSim.advanceTo(horizon);
+    const open = stats(openSim, from);
+    starts.forEach((s, i) => {
+      const sim = new Terminal({ ...base, opsSeed: k, closures: ids.map((b) => ({ block: b, from: s, to: s + hours * 3600 })) });
+      sim.advanceTo(s);
+      const boxes = sim.blocks.filter((x) => ids.includes(x.id)).reduce((n, b) => n + b.bayCount.reduce((a, c) => a + c, 0), 0);
+      const dueOut = sim.visits.filter((v) => v.state !== 'gone' && v.eta < s + hours * 3600).flatMap((v) => v.outbound).filter((c) => c.loc === 'yard' && !!c.block && ids.includes(c.block.id)).length;
+      sim.advanceTo(horizon);
+      const run = stats(sim, from);
+      const v = verdict(open, run, true, block, hours, spanH);
+      runs[i].push({
+        cost: -v.waitingSaved,
+        qc: (run.waitMin.QC - open.waitMin.QC) / 60,
+        truck: (run.waitMin.Truck + run.waitMin.RTG - open.waitMin.Truck - open.waitMin.RTG) / 60,
+        vessel: -v.vesselSavedH,
+        rolled: run.rolled - open.rolled,
+        moves: open.moves - run.moves,
+        boxes,
+        dueOut,
+      });
+    });
+  }
+  const avg = (xs: One[], f: (x: One) => number) => xs.reduce((a, x) => a + f(x), 0) / xs.length;
+  const options = starts.map((s, i): ClosureOption => {
+    const r = runs[i];
+    return {
+      from: s,
+      to: s + hours * 3600,
+      extraWaitH: { QC: avg(r, (x) => x.qc), Truck: avg(r, (x) => x.truck) },
+      vesselLostH: avg(r, (x) => x.vessel),
+      extraRolled: avg(r, (x) => x.rolled),
+      movesLost: avg(r, (x) => x.moves),
+      cost: avg(r, (x) => x.cost),
+      costLow: Math.min(...r.map((x) => x.cost)),
+      costHigh: Math.max(...r.map((x) => x.cost)),
+      boxes: r[0].boxes,
+      dueOut: r[0].dueOut,
+    };
+  });
+  const best = options.reduce((bi, o, i) => (o.cost < options[bi].cost ? i : bi), 0);
+  const o = options[best];
+  const money = (x: number) => (x < 0 ? '-' : '') + fmt$(x);
+  const at = (t: number) => simClock(t).slice(7);
+  const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}` : xs[0]);
+  const range = (x: ClosureOption) => `${money(x.costLow)} to ${money(x.costHigh)}`;
+  // A cost counts only when every replay agrees it is a cost; otherwise it is within the noise.
+  const real = (x: ClosureOption) => x.costLow > 0;
+  const costly = options.filter(real).sort((x, y) => y.cost - x.cost);
+  const what = (x: ClosureOption) =>
+    [
+      `${fmtH(x.extraWaitH.QC)} ${x.extraWaitH.QC >= 0 ? 'more' : 'less'} QC waiting`,
+      `${fmtH(x.extraWaitH.Truck)} ${x.extraWaitH.Truck >= 0 ? 'more' : 'less'} truck and RTG waiting`,
+      Math.abs(x.vesselLostH) >= 0.1 ? `${fmtH(x.vesselLostH)} of vessel time ${x.vesselLostH >= 0 ? 'lost' : 'gained'}` : '',
+      x.extraRolled >= 0.5 ? `${Math.round(x.extraRolled)} more boxes rolled` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+  let headline: string;
+  if (!costly.length) headline = `Closing ${block} for ${hours} h costs nothing we can measure at any of these starts: every replay range includes zero, so pick the one that suits the maintenance crew.`;
+  else if (costly.length === options.length)
+    headline = `Close ${block} at ${at(o.from)}: ${hours} h then costs about ${money(o.cost)} (${range(o)}), the least of these starts. The dearest is ${at(costly[0].from)} at about ${money(costly[0].cost)} (${what(costly[0])}).`;
+  else {
+    const ok = options.filter((x) => !real(x)).map((x) => at(x.from));
+    headline = `Avoid closing ${block} at ${list(costly.map((x) => at(x.from)))}: about ${money(costly[0].cost)}${costly.length > 1 ? ` at ${at(costly[0].from)}` : ''} (${range(costly[0])}; ${what(costly[0])}). Close it at ${list(ok)} instead: there the cost is within the noise.`;
+  }
+  return { block, hours, from, horizon, replays, options, best, headline };
 }
