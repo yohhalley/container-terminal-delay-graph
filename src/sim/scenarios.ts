@@ -74,8 +74,9 @@ export const LAYOUTS: TerminalLayout[] = [
       'Shaped like APM Terminals Valencia: a long strip about 370 m deep, with a main quay of 1.5 km along its west side (3 berths, 9 QCs) and, at the southern tip, a 380 m quay turned back inland on a diagonal (1 berth, 5 QCs). The yard is 8 blocks deep in 6 sections, cut on the diagonal at its south end. No gate or rail yet.',
     overrides: {
       quays: [
-        { name: 'Main quay', qcs: [3, 3, 3], berthLength: 500, turnDeg: 0 },
+        // Drawn as on a map with the water to the north: the southern tip at the left, so the south quay comes first.
         { name: 'South quay', qcs: [5], berthLength: 380, turnDeg: 132 },
+        { name: 'Main quay', qcs: [3, 3, 3], berthLength: 500, turnDeg: 0 },
       ],
       yardRows: 8,
       yardCols: 6,

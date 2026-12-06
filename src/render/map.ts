@@ -124,10 +124,12 @@ export class MapRenderer {
     const b = L.bend;
     const band = GEOM.backRoadY + 22;
     c.fillStyle = COLORS.water;
-    c.fillRect(-4000, -4000, L.width + 8000, 8000);
+    c.fillRect(-8000, -4000, L.width + 16000, 8000);
     c.save();
     c.beginPath();
-    c.rect(-4000, -4000, b.xc + 4000, 8000);
+    // The main quay's side of the corner
+    if (b.side === 1) c.rect(-4000, -4000, b.xc + 4000, 8000);
+    else c.rect(b.xc, -4000, L.width + 4000 - b.xc, 8000);
     c.clip();
     this.drawWorld(opts, px);
     c.restore();
@@ -135,7 +137,8 @@ export class MapRenderer {
     c.save();
     c.transform(...turnedTransform(b));
     c.beginPath();
-    c.rect(b.xEnd, -800, b.x1 + 60 - b.xEnd, 800 + band);
+    const far = b.xFar + b.side * 60;
+    c.rect(Math.min(b.xEnd, far), -800, Math.abs(far - b.xEnd), 800 + band);
     c.clip();
     this.drawWorld(opts, px);
     c.restore();
@@ -202,10 +205,11 @@ export class MapRenderer {
     const t = sim.now;
     const bend = L.bend;
     // With a turned quay the quay line runs on to its end (each part is clipped to where it is drawn).
-    const quayEnd = bend ? bend.x1 + 60 : L.width;
+    const quayStart = bend && bend.side === -1 ? bend.xFar - 60 : 0;
+    const quayEnd = bend && bend.side === 1 ? bend.xFar + 60 : L.width;
     if (bend) {
       c.fillStyle = COLORS.land;
-      c.fillRect(-4000, 0, quayEnd + 4000, 8000);
+      c.fillRect(quayStart - 4000, 0, quayEnd - quayStart + 8000, 8000);
     }
 
     // Water
@@ -218,11 +222,11 @@ export class MapRenderer {
 
     // Apron and quay edge
     c.fillStyle = COLORS.apron;
-    c.fillRect(0, 0, quayEnd, GEOM.backRoadY - 8);
+    c.fillRect(quayStart, 0, quayEnd - quayStart, GEOM.backRoadY - 8);
     c.strokeStyle = COLORS.quayEdge;
     c.lineWidth = 2 * px;
     c.beginPath();
-    c.moveTo(0, 0);
+    c.moveTo(quayStart, 0);
     c.lineTo(quayEnd, 0);
     c.stroke();
 
@@ -252,7 +256,7 @@ export class MapRenderer {
     L.lanes.forEach((y, i) => {
       // With a turned quay the apron lane and back road run on along it, and yard lanes end where their row does.
       const quaySide = bend && y <= GEOM.backRoadY;
-      c.moveTo(quaySide ? 0 : L.connectors[0], y);
+      c.moveTo(quaySide ? quayStart : L.laneStarts[i], y);
       c.lineTo(quaySide ? quayEnd : L.laneEnds[i], y);
     });
     for (const x of L.connectors) {
@@ -296,7 +300,7 @@ export class MapRenderer {
     // Vessels alongside, and the ones waiting at anchorage
     for (const v of sim.visits) this.drawVessel(v, t, px);
     sim.anchorage.forEach((v, k) => {
-      const x = L.quayX0 + k * 150;
+      const x = (bend && bend.side === -1 ? bend.xc : L.quayX0) + k * 150;
       const y = L.waterY + 10;
       c.fillStyle = '#3d4451';
       c.globalAlpha = 0.85;

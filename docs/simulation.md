@@ -30,15 +30,15 @@ The **Layout** menu in the header (or `?layout=valencia` in the URL) switches to
 
 | Part | Valencia | Notes |
 |---|---|---|
-| Footprint | a strip about 370 m deep along a 1.5 km quay, its southern end cut on a diagonal | Follows the outline of APM Terminals Valencia: the long west side is the main quay; at the southern tip the quay turns about 132° back inland, along the short south-east side. |
+| Footprint | a strip about 370 m deep along a 1.5 km quay, its southern end cut on a diagonal | Follows the outline of APM Terminals Valencia, drawn with the water (west) at the top: the long west side is the main quay; at the southern tip, on the left, the quay turns about 132° back inland, along the short south-east side. |
 | Quays | a main quay with 3 berths of 500 m (3 QCs each) and a south quay with 1 berth of 380 m (5 QCs): `QC01`–`QC14` | A QC only moves between berths of its own quay, also when it covers a broken QC. A vessel takes the free berth with the most QCs. |
-| Yard | 8 rows × 6 sections of 33-bay blocks (`BA1`…`BH5`), cut on the diagonal: 46 blocks | The last section gets shorter row by row (and the two bottom rows have five), so no block reaches under the south quay's apron and back road. RTGs at two blocks each; crews scale with the fleet. |
-| Trucks | 70 (5 per QC) | Trucks for the south quay drive along the main quay's apron or back road and round the corner. The fuel station is at the north end. |
+| Yard | 8 rows × 6 sections of 33-bay blocks (`BA1`…`BH6`), cut on the diagonal: 46 blocks | The first section (left) gets shorter row by row (and the two bottom rows have five), so no block reaches under the south quay's apron and back road. RTGs at two blocks each; crews scale with the fleet. |
+| Trucks | 70 (5 per QC) | Trucks for the south quay drive along the main quay's apron or back road and round the corner. The fuel station is at the north end (right). |
 | Services | 19 a week on grounded, 22 on berth overlap (14/9 of the classic count) | Keeps anchorage waits and alarms per QC close to the classic layout's over seeds 7, 11 and 23. |
 
-![The Valencia layout: the main quay along the top, the south quay turned back inland at the right, the yard cut on the diagonal](valencia-layout.png)
+![The Valencia layout: the main quay along the top, the south quay turned back inland at the left, the yard cut on the diagonal](valencia-layout.png)
 
-The sim keeps every quay on one line along x; only the map turns the south quay (`drawn` in `src/sim/layout.ts`): past the main quay's end the quay line goes round a corner centred inland, then on along the turned quay. Distances along the quay are the sim's, except in the corner, where inner lanes are drawn a little shorter. Gate and rail are not modelled yet: no external trucks or trains add to the yard's work.
+The sim keeps every quay on one line along x; only the map turns the south quay (`drawn` in `src/sim/layout.ts`): before the main quay's start the quay line goes round a corner centred inland, then on along the turned quay (`QuaySpec.turnDeg`; a turned first quay is drawn at the left, a turned last quay at the right). Distances along the quay are the sim's, except in the corner, where inner lanes are drawn a little shorter. Gate and rail are not modelled yet: no external trucks or trains add to the yard's work.
 
 ## Weekly services, berth plan and transshipment matrix
 

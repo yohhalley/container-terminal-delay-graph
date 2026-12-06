@@ -16,7 +16,7 @@ const cfg = { ...scenarioConfig('grounded', 7, 2, 'valencia'), fixes: { qcCover:
 const sim = new Terminal(cfg);
 const L = sim.layout;
 assert.equal(L.quays.length, 2);
-assert.deepEqual(L.berths.map((b) => [b.quay, b.qcs]), [[0, 3], [0, 3], [0, 3], [1, 5]]);
+assert.deepEqual(L.berths.map((b) => [b.quay, b.qcs]), [[0, 5], [1, 3], [1, 3], [1, 3]]);
 assert.equal(sim.qcs.length, 14);
 assert.equal(sim.trucks.length, 70);
 // 8 rows of 6 sections, the south end cut on the diagonal: full rows at the top, shorter ones further inland.
@@ -29,24 +29,28 @@ assert.ok(sim.rtgs.length >= 22);
 assert.equal(runKey('grounded', 7, 2, 'valencia'), 'valencia/7/2');
 // Drawn: the main quay runs along x; the south quay turns back inland (down and to the left) at the tip.
 const b = L.bend!;
-assert.ok(b && Math.abs((b.phi * 180) / Math.PI - 132) < 0.01);
-assert.deepEqual(drawn(L, { x: b.xc - 5, y: 26 }), { x: b.xc - 5, y: 26 });
-const s0 = drawn(L, { x: L.berths[3].x0, y: 0 });
-const s1 = drawn(L, { x: L.berths[3].x1, y: 0 });
-assert.ok(s1.x < s0.x && s1.y > s0.y + 200, 'the south quay runs inland, away from the main quay');
-// Its water side is outside the yard: a point off its edge is further from the yard than the edge.
-const off = drawn(L, { x: (L.berths[3].x0 + L.berths[3].x1) / 2, y: -40 });
-const edge = drawn(L, { x: (L.berths[3].x0 + L.berths[3].x1) / 2, y: 0 });
-assert.ok(off.x > edge.x, 'vessels lie off the south quay, away from the yard');
-// No yard block reaches under the south quay's apron band.
+assert.ok(b && b.side === -1 && Math.abs((b.phi * 180) / Math.PI - 132) < 0.01);
+// As on a map with the water to the north: the main quay along the top, the southern tip at the left, where
+// the south quay turns back inland (down and to the right).
+const south = L.berths[0];
+assert.deepEqual(drawn(L, { x: b.xc + 5, y: 26 }), { x: b.xc + 5, y: 26 });
+const near = drawn(L, { x: south.x1, y: 0 });
+const far = drawn(L, { x: south.x0, y: 0 });
+assert.ok(near.x < L.berths[1].x0, 'the tip is at the left end of the main quay');
+assert.ok(far.x > near.x && far.y > near.y + 200, 'the south quay runs inland, away from the main quay');
+// Its water side is outside the yard: vessels lie off its edge, to the lower left.
+const m = (south.x0 + south.x1) / 2;
+assert.ok(drawn(L, { x: m, y: -40 }).x < drawn(L, { x: m, y: 0 }).x, 'vessels lie off the south quay, away from the yard');
+// No yard block reaches under the south quay's apron band (its back road is the line a-d).
+const a = drawn(L, { x: m, y: 64 });
+const d = drawn(L, { x: m + 1, y: 64 });
+const sideOf = (p: { x: number; y: number }) => Math.sign((d.x - a.x) * (p.y - a.y) - (d.y - a.y) * (p.x - a.x));
+const yardSide = sideOf({ x: b.xc + 300, y: 200 });
 for (const blk of sim.blocks) {
-  const corner = { x: blk.geom.x0 + blk.geom.length, y: blk.geom.laneY };
-  const m = (L.berths[3].x0 + L.berths[3].x1) / 2;
-  const a = drawn(L, { x: m, y: 64 });
-  const d = drawn(L, { x: m + 1, y: 64 });
-  const cross = (d.x - a.x) * (corner.y - a.y) - (d.y - a.y) * (corner.x - a.x);
-  assert.ok(cross < 0 === ((d.x - a.x) * (b.R - a.y) - (d.y - a.y) * (b.xc - 200 - a.x) < 0), `${blk.id} stays on the yard side of the south quay's back road`);
+  for (const p of [{ x: blk.geom.x0, y: blk.geom.y0 }, { x: blk.geom.x0, y: blk.geom.laneY }]) assert.equal(sideOf(p), yardSide, `${blk.id} stays on the yard side of the south quay's back road`);
 }
+// Every lane reaches every connector.
+for (const cx of L.connectors) L.lanes.forEach((_, i) => assert.ok(cx >= L.laneStarts[i] - 0.5 && cx <= L.laneEnds[i] + 0.5));
 
 // Three days: QCs only ever work vessels on their own quay, also when covering a broken QC.
 const quayOf = (berth: number) => L.berths[berth].quay;

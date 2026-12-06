@@ -41,9 +41,10 @@ export interface QuaySpec {
   /** Length of each of its berths, in metres; cfg.berthLength when left out. */
   berthLength?: number;
   /**
-   * Turned inland from the quay before it by this many degrees, at a rounded corner (Valencia's short quay
-   * turns about 132° from the main quay at the terminal's southern tip). Only the last quay can turn. The sim
-   * keeps every quay on one line along x; the map draws the turn.
+   * Turned back inland from the main quay by this many degrees, at a rounded corner (Valencia's short quay
+   * turns about 132° from the main quay at the terminal's southern tip). Only the first quay (turning at the
+   * main quay's start, drawn at the left) or the last (at its end) can turn. The sim keeps every quay on one
+   * line along x; the map draws the turn.
    */
   turnDeg: number;
 }
