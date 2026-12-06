@@ -27,6 +27,10 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 let sim = makeSim();
 let playing = true;
+/** While the demo day is being built, the clock is held and Play does nothing. */
+let building = false;
+// The app opens on the demo day (a day of history already simulated and in the graph); ?fresh starts at Day 1 00:00.
+const startWithDemoDay = !new URLSearchParams(location.search).has('fresh');
 let speed = Number($<HTMLSelectElement>('speed').value);
 let selected: string | null = null;
 let highlight = new Set<string>();
@@ -106,7 +110,7 @@ function renderGraphStatus(): void {
   el.textContent = `relate graph at ${simClock(graph.syncedTo)} · ${graph.totals.nodes.toLocaleString()} nodes · ${graph.totals.rels.toLocaleString()} relationships${last ? ` · last sync ${last.statements} statements in ${last.ms.toFixed(0)} ms` : ''}`;
 }
 graph.onSync = renderGraphStatus;
-graph.reset(sim);
+if (!startWithDemoDay) graph.reset(sim);
 setInterval(() => graph.sync(), 1500);
 
 function makeSim(): Terminal {
@@ -374,35 +378,38 @@ function startOver(): void {
 }
 $('restart').addEventListener('click', () => {
   building = false;
-  $('demo-week').textContent = 'Demo week';
+  $('demo-day').textContent = 'Demo day';
   startOver();
   graph.reset(sim);
 });
 
-// Demo week: the grounded scenario at seed 7, simulated through all of Week 1 with its graph built, then paused
-// on Week 2 Monday 00:00. The simulation is deterministic, so this is the same week every time (and the same as
-// stores/demo-week, built by npm run stores:week).
-let building = false;
-async function loadDemoWeek(): Promise<void> {
+// Demo day: the grounded scenario at seed 7, simulated through Day 1 (Week 1 Monday) with its graph built, so the
+// app opens with a day of history: shift reports, vessel progress, alarms and incidents to look at right away.
+// The simulation is deterministic, so this is the same day every time (and the same graph as stores/demo-day,
+// built by npm run stores:day). It runs on startup and from the Demo day button; then the clock carries on.
+const DEMO_DAY_S = 86400;
+async function loadDemoDay(): Promise<void> {
   if (building) return;
   $<HTMLSelectElement>('scenario').value = 'grounded';
   $<HTMLInputElement>('seed').value = '7';
   $<HTMLSelectElement>('bpr').value = '2';
+  const wasPlaying = playing;
   if (playing) togglePlay();
   building = true;
   startOver();
-  const btn = $('demo-week');
+  const btn = $('demo-day');
   const t0 = performance.now();
-  await graph.resetTo(sim, 7 * 86400, 6 * 3600, (share) => (btn.textContent = `Building week… ${Math.round(share * 100)}%`));
+  await graph.resetTo(sim, DEMO_DAY_S, 3 * 3600, (share) => (btn.textContent = `Loading day… ${Math.round(share * 100)}%`));
   if (!building) return; // restarted meanwhile
   building = false;
-  btn.textContent = 'Demo week';
-  console.info(`Demo week built in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  btn.textContent = 'Demo day';
+  console.info(`Demo day built in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   lastAlarmRender = '';
   updatePanels();
+  if (wasPlaying && !playing) togglePlay();
 }
-$('demo-week').addEventListener('click', () => void loadDemoWeek());
-if (new URLSearchParams(location.search).get('demo') === 'week') void loadDemoWeek();
+$('demo-day').addEventListener('click', () => void loadDemoDay());
+if (startWithDemoDay) void loadDemoDay();
 $('fit').addEventListener('click', () => renderer.fit());
 function setSched(open: boolean): void {
   schedOpen = open;
