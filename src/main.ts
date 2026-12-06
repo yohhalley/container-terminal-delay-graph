@@ -11,6 +11,7 @@ import { GraphSync } from './graph/client.ts';
 import { simClock } from './graph/export.ts';
 import { initAgent, initConsole, initTrace, type GraphUiContext } from './graph/ui.ts';
 import { initReports } from './graph/reports-ui.ts';
+import { initTour } from './tour.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -316,6 +317,15 @@ window.addEventListener('keydown', (e) => {
   }
 });
 $<HTMLSelectElement>('speed').addEventListener('change', (e) => (speed = Number((e.target as HTMLSelectElement).value)));
+const tour = initTour({
+  showPane,
+  setSpeed: (v) => {
+    $<HTMLSelectElement>('speed').value = String(v);
+    speed = v;
+    if (!playing) togglePlay();
+  },
+});
+$('tour-btn').addEventListener('click', () => tour.start());
 $('restart').addEventListener('click', () => {
   sim = makeSim();
   graph.reset(sim);

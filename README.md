@@ -48,6 +48,8 @@ Optional checks: `npm test` (headless two-week run with invariant checks, then t
 **The Agent tab** needs a Claude credential for the Node sidecar: `cp .env.example .env`, set `ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY_FILE`), and restart `npm run dev`. Being logged in to Claude Code on the same machine also works. Optionally set `AGENT_MODEL`. Without a credential the agent says so and everything else works.
 
 ### A three-minute tour for judges
+The app opens with a one-minute **guided tour** of the screen on the first visit. Replay it from **Tour** in the header, force it with `?tour` in the URL, or keep it away (for screenshots) with `?notour`.
+
 1. Set **Speed** to 1200× and let it run to about Day 2 (around a minute). Seed 7 is the default and is what the screenshots use.
 2. In the alarm panel, pick **Vessels** and click **Trace** on a *vessel at risk* alarm. The clock freezes, the chain is drawn on the map, and the **Delay trace** tab shows each root cause with the minutes of delay it explains, then **Like this before**: the most similar past incidents, found by vector search.
 3. Click a machine in the trace to trace it in turn, or click a breakdown (or press **Impact** with a broken RTG picked) to see who it held up downstream.
