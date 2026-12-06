@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --no-warnings test/sim.test.ts && node --experimental-strip-types --no-warnings test/graph.test.ts && node --experimental-strip-types --no-warnings test/knockon.test.ts && node --experimental-strip-types --no-warnings test/fixes.test.ts && node --experimental-strip-types --no-warnings test/reports.test.ts && node --experimental-strip-types --no-warnings test/stores.test.ts && node --experimental-strip-types --no-warnings test/layout.test.ts",
     "stores": "node --experimental-strip-types --no-warnings scripts/build-stores.ts 3",
+    "stores:week": "node --experimental-strip-types --no-warnings scripts/build-stores.ts 7 dir grounded demo-week",
     "score": "node --experimental-strip-types --no-warnings scripts/score.ts 20 2"
   },
   "devDependencies": {

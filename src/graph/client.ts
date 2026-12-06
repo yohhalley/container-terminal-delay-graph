@@ -124,6 +124,32 @@ export class GraphSync {
     this.onSync?.();
   }
 
+  /**
+   * Start over and fast-forward: run the simulation to `until`, writing the graph every `stepS` of simulated time
+   * (larger steps write the same graph in fewer, bigger batches). Used to open with a week of history.
+   */
+  async resetTo(sim: Terminal, until: number, stepS: number, onProgress: (share: number) => void): Promise<void> {
+    await this.reset(sim);
+    if (!this.ready || !this.exporter) return;
+    const gen = this.generation;
+    this.busy = true;
+    try {
+      for (let t = Math.min(until, sim.now + stepS); ; t = Math.min(until, t + stepS)) {
+        if (gen !== this.generation) return;
+        sim.advanceTo(t);
+        await this.run(this.exporter.delta(), sim.now);
+        onProgress(t / until);
+        this.onSync?.();
+        if (this.error || t >= until) break;
+      }
+    } catch (e) {
+      this.error = (e as Error).message;
+    } finally {
+      this.busy = false;
+    }
+    this.onSync?.();
+  }
+
   /** Bring the graph up to the simulation's current time. Skipped while a sync is running. */
   async sync(): Promise<void> {
     if (!this.ready || this.busy || !this.exporter || !this.sim || this.exporter.synced === this.sim.now) return;

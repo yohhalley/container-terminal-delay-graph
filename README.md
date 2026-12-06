@@ -11,7 +11,7 @@ A transshipment hub simulator with a live terminal map, built for the [Relate by
 | **Question** | *Why is this happening, which machine started it, and what will it hit next?* The cause is usually two or three machines away from the alarm. |
 | **Today** | Equipment dashboards show states (working, idle, fault) per machine. Finding the cause means radioing drivers and scrolling event logs, and by the time it is found the delay has usually spread further. |
 | **With this** | One click on the alarm traces the chain of waits back to its root (a broken RTG, a refuel at the wrong moment, a late feeder) in under a second, shows which vessels and boxes are at risk downstream, recalls similar past incidents and what was done about them, and an agent proposes the next action. |
-| **Does it work?** | Scored against the simulator's own record of what went wrong (which the graph never sees), over 9,528 alarms in three scenarios and 20 seeds: the trace names the injected cause for 88% of alarms when they fire, against 56% for blaming the nearest stopped machine. When the cause is two machines away it is 89% against 46%, three or more away 66% against 13% ([scoring](docs/scoring.md)). |
+| **Does it work?** | Scored against the simulator's own record of what went wrong (which the graph never sees), over 8,557 alarms in three scenarios and 20 seeds: the trace names the injected cause for 87% of alarms when they fire, against 53% for blaming the nearest stopped machine. When the cause is two machines away it is 89% against 46%, three or more away 64% against 14% ([scoring](docs/scoring.md)). |
 | **Value** | Every root cause and every stoppage's impact comes with a cost: an hour of a QC with work standing costs about $5,400 in labour and lost moves, an hour of a truck or RTG held up about $170 ([how](docs/costs.md)). Minutes saved per alarm are crane minutes on the quay: the decision to send a spare RTG or resequence a load happens while it still protects the vessel's departure. After the shift, the same graph answers "which incidents cost us the most" and settles delay disputes with a shipping line. |
 
 As the simulation runs, everything it does is written into **relate**, an embedded graph database running in the browser (WebAssembly). The app uses relate's graph, retrieval and agent sides together:
@@ -27,7 +27,7 @@ As the simulation runs, everything it does is written into **relate**, an embedd
 - [How the simulation works](docs/simulation.md): the terminal, weekly services and the transshipment matrix, how a box moves, waits, breakdowns, refuels, shifts, alarms, seeds and the three scenarios.
 - [The ontology](docs/ontology.md): every node and relationship type with its properties, a diagram, the mapping to TIC 4.0 terms, the inference rules and the indexes.
 - [What delays cost](docs/costs.md): labour, fuel/power and QC moves lost, the rates and their sources, and where costs show in the app.
-- [Does the graph find the right root cause?](docs/scoring.md): 9,528 alarms over three scenarios and 20 seeds, scored against the simulator's answer key and two baselines that do not use the graph.
+- [Does the graph find the right root cause?](docs/scoring.md): 8,557 alarms over three scenarios and 20 seeds, scored against the simulator's answer key and two baselines that do not use the graph.
 - [From simulator events to answers](docs/pipeline.md): how the graph is filled at each sync, how the rules infer who waited for whom, and how the delay trace, impact, retrieval and agent read it, with example Cypher run on the committed store.
 
 ## Try it
@@ -42,6 +42,8 @@ cd container-terminal-delay-graph
 npm install
 npm run dev        # open http://localhost:5173 (copies the relate engine to public/relate first)
 ```
+
+**Demo week.** For a demo with history already in place, press **Demo week** in the header (or open `http://localhost:5173/?demo=week`). It runs the grounded scenario with seed 7 through all of Week 1 and builds its graph (about a minute in the browser), then pauses on Week 2 Monday 00:00 with a full week of shift and vessel reports, alarms and incidents to explore. Press Play to carry on from there. The simulation is deterministic, so it is the same week every time, and the same graph as the committed store `stores/demo-week` (`npm run stores:week`).
 
 Optional checks: `npm test` (headless two-week run with invariant checks, then the graph export into relate on Node with the inferred waits checked against the simulator, the example queries and traces, and the committed stores; under a minute) and `npm run build` (type check and static build in `dist/`, which runs from any static file server).
 
@@ -92,7 +94,7 @@ The presets are in `src/sim/scenarios.ts`.
 
 ### Where the data lives
 - **Mode.** In the app, relate runs **in memory** (WebAssembly, in a worker), because the graph is rebuilt from a deterministic simulation as the clock runs and nothing has to outlive the tab. The agent sidecar does the same on Node.
-- **Committed stores.** So the graph can be inspected without running anything, `stores/` holds one relate **directory store** per scenario: `stores/grounded`, `stores/overlap` and `stores/heavy`, each the graph after three simulated days with seed 7 (52k to 86k nodes, 162k to 264k relationships, 6 to 10 MB). A directory store is a manifest plus Parquet files, ten times smaller than the single-file `.rl` format for the same graph, and it opens read-only. `stores/stores.json` lists what is in each. Rebuild them with `npm run stores`; `npm test` opens them, checks the counts and runs a trace and a similar-incident search on each.
+- **Committed stores.** So the graph can be inspected without running anything, `stores/` holds one relate **directory store** per scenario: `stores/grounded`, `stores/overlap` and `stores/heavy`, each the graph after three simulated days with seed 7 (52k to 86k nodes, 162k to 264k relationships, 6 to 10 MB). A directory store is a manifest plus Parquet files, ten times smaller than the single-file `.rl` format for the same graph, and it opens read-only. `stores/stores.json` lists what is in each. `stores/demo-week` is the demo week: the grounded scenario through all of Week 1 (seven days, 67k nodes, 323k relationships, 16 MB). Rebuild them with `npm run stores` and `npm run stores:week`; `npm test` opens them, checks the counts and runs a trace and a similar-incident search on each.
   ```bash
   relate serve --mcp stdio --database stores/grounded --read-only     # any MCP client, e.g. Claude Desktop
   node -e "const {Database}=require('@relate/relate'); const c=Database.open('stores/grounded', true).connect(); console.log(c.query('MATCH ()-[w:WAITED_FOR]->() RETURN w.rule AS rule, count(*) AS n').rows)"

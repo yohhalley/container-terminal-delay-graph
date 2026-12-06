@@ -33,6 +33,13 @@ for (const r of q('MATCH ()-[r]->() RETURN type(r) AS t, count(*) AS c ORDER BY 
 const done = sim.orders.filter((o) => o.completed !== null).length;
 assert.equal(Number(q('MATCH (o:WorkOrder) WHERE o.completed IS NOT NULL RETURN count(o) AS c')[0].c), done);
 assert.equal(Number(q('MATCH (a:Alarm) RETURN count(a) AS c')[0].c), sim.alarms.length);
+// Alarms in the graph follow the simulator: active ones have no until, cleared ones say when, severity kept.
+assert.equal(Number(q('MATCH (a:Alarm) WHERE a.active RETURN count(a) AS c')[0].c), sim.alarms.filter((a) => a.until === null).length, 'active alarms match');
+for (const r of q('MATCH (a:Alarm) RETURN a.id AS id, a.until AS until, a.severity AS sev')) {
+  const a = sim.alarms.find((x) => x.id === r.id)!;
+  assert.equal(r.until ?? null, a.until, `${a.id} until in the graph`);
+  assert.equal(r.sev, a.severity, `${a.id} severity in the graph`);
+}
 const t0 = performance.now();
 console.log(q(`MATCH ()-[r:WAITED_FOR]->() RETURN r.rule AS rule, count(*) AS n ORDER BY n DESC`).map((r: any) => `${r.rule} ${r.n}`));
 // Nothing the simulator knows about blame reaches the graph: every WAITED_FOR is inferred from wait facts.

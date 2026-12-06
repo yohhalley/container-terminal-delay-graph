@@ -6,7 +6,7 @@ import { MapRenderer, STATE_COLORS } from './render/map.ts';
 import { Timeline, type TimelineMode } from './render/timeline.ts';
 import { historyHtml } from './render/history.ts';
 import { matrixTable, scheduleSvg, serviceTable, type MatrixMode } from './render/schedule.ts';
-import { STOPPED_STATES, type EqKind, type EqState, type Equipment, type QC, type RTG, type Truck } from './sim/model.ts';
+import { STOPPED_STATES, type Alarm, type EqKind, type EqState, type Equipment, type QC, type RTG, type Truck } from './sim/model.ts';
 import { GraphSync } from './graph/client.ts';
 import { simClock } from './graph/export.ts';
 import { initAgent, initConsole, initTrace, type GraphUiContext } from './graph/ui.ts';
@@ -44,8 +44,8 @@ const canvas = $<HTMLCanvasElement>('map');
 const renderer = new MapRenderer(canvas, () => sim);
 const timeline = new Timeline($<HTMLCanvasElement>('timeline'), () => sim);
 const TL_NOTES: Record<TimelineMode, string> = {
-  berth: 'Rectangles: vessel stays (dashed: planned window). Lines: QCs moving along the bays, coloured by state. Red circles: alarms. Scroll to zoom time, drag to scroll; zoomed in, each activity is labelled.',
-  yard: 'Columns: yard blocks. Orange: trucks waiting for an RTG. Lines: RTGs moving along and between their blocks, coloured by state. Red circles: alarms. Scroll to zoom time, drag to scroll.',
+  berth: 'Rectangles: vessel stays (dashed: planned window). Lines: QCs moving along the bays, coloured by state. Circles: alarms (red alarm, amber warning, grey info). Scroll to zoom time, drag to scroll; zoomed in, each activity is labelled.',
+  yard: 'Columns: yard blocks. Orange: trucks waiting for an RTG. Lines: RTGs moving along and between their blocks, coloured by state. Circles: alarms (red alarm, amber warning, grey info). Scroll to zoom time, drag to scroll.',
 };
 
 // ------------------------------------------------------------ graph (relate in a worker) and its tabs
@@ -230,20 +230,36 @@ function setBerthOpen(open: boolean): void {
 }
 
 let lastAlarmRender = '';
+let alarmActiveOnly = false;
+let alarmMinSeverity = 0;
+const SEV_RANK: Record<string, number> = { info: 0, warning: 1, alarm: 2 };
+const SEV_LABEL: Record<string, string> = { info: 'Info', warning: 'Warning', alarm: 'Alarm' };
+
+/** "Day 3 15:58 → 16:21 · 23 min", or "Day 3 15:58 · active 1 h 14 min". */
+function alarmSpan(a: Alarm): string {
+  if (a.until === null) return `${fmtTime(a.at)} · active ${fmtDur(sim.now - a.at)}`;
+  const end = Math.floor(a.until / 86400) === Math.floor(a.at / 86400) ? fmtTime(a.until).slice(-5) : fmtTime(a.until);
+  return `${fmtTime(a.at)} → ${end} · ${fmtDur(a.until - a.at)}`;
+}
+
 function renderAlarms(): void {
-  const list = sim.alarms.filter((a) => alarmShown(a.kind));
-  $('alarm-count').textContent = String(list.length);
-  const shown = list.slice(-60).reverse();
-  const key = `${list.length}|${activeAlarm}|${alarmFilter}`;
+  const list = sim.alarms.filter((a) => alarmShown(a.kind) && SEV_RANK[a.severity] >= alarmMinSeverity && (!alarmActiveOnly || a.until === null));
+  const active = list.filter((a) => a.until === null).length;
+  $('alarm-count').textContent = alarmActiveOnly ? String(list.length) : `${active} active / ${list.length}`;
+  // Active alarms first (most urgent, then newest), then the cleared ones, newest first.
+  const shown = [...list.filter((a) => a.until === null).sort((a, b) => SEV_RANK[b.severity] - SEV_RANK[a.severity] || b.at - a.at), ...list.filter((a) => a.until !== null).reverse()].slice(0, 80);
+  const key = `${list.length}|${shown.map((a) => a.rev).join(',')}|${Math.floor(sim.now / 60)}|${activeAlarm}|${alarmFilter}|${alarmActiveOnly}|${alarmMinSeverity}`;
   if (key === lastAlarmRender) return;
   lastAlarmRender = key;
   $('alarms').innerHTML = shown
-    .map(
-      (a) => `<li data-id="${a.id}" class="${a.id === activeAlarm ? 'on' : ''}">
-        <a href="#" class="trace-link" data-trace="${a.id}">Trace</a><span class="when">${fmtTime(a.at)} · shift ${a.shift + 1}</span><span class="kind${a.kind === 'vessel_at_risk' ? ' hot' : ''}">${ALARM_TAG[a.kind] ?? a.kind}</span>
-        <div>${a.summary.split('.')[0]}</div>
-      </li>`,
-    )
+    .map((a) => {
+      const extra = [a.escalatedAt !== null ? `warning until ${fmtTime(a.escalatedAt).slice(-5)}` : '', a.reopened ? `came back ${a.reopened}×` : ''].filter(Boolean).join(' · ');
+      return `<li data-id="${a.id}" class="sev-${a.severity}${a.id === activeAlarm ? ' on' : ''}${a.until === null ? ' active' : ' cleared'}">
+        <a href="#" class="trace-link" data-trace="${a.id}">Trace</a><span class="sev">${SEV_LABEL[a.severity]}</span><span class="kind">${ALARM_TAG[a.kind] ?? a.kind}</span>
+        <div class="when">${alarmSpan(a)}${a.until === null ? '' : ' · cleared'} · shift ${a.shift + 1}${extra ? ` · ${extra}` : ''}</div>
+        <div>${a.summary.replace(/\.$/, '')}</div>
+      </li>`;
+    })
     .join('');
 }
 
@@ -317,6 +333,7 @@ function select(id: string | null): void {
 
 $('play').addEventListener('click', togglePlay);
 function togglePlay(): void {
+  if (building) return;
   playing = !playing;
   $('play').textContent = playing ? 'Pause' : 'Play';
 }
@@ -336,16 +353,47 @@ const tour = initTour({
   },
 });
 $('tour-btn').addEventListener('click', () => tour.start());
-$('restart').addEventListener('click', () => {
+function startOver(): void {
   sim = makeSim();
-  graph.reset(sim);
   trace.reset();
   agent.reset();
   select(null);
   activeAlarm = null;
   lastAlarmRender = '';
   renderer.fit();
+}
+$('restart').addEventListener('click', () => {
+  building = false;
+  $('demo-week').textContent = 'Demo week';
+  startOver();
+  graph.reset(sim);
 });
+
+// Demo week: the grounded scenario at seed 7 on the classic layout, simulated through all of Week 1 with its graph built, then paused
+// on Week 2 Monday 00:00. The simulation is deterministic, so this is the same week every time (and the same as
+// stores/demo-week, built by npm run stores:week).
+let building = false;
+async function loadDemoWeek(): Promise<void> {
+  if (building) return;
+  $<HTMLSelectElement>('scenario').value = 'grounded';
+  $<HTMLInputElement>('seed').value = '7';
+  $<HTMLSelectElement>('bpr').value = '2';
+  $<HTMLSelectElement>('layout').value = 'classic';
+  if (playing) togglePlay();
+  building = true;
+  startOver();
+  const btn = $('demo-week');
+  const t0 = performance.now();
+  await graph.resetTo(sim, 7 * 86400, 6 * 3600, (share) => (btn.textContent = `Building week… ${Math.round(share * 100)}%`));
+  if (!building) return; // restarted meanwhile
+  building = false;
+  btn.textContent = 'Demo week';
+  console.info(`Demo week built in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  lastAlarmRender = '';
+  updatePanels();
+}
+$('demo-week').addEventListener('click', () => void loadDemoWeek());
+if (new URLSearchParams(location.search).get('demo') === 'week') void loadDemoWeek();
 $('fit').addEventListener('click', () => renderer.fit());
 function setSched(open: boolean): void {
   schedOpen = open;
@@ -363,6 +411,14 @@ document.querySelectorAll<HTMLButtonElement>('#matrix-tabs button').forEach((b) 
     renderSchedule();
   }),
 );
+$<HTMLInputElement>('alarm-active').addEventListener('change', (e) => {
+  alarmActiveOnly = (e.target as HTMLInputElement).checked;
+  renderAlarms();
+});
+$<HTMLSelectElement>('alarm-sev').addEventListener('change', (e) => {
+  alarmMinSeverity = Number((e.target as HTMLSelectElement).value);
+  renderAlarms();
+});
 document.querySelectorAll<HTMLButtonElement>('.panel .tabs button').forEach((b) =>
   b.addEventListener('click', () => {
     alarmFilter = b.dataset.filter!;

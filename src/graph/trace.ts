@@ -112,7 +112,7 @@ RETURN v.vessel AS vessel, v.state AS state, v.delayH AS delayH, v.overdueH AS o
 
 const Q_ALARM = `MATCH (a:Alarm {id: $id})
 OPTIONAL MATCH (a)-[:RAISED_ON]->(t)
-RETURN a.kind AS kind, a.at AS at, a.summary AS summary, t.id AS on, labels(t) AS labels, t.kind AS eqKind`;
+RETURN a.kind AS kind, a.at AS at, a.summary AS summary, a.severity AS severity, a.until AS until, t.id AS on, labels(t) AS labels, t.kind AS eqKind`;
 
 // Cross-vessel: the QCs discharging a vessel whose boxes others waited for, over that stretch of time.
 const Q_VISIT_DISCHARGE = `MATCH (v:VesselVisit {id: $id})<-[:FOR_VISIT]-(o:WorkOrder)-[l:LEG {step: 'qc_discharge'}]->(q:QC)
@@ -360,8 +360,10 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     if (!a) throw new Error(`Alarm ${target.id} is not in the graph yet.`);
     const at = Number(a.at);
     title = `Alarm ${target.id}: ${ALARM_TITLE[String(a.kind)] ?? a.kind}`;
-    subtitle = `${simClock(at)} · ${String(a.summary).split('.')[0]}`;
-    addNode({ id: target.id, kind: 'alarm', sub: String(a.kind), title: `Alarm ${target.id}`, detail: String(a.summary).split('.')[0], depth: 0, lostMin: 0, from: at, to: at });
+    const text = String(a.summary).replace(/\.$/, '');
+    const until = a.until === null || a.until === undefined ? 'still active' : `cleared ${simClock(Number(a.until)).slice(-5)}`;
+    subtitle = `${a.severity ?? 'alarm'} · ${simClock(at)}, ${until} · ${text}`;
+    addNode({ id: target.id, kind: 'alarm', sub: String(a.kind), title: `Alarm ${target.id}`, detail: text, depth: 0, lostMin: 0, from: at, to: at });
     // Start from what the alarm was raised on and let the graph find the rest: the machine itself, the
     // QCs working the vessel, or the machines that worked on the order. The half hour before the alarm.
     const labels = (a.labels as string[] | null) ?? [];
