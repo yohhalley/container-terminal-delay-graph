@@ -1,7 +1,7 @@
 // Terminal geometry: quay, berths, apron lane, back road, yard blocks, connector roads and a fuel station.
 // x runs along the quay (left to right), y runs inland (water is at negative y).
 
-import { quaysOf, type SimConfig } from './config.ts';
+import { quaysOf, type QuaySpec, type SimConfig } from './config.ts';
 
 export interface Point {
   x: number;
@@ -22,16 +22,22 @@ export interface QuayGeom {
   name: string;
   x0: number;
   x1: number;
-  angleDeg: number;
+  turnDeg: number;
 }
 
 /**
- * A quay drawn turned towards the water. The sim keeps it on the same line as the others (x < joinX); the
- * map shears that part, y' = y + slope * (x - joinX), so roads stay joined at joinX.
+ * The last quay turned back inland (Valencia's south quay). The sim keeps it on the quay line, past the main
+ * quay's end `xc`. The map draws sim x from xc to xEnd as a corner bent around (xc, R), and from xEnd on as the
+ * turned quay: a rotation by phi (radians, towards inland). Distances along the quay stay the sim's, except
+ * in the corner, where the inner lanes are drawn shorter.
  */
-export interface Tilt {
-  joinX: number;
-  slope: number;
+export interface Bend {
+  xc: number;
+  R: number;
+  phi: number;
+  xEnd: number;
+  /** End of the turned quay along the quay line (sim x). */
+  x1: number;
 }
 
 export interface BlockGeom {
@@ -63,7 +69,11 @@ export interface Layout {
   lanes: number[];
   berths: BerthGeom[];
   quays: QuayGeom[];
-  tilt: Tilt | null;
+  bend: Bend | null;
+  /** x where each lane of `lanes` ends (the yard is cut on the diagonal under a turned quay). */
+  laneEnds: number[];
+  /** Map extent, in drawn coordinates. */
+  bounds: { x0: number; y0: number; x1: number; y1: number };
   blocks: BlockGeom[];
   fuelStation: Point;
   quayX0: number;
@@ -83,90 +93,151 @@ export const GEOM = {
   yardY0: 86,
 };
 
+/** Depth inland of a quay's apron and back road, kept clear of yard blocks. */
+const QUAY_BAND = GEOM.backRoadY + 22;
+
 export function buildLayout(cfg: SimConfig): Layout {
   const blockLength = cfg.blockBays * GEOM.bayLength;
   const blockWidth = cfg.blockRows * GEOM.rowWidth;
   const pitchX = blockLength + GEOM.blockGapX;
   const pitchY = blockWidth + GEOM.laneGap + GEOM.rowGap;
   const quaySpecs = quaysOf(cfg);
-  // A turned first quay sits to the left of the yard; the straight quays start where the yard does.
-  const turned = quaySpecs.length > 1 && quaySpecs[0].angleDeg !== 0 ? quaySpecs[0] : null;
-  const turnedLength = turned ? turned.qcs.length * cfg.berthLength : 0;
-  const yardX = turned ? 20 + turnedLength + 40 : 0;
+  const last = quaySpecs[quaySpecs.length - 1];
+  const turned = quaySpecs.length > 1 && last.turnDeg !== 0 ? last : null;
+  const bl = (q: QuaySpec) => q.berthLength ?? cfg.berthLength;
+
+  // Quays and berths along the quay line. A turned last quay comes after a corner of R * phi metres.
+  const R = QUAY_BAND - 6;
+  const phi = turned ? (turned.turnDeg * Math.PI) / 180 : 0;
+  const straight = quaySpecs.filter((q) => q !== turned);
+  const straightLength = straight.reduce((a, q) => a + q.qcs.length * bl(q), 0);
+  const yardWidth = GEOM.blockGapX + cfg.yardCols * pitchX;
+  const quayX0 = turned ? 20 : Math.max(20, (yardWidth - straightLength) / 2);
+  const berths: BerthGeom[] = [];
+  const quays: QuayGeom[] = [];
+  let x = quayX0;
+  let bend: Bend | null = null;
+  quaySpecs.forEach((q, qi) => {
+    if (q === turned) {
+      bend = { xc: x, R, phi, xEnd: x + R * phi, x1: 0 };
+      x = bend.xEnd + 10;
+    }
+    const qx0 = x;
+    for (const n of q.qcs) {
+      berths.push({ id: `BERTH${berths.length + 1}`, index: berths.length, x0: x, x1: x + bl(q), quay: qi, qcs: n });
+      x += bl(q);
+    }
+    quays.push({ name: q.name, x0: qx0, x1: x, turnDeg: q === turned ? q.turnDeg : 0 });
+  });
+  const quayX1 = x;
+  if (bend) (bend as Bend).x1 = x;
+  const b = bend as Bend | null;
+
+  // Under a turned quay the yard stops short of its apron band: x at most cutX(y) at depth y.
+  const cutX = (y: number): number => {
+    if (!b) return Infinity;
+    const q = drawnBend(b, { x: b.xEnd, y: QUAY_BAND });
+    const dx = Math.cos(phi) / Math.sin(phi); // along the turned quay, x per y
+    return Math.min(b.xc, q.x + (y - q.y) * dx);
+  };
 
   const connectors: number[] = [];
-  for (let c = 0; c <= cfg.yardCols; c++) connectors.push(yardX + GEOM.blockGapX / 2 + c * pitchX);
-
+  for (let c = 0; c <= cfg.yardCols; c++) connectors.push(GEOM.blockGapX / 2 + c * pitchX);
   const blocks: BlockGeom[] = [];
   const lanes: number[] = [GEOM.apronLaneY, GEOM.backRoadY];
+  const laneEnds: number[] = [b ? b.xc : connectors[connectors.length - 1], b ? b.xc : connectors[connectors.length - 1]];
   for (let r = 0; r < cfg.yardRows; r++) {
     const y0 = GEOM.yardY0 + r * pitchY;
     const laneY = y0 + blockWidth + GEOM.laneGap / 2;
+    const maxX = cutX(laneY + GEOM.laneGap / 2) - 8;
     lanes.push(laneY);
+    let end = 0;
     for (let c = 0; c < cfg.yardCols; c++) {
-      const x0 = yardX + GEOM.blockGapX + c * pitchX;
+      const x0 = GEOM.blockGapX + c * pitchX;
+      const bays = Math.min(cfg.blockBays, Math.floor((maxX - x0) / GEOM.bayLength));
+      if (bays < 8) continue; // too short a stub under the diagonal
       blocks.push({
         id: `B${String.fromCharCode(65 + r)}${c + 1}`,
         row: r,
         col: c,
         x0,
         y0,
-        length: blockLength,
+        length: bays * GEOM.bayLength,
         width: blockWidth,
-        bays: cfg.blockBays,
+        bays,
         bayLength: GEOM.bayLength,
         laneY,
         rtgY: y0 + blockWidth / 2 + GEOM.laneGap / 4,
       });
+      end = x0 + bays * GEOM.bayLength + GEOM.blockGapX / 2;
     }
+    laneEnds.push(end);
   }
-
-  const nBerths = quaySpecs.reduce((a, q) => a + q.qcs.length, 0);
-  const quayLength = nBerths * cfg.berthLength;
-  const width = Math.max(connectors[connectors.length - 1] + GEOM.blockGapX / 2, turned ? connectors[0] - turnedLength + quayLength + 20 : 0);
-  const quayX0 = turned ? connectors[0] - turnedLength : Math.max(20, (width - quayLength) / 2);
-  const berths: BerthGeom[] = [];
-  const quays: QuayGeom[] = [];
-  let x = quayX0;
-  quaySpecs.forEach((q, qi) => {
-    const qx0 = x;
-    for (const n of q.qcs) {
-      berths.push({ id: `BERTH${berths.length + 1}`, index: berths.length, x0: x, x1: x + cfg.berthLength, quay: qi, qcs: n });
-      x += cfg.berthLength;
-    }
-    quays.push({ name: q.name, x0: qx0, x1: x, angleDeg: qi === 0 && turned ? q.angleDeg : 0 });
-  });
+  // Connectors (roads across the rows) only where every lane reaches.
+  const reach = Math.min(...laneEnds);
+  const usable = connectors.filter((cx) => cx <= reach + 0.5);
 
   const height = GEOM.yardY0 + cfg.yardRows * pitchY + 10;
-  return {
+  const width = b ? b.xc : connectors[connectors.length - 1] + GEOM.blockGapX / 2;
+  const L: Layout = {
     width,
     height,
     waterY: -140,
     quayY: 0,
     apronLaneY: GEOM.apronLaneY,
     backRoadY: GEOM.backRoadY,
-    connectors,
+    connectors: usable,
     lanes,
+    laneEnds,
     berths,
     quays,
-    tilt: turned ? { joinX: connectors[0], slope: Math.tan((turned.angleDeg * Math.PI) / 180) } : null,
+    bend: b,
     blocks,
-    fuelStation: { x: width - 8, y: GEOM.backRoadY },
+    // On a turned layout the fuel station sits at the north end of the back road, away from the corner.
+    fuelStation: b ? { x: 60, y: GEOM.backRoadY } : { x: width - 8, y: GEOM.backRoadY },
     quayX0,
-    quayX1: quayX0 + quayLength,
+    quayX1,
+    bounds: { x0: 0, y0: -125, x1: width, y1: height },
   };
+  if (b) {
+    const pts = [
+      drawn(L, { x: b.x1 + 20, y: -140 }),
+      drawn(L, { x: b.x1 + 20, y: QUAY_BAND }),
+      drawn(L, { x: b.xEnd, y: -140 }),
+      drawn(L, { x: b.xc, y: -125 }),
+    ];
+    L.bounds = {
+      x0: 0,
+      y0: Math.min(-125, ...pts.map((p) => p.y)),
+      x1: Math.max(width, ...pts.map((p) => p.x)) + 90, // the south quay's name, off its edge
+      y1: Math.max(height, ...pts.map((p) => p.y)),
+    };
+  }
+  return L;
 }
 
-/** Where a sim point is drawn: points on a turned quay are sheared up towards the water. */
+/** Drawn position of a sim point at or past the corner of a turned quay. */
+function drawnBend(b: Bend, p: Point): Point {
+  const rho = b.R - p.y;
+  const a = Math.min(b.phi, (p.x - b.xc) / b.R);
+  const past = Math.max(0, p.x - b.xEnd);
+  return { x: b.xc + rho * Math.sin(a) + past * Math.cos(b.phi), y: b.R - rho * Math.cos(a) + past * Math.sin(b.phi) };
+}
+
+/** Where a sim point is drawn on the map: past the main quay's end, around the corner and along the turned quay. */
 export function drawn(L: Layout, p: Point): Point {
-  if (!L.tilt || p.x >= L.tilt.joinX) return p;
-  return { x: p.x, y: p.y + L.tilt.slope * (p.x - L.tilt.joinX) };
+  if (!L.bend || p.x <= L.bend.xc) return p;
+  return drawnBend(L.bend, p);
 }
 
-/** The sim point drawn at a map point (the inverse of drawn). */
-export function undrawn(L: Layout, p: Point): Point {
-  if (!L.tilt || p.x >= L.tilt.joinX) return p;
-  return { x: p.x, y: p.y - L.tilt.slope * (p.x - L.tilt.joinX) };
+/**
+ * The turned quay's drawing as an affine map (a, b, c, d, e, f as in canvas transform): sim x >= xEnd is drawn
+ * at (a x + c y + e, b x + d y + f).
+ */
+export function turnedTransform(b: Bend): [number, number, number, number, number, number] {
+  const cos = Math.cos(b.phi);
+  const sin = Math.sin(b.phi);
+  return [cos, sin, -sin, cos, b.xc + b.R * sin - b.xEnd * cos, b.R - b.R * cos - b.xEnd * sin];
 }
 
 /** x of the middle of a bay in a block. */

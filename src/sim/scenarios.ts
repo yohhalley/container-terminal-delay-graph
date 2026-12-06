@@ -55,7 +55,7 @@ export interface TerminalLayout {
   name: string;
   description: string;
   overrides: Partial<SimConfig>;
-  /** More quay cranes call for more services. 13/9 (not 14/9) keeps anchorage waits and alarms per QC close to the classic layout's over seeds 7, 11 and 23. */
+  /** More quay cranes call for more services: 14/9 keeps anchorage waits and alarms per QC close to the classic layout's (seeds 7, 11 and 23). */
   servicesScale: number;
 }
 
@@ -71,16 +71,18 @@ export const LAYOUTS: TerminalLayout[] = [
     id: 'valencia',
     name: 'Valencia',
     description:
-      'Shaped like APM Terminals Valencia: a diagonal quay with 2 berths and 5 QCs, a straight quay with 3 berths and 9 QCs, and a yard 8 blocks deep in 6 sections. No gate or rail yet.',
+      'Shaped like APM Terminals Valencia: a long strip about 370 m deep, with a main quay of 1.5 km along its west side (3 berths, 9 QCs) and, at the southern tip, a 380 m quay turned back inland on a diagonal (1 berth, 5 QCs). The yard is 8 blocks deep in 6 sections, cut on the diagonal at its south end. No gate or rail yet.',
     overrides: {
       quays: [
-        { name: 'Diagonal quay', qcs: [3, 2], angleDeg: 32 },
-        { name: 'Main quay', qcs: [3, 3, 3], angleDeg: 0 },
+        { name: 'Main quay', qcs: [3, 3, 3], berthLength: 500, turnDeg: 0 },
+        { name: 'South quay', qcs: [5], berthLength: 380, turnDeg: 132 },
       ],
       yardRows: 8,
       yardCols: 6,
+      // Longer blocks, so the six sections run the length of the 1.5 km quay.
+      blockBays: 33,
     },
-    servicesScale: 13 / 9,
+    servicesScale: 14 / 9,
   },
 ];
 

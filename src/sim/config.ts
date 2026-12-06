@@ -32,11 +32,14 @@ export interface QuaySpec {
   name: string;
   /** QCs at each berth of this quay. */
   qcs: number[];
+  /** Length of each of its berths, in metres; cfg.berthLength when left out. */
+  berthLength?: number;
   /**
-   * Drawn turned towards the water by this many degrees (the diagonal quay at Valencia). Only the first quay
-   * can be turned. The sim keeps every quay on one line along x; the map tilts the turned one.
+   * Turned inland from the quay before it by this many degrees, at a rounded corner (Valencia's short quay
+   * turns about 132° from the main quay at the terminal's southern tip). Only the last quay can turn. The sim
+   * keeps every quay on one line along x; the map draws the turn.
    */
-  angleDeg: number;
+  turnDeg: number;
 }
 
 export interface SimConfig {
@@ -262,7 +265,7 @@ export class Rng {
 
 /** The quays of a configuration, with the plain one-quay layout spelled out. */
 export function quaysOf(cfg: SimConfig): QuaySpec[] {
-  return cfg.quays ?? [{ name: 'Quay', qcs: new Array<number>(cfg.berths).fill(cfg.qcsPerBerth), angleDeg: 0 }];
+  return cfg.quays ?? [{ name: 'Quay', qcs: new Array<number>(cfg.berths).fill(cfg.qcsPerBerth), turnDeg: 0 }];
 }
 
 /** Average QCs per berth, used to size berth windows and planned productivity. */

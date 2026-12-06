@@ -433,7 +433,7 @@ export class Terminal {
     for (const berth of L.berths) {
       this.berthOccupant.push(null);
       for (let k = 0; k < berth.qcs; k++) {
-        const x = berth.x0 + ((k + 0.5) * this.cfg.berthLength) / berth.qcs;
+        const x = berth.x0 + ((k + 0.5) * (berth.x1 - berth.x0)) / berth.qcs;
         const base = this.newEquipment(`QC${String(this.qcs.length + 1).padStart(2, '0')}`, 'QC', { x, y: GEOM.apronLaneY });
         const qc: QC = {
           ...base,
@@ -882,7 +882,7 @@ export class Terminal {
     const b = this.layout.berths[berth];
     this.berthOccupant[berth] = v;
     v.berth = berth;
-    v.x0 = b.x0 + (this.cfg.berthLength - v.length) / 2;
+    v.x0 = b.x0 + (b.x1 - b.x0 - v.length) / 2;
     v.state = 'approaching';
     const approach = 25 * 60;
     v.motion = makeMotion([{ x: v.x0 - 200, y: -420 }, { x: v.x0, y: -GEOM.vesselBeam / 2 - 6 }], this.now, 1, approach);
