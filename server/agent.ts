@@ -7,6 +7,7 @@
 // them. With RELATE_MCP set, the graph is written to a relate store on disk and the agent reads it through
 // relate's own MCP server (`relate serve --mcp stdio`) instead of the built-in read tools.
 
+import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -23,6 +24,7 @@ import { breakdownOngoing, tryClosure, tryFix, tryFixNow } from '../src/sim/what
 
 const require = createRequire(import.meta.url);
 const { Database } = require('@relate/relate');
+const RELATE_LIB_VERSION: string = require('@relate/relate/package.json').version;
 
 const MAX_ROWS = 200; // rows handed to the model per query; the rest are counted, not sent
 
@@ -58,6 +60,10 @@ export class AgentSidecar {
   private question = '';
   private key = '';
   private listener: ((ev: AgentEvent) => void) | null = null;
+  /** This question reads through relate's MCP server (it answered the probe); otherwise the built-in read tools. */
+  private viaMcp = false;
+  /** Why relate's MCP server could not be used, once a probe failed (cleared when one succeeds). */
+  mcpProblem: string | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor({ model, env }: { model?: string; env: Record<string, string | undefined> }) {
@@ -74,6 +80,10 @@ export class AgentSidecar {
 
   private get graphDir(): string {
     return resolve(DATA, 'terminal-graph');
+  }
+
+  private mcpArgs(): string[] {
+    return ['serve', '--mcp', 'stdio', '--database', this.graphDir, '--read-only'];
   }
 
   // ------------------------------------------------------------ the agent's memory
@@ -316,9 +326,9 @@ export class AgentSidecar {
       ],
     });
     // relate's own MCP server over the store on disk, read-only.
-    if (this.mcpCommand) {
+    if (this.viaMcp && this.mcpCommand) {
       return {
-        relate: { type: 'stdio' as const, command: this.mcpCommand, args: ['serve', '--mcp', 'stdio', '--database', this.graphDir, '--read-only'] },
+        relate: { type: 'stdio' as const, command: this.mcpCommand, args: this.mcpArgs() },
         memory,
       };
     }
@@ -412,7 +422,25 @@ How to work:
   private async doAsk({ prompt, t, scenario, seed, blocksPerRtg, selected, sessionId, signal }: AskInput, onEvent: (ev: AgentEvent) => void) {
     onEvent({ type: 'syncing', t });
     const { ms, rebuilt } = this.syncTo(scenario ?? 'grounded', seed, blocksPerRtg, t);
-    onEvent({ type: 'sync', t, ms, rebuilt, time: simClock(t), via: this.mcpCommand ? 'relate MCP server' : 'built-in read tools' });
+    // relate's MCP server: check it starts and answers on this store before handing it to the agent. If it
+    // does not, answer with the built-in read tools on the same graph rather than an agent with no graph.
+    this.viaMcp = false;
+    if (this.mcpCommand) {
+      const problem = await probeMcp(this.mcpCommand, this.mcpArgs(), this.env);
+      this.viaMcp = !problem;
+      if (problem && problem !== this.mcpProblem) console.warn(`[agent] relate MCP server did not start (${this.mcpCommand} ${this.mcpArgs().join(' ')}): ${problem}. Using the built-in read tools.`);
+      this.mcpProblem = problem;
+      // The store is written by the @relate/relate library; an older relate CLI cannot always read it.
+      const hint = !problem
+        ? ''
+        : /legacy|cypherlite/i.test(problem)
+          ? ` The store was written by an older @relate/relate library than the relate CLI: run \`npm install\` so the app uses @relate/relate ${RELATE_LIB_VERSION}, then restart \`npm run dev\`.`
+          : /storage error|parquet|manifest|format/i.test(problem)
+            ? ` The relate CLI is probably older than the @relate/relate library that wrote the store (${RELATE_LIB_VERSION}): run \`relate upgrade\` and check \`relate --version\`.`
+            : '';
+      if (problem) onEvent({ type: 'notice', message: `relate's MCP server did not start (${problem}), so this answer uses the built-in read tools on the same graph.${hint}` });
+    }
+    onEvent({ type: 'sync', t, ms, rebuilt, time: simClock(t), via: this.viaMcp ? 'relate MCP server' : 'built-in read tools' });
     this.question = prompt;
     this.listener = onEvent;
     const abortController = new AbortController();
@@ -426,7 +454,7 @@ How to work:
         options: {
           mcpServers: this.mcpServers(),
           tools: [],
-          allowedTools: this.mcpCommand ? ['mcp__relate', 'mcp__memory__record_explanation', 'mcp__memory__try_fix', 'mcp__memory__try_closure'] : ['mcp__relate__get_schema', 'mcp__relate__read_cypher', 'mcp__memory__record_explanation', 'mcp__memory__try_fix', 'mcp__memory__try_closure'],
+          allowedTools: this.viaMcp ? ['mcp__relate', 'mcp__memory__record_explanation', 'mcp__memory__try_fix', 'mcp__memory__try_closure'] : ['mcp__relate__get_schema', 'mcp__relate__read_cypher', 'mcp__memory__record_explanation', 'mcp__memory__try_fix', 'mcp__memory__try_closure'],
           permissionMode: 'dontAsk',
           strictMcpConfig: true,
           settingSources: [],
@@ -441,11 +469,15 @@ How to work:
       })) {
         const msg = m as any;
         if (msg.session_id) session = msg.session_id;
+        if (msg.type === 'system' && msg.subtype === 'init') {
+          const down = (msg.mcp_servers || []).filter((x: { status: string }) => x.status !== 'connected');
+          if (down.length) console.warn('[agent] MCP servers not connected:', JSON.stringify(down));
+        }
         if (msg.type === 'stream_event' && msg.event?.type === 'content_block_delta' && msg.event.delta?.type === 'text_delta') onEvent({ type: 'text', delta: msg.event.delta.text });
         else if (msg.type === 'assistant') {
           for (const b of msg.message?.content || []) if (b.type === 'tool_use') onEvent({ type: 'tool', id: b.id, name: String(b.name).replace(/^mcp__(relate|memory)__/, ''), input: b.input });
           onEvent({ type: 'turn_end' });
-        } else if (msg.type === 'user' && this.mcpCommand) {
+        } else if (msg.type === 'user' && this.viaMcp) {
           // Results from relate's MCP server do not pass through our handlers: report them here.
           for (const b of msg.message?.content || []) if (b.type === 'tool_result') onEvent({ type: 'tool_result', id: b.tool_use_id, env: b.is_error ? { error: 'error' } : {} });
         } else if (msg.type === 'result') {
@@ -459,6 +491,50 @@ How to work:
     }
     return session;
   }
+}
+
+/**
+ * Start relate's MCP server the way the Agent SDK will and send it an MCP `initialize`. Returns null when it
+ * answers, else why not (not installed, exited with its stderr, or no answer in time). The SDK only reports
+ * "Connection closed" when a stdio server exits, which hides the reason.
+ */
+function probeMcp(command: string, args: string[], env: Record<string, string | undefined>, timeoutMs = 20000): Promise<string | null> {
+  return new Promise((done) => {
+    let stderr = '';
+    let out = '';
+    let settled = false;
+    const finish = (why: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        child.stdin?.end();
+        child.kill();
+      } catch {}
+      done(why);
+    };
+    const child = spawn(command, args, { env: env as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+    const timer = setTimeout(() => finish(`no answer to MCP initialize in ${timeoutMs / 1000} s${stderr ? ': ' + tail(stderr) : ''}`), timeoutMs);
+    child.on('error', (e: NodeJS.ErrnoException) => finish(e.code === 'ENOENT' ? `"${command}" was not found on the PATH; install the relate CLI or set RELATE_MCP to the path of the binary` : String(e.message || e)));
+    child.on('exit', (code, sig) => finish(`it exited with ${code ?? sig}${stderr ? ': ' + tail(stderr) : ''}`));
+    child.stderr!.on('data', (d) => (stderr += d));
+    child.stdout!.on('data', (d) => {
+      out += d;
+      for (const line of out.split('\n')) {
+        try {
+          const m = JSON.parse(line);
+          if (m.id === 1) return finish(m.error ? `initialize failed: ${m.error.message || JSON.stringify(m.error)}` : null);
+        } catch {}
+      }
+    });
+    child.stdin!.on('error', () => {});
+    child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'terminal-delay-graph-probe', version: '1' } } }) + '\n');
+  });
+}
+
+function tail(s: string): string {
+  const t = s.trim().split('\n').filter(Boolean).slice(-3).join(' / ');
+  return t.length > 400 ? '…' + t.slice(-400) : t;
 }
 
 function explain(e: unknown): string {
