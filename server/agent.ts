@@ -24,6 +24,7 @@ import { breakdownOngoing, tryClosure, tryFix, tryFixNow } from '../src/sim/what
 
 const require = createRequire(import.meta.url);
 const { Database } = require('@relate/relate');
+const RELATE_LIB_VERSION: string = require('@relate/relate/package.json').version;
 
 const MAX_ROWS = 200; // rows handed to the model per query; the rest are counted, not sent
 
@@ -429,7 +430,9 @@ How to work:
       this.viaMcp = !problem;
       if (problem && problem !== this.mcpProblem) console.warn(`[agent] relate MCP server did not start (${this.mcpCommand} ${this.mcpArgs().join(' ')}): ${problem}. Using the built-in read tools.`);
       this.mcpProblem = problem;
-      if (problem) onEvent({ type: 'notice', message: `relate's MCP server did not start (${problem}), so this answer uses the built-in read tools on the same graph. Remove RELATE_MCP from .env to stop this check.` });
+      // The store is written by the @relate/relate library; an older relate CLI cannot always read it.
+      const hint = problem && /storage error|parquet|manifest|format/i.test(problem) ? ` The relate CLI must be the same version as the @relate/relate library (${RELATE_LIB_VERSION}): run \`relate upgrade\` and check \`relate --version\`.` : '';
+      if (problem) onEvent({ type: 'notice', message: `relate's MCP server did not start (${problem}), so this answer uses the built-in read tools on the same graph.${hint}` });
     }
     onEvent({ type: 'sync', t, ms, rebuilt, time: simClock(t), via: this.viaMcp ? 'relate MCP server' : 'built-in read tools' });
     this.question = prompt;
