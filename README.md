@@ -43,6 +43,8 @@ npm install
 npm run dev        # open http://localhost:5173 (copies the relate engine to public/relate first)
 ```
 
+**Demo week.** For a demo with history already in place, press **Demo week** in the header (or open `http://localhost:5173/?demo=week`). It runs the grounded scenario with seed 7 through all of Week 1 and builds its graph (about a minute in the browser), then pauses on Week 2 Monday 00:00 with a full week of shift and vessel reports, alarms and incidents to explore. Press Play to carry on from there. The simulation is deterministic, so it is the same week every time, and the same graph as the committed store `stores/demo-week` (`npm run stores:week`).
+
 Optional checks: `npm test` (headless two-week run with invariant checks, then the graph export into relate on Node with the inferred waits checked against the simulator, the example queries and traces, and the committed stores; under a minute) and `npm run build` (type check and static build in `dist/`, which runs from any static file server).
 
 **The Agent tab** needs a Claude credential for the Node sidecar: `cp .env.example .env`, set `ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY_FILE`), and restart `npm run dev`. Being logged in to Claude Code on the same machine also works. Optionally set `AGENT_MODEL`. Without a credential the agent says so and everything else works.
@@ -90,7 +92,7 @@ The presets are in `src/sim/scenarios.ts`.
 
 ### Where the data lives
 - **Mode.** In the app, relate runs **in memory** (WebAssembly, in a worker), because the graph is rebuilt from a deterministic simulation as the clock runs and nothing has to outlive the tab. The agent sidecar does the same on Node.
-- **Committed stores.** So the graph can be inspected without running anything, `stores/` holds one relate **directory store** per scenario: `stores/grounded`, `stores/overlap` and `stores/heavy`, each the graph after three simulated days with seed 7 (52k to 86k nodes, 162k to 264k relationships, 6 to 10 MB). A directory store is a manifest plus Parquet files, ten times smaller than the single-file `.rl` format for the same graph, and it opens read-only. `stores/stores.json` lists what is in each. Rebuild them with `npm run stores`; `npm test` opens them, checks the counts and runs a trace and a similar-incident search on each.
+- **Committed stores.** So the graph can be inspected without running anything, `stores/` holds one relate **directory store** per scenario: `stores/grounded`, `stores/overlap` and `stores/heavy`, each the graph after three simulated days with seed 7 (52k to 86k nodes, 162k to 264k relationships, 6 to 10 MB). A directory store is a manifest plus Parquet files, ten times smaller than the single-file `.rl` format for the same graph, and it opens read-only. `stores/stores.json` lists what is in each. `stores/demo-week` is the demo week: the grounded scenario through all of Week 1 (seven days, 67k nodes, 323k relationships, 16 MB). Rebuild them with `npm run stores` and `npm run stores:week`; `npm test` opens them, checks the counts and runs a trace and a similar-incident search on each.
   ```bash
   relate serve --mcp stdio --database stores/grounded --read-only     # any MCP client, e.g. Claude Desktop
   node -e "const {Database}=require('@relate/relate'); const c=Database.open('stores/grounded', true).connect(); console.log(c.query('MATCH ()-[w:WAITED_FOR]->() RETURN w.rule AS rule, count(*) AS n').rows)"

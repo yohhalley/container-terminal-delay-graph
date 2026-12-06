@@ -8,10 +8,10 @@
       "name": "Grounded",
       "file": "stores/grounded",
       "until": "Week 1 Thu 00:00",
-      "nodes": 51631,
-      "relationships": 162980,
+      "nodes": 51595,
+      "relationships": 162944,
       "inferredWaits": 15929,
-      "alarms": 594,
+      "alarms": 558,
       "breakdowns": 121,
       "sizeMB": 6.3
     },
@@ -20,22 +20,22 @@
       "name": "Stress: berth overlap",
       "file": "stores/overlap",
       "until": "Week 1 Thu 00:00",
-      "nodes": 86170,
-      "relationships": 263686,
+      "nodes": 86082,
+      "relationships": 263598,
       "inferredWaits": 24265,
-      "alarms": 883,
+      "alarms": 795,
       "breakdowns": 134,
-      "sizeMB": 9.7
+      "sizeMB": 9.8
     },
     {
       "scenario": "heavy",
       "name": "Stress: heavy disruption",
       "file": "stores/heavy",
       "until": "Week 1 Thu 00:00",
-      "nodes": 52198,
-      "relationships": 161831,
+      "nodes": 52134,
+      "relationships": 161767,
       "inferredWaits": 15777,
-      "alarms": 767,
+      "alarms": 703,
       "breakdowns": 224,
       "sizeMB": 6.2
     }

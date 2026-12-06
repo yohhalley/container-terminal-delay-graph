@@ -36,11 +36,11 @@ export function inferByOrder(orders: string[]): Statement[] {
       label: 'infer waits (QC pool truck down)',
       params: { orders },
       cypher: `UNWIND $orders AS oid
-MATCH (o:WorkOrder {id: oid})<-[w:WAITED_ON]-(q:QC)
-WHERE w.inferred IS NULL AND w.pool IS NULL AND w.on = 'Truck'
+MATCH (o:WorkOrder {id: oid})<-[w:WAITED_ON]-(q)
+WHERE w.inferred IS NULL AND w.pool IS NULL AND w.on = 'Truck' AND q.kind = 'QC'
 SET w.pool = true
 WITH q, w
-MATCH (t:Truck)-[:WORKS_FOR]->(q)
+MATCH (t)-[:WORKS_FOR]->(q)
 MATCH (t)-[:HAD]->(s) WHERE s.start <= w.start AND (s.ongoing OR s.end >= w.end)
 WITH DISTINCT q, w, t
 CREATE (q)-[:WAITED_FOR {${copy}, rule: 'pool truck down'}]->(t)`,

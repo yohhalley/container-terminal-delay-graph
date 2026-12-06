@@ -72,4 +72,28 @@ assert.ok(log.some((d) => d.kind === 'restow') && log.some((d) => d.kind === 'tw
   assert.deepEqual(first(new Terminal({ seed: sim.cfg.seed })), first(other), 'per-machine streams do not depend on operations');
 }
 for (const b of sim.blocks) for (const c of b.bayCount) assert.ok(c >= 0 && c <= b.capacityPerBay, `block ${b.id} bay count ${c}`);
+// Alarms are episodes: raised once, active until the condition clears, never two active on the same target,
+// with a severity, and a cleared one reopened rather than raised again within reopenMin.
+{
+  const active = new Map<string, number>();
+  for (const a of sim.alarms) {
+    assert.ok(['info', 'warning', 'alarm'].includes(a.severity), `${a.id} severity`);
+    assert.ok(a.until === null || a.until >= a.at, `${a.id} clears after it is raised`);
+    if (a.until === null) {
+      const k = `${a.kind}|${a.target}`;
+      active.set(k, (active.get(k) ?? 0) + 1);
+    }
+    if (a.escalatedAt !== null) assert.ok(a.severity === 'alarm' && a.escalatedAt >= a.at, `${a.id} escalated to alarm`);
+  }
+  for (const [k, n] of active) assert.equal(n, 1, `one active alarm for ${k}`);
+  assert.deepEqual(sim.activeAlarms().map((a) => a.id).sort(), sim.alarms.filter((a) => a.until === null).map((a) => a.id).sort(), 'activeAlarms matches the open ones');
+  const cleared = sim.alarms.filter((a) => a.until !== null).length;
+  assert.ok(cleared > sim.alarms.length * 0.9, `most alarms have cleared (${cleared} of ${sim.alarms.length})`);
+  assert.ok(sim.alarms.every((a) => a.kind !== 'order_overdue' || a.severity === 'info'), 'slow orders are info');
+  assert.ok(sim.alarms.every((a) => a.kind !== 'equipment_idle' || a.severity === 'alarm'), 'a QC with work standing still is an alarm');
+  const sev = sim.alarms.reduce((m: Record<string, number>, a) => ((m[a.severity] = (m[a.severity] ?? 0) + 1), m), {});
+  console.log('Alarm severities:', sev, `${sim.alarms.reduce((n, a) => n + a.reopened, 0)} reopened instead of raised again`);
+  const v = sim.alarms.find((a) => a.kind === 'vessel_at_risk');
+  if (v) assert.match(v.summary, /forecast to finish \d+ (h \d+ )?min later than its planned berth stay/, 'vessel at risk says how late, in hours and minutes');
+}
 console.log('\nAll checks passed.');

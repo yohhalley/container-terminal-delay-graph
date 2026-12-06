@@ -419,21 +419,26 @@ export class Timeline {
     if (!this.showAlarms) return;
     const c = this.ctx;
     const B = Math.min(900, Math.max(60, (this.t1 - this.t0) / 64));
-    const groups = new Map<string, { x: number; t: number; n: number }>();
+    const rank = { info: 0, warning: 1, alarm: 2 } as const;
+    const groups = new Map<string, { x: number; t: number; n: number; sev: number }>();
     for (const a of this.alarmsInWindow()) {
       const x = xOf(a);
       if (x === null) continue;
       const key = `${Math.round(x / 6)}:${Math.floor(a.at / B)}`;
       const g = groups.get(key);
-      if (g) g.n++;
-      else groups.set(key, { x, t: Math.floor(a.at / B) * B + B / 2, n: 1 });
+      if (g) {
+        g.n++;
+        g.sev = Math.max(g.sev, rank[a.severity]);
+      } else groups.set(key, { x, t: Math.floor(a.at / B) * B + B / 2, n: 1, sev: rank[a.severity] });
     }
+    // Coloured by the most urgent alarm in the circle: grey info, amber warning, red alarm.
+    const COL = ['120,128,140', '224,168,46', '230,57,70'];
     for (const g of groups.values()) {
       c.beginPath();
       c.arc(g.x, this.y(g.t), 1.8 + Math.sqrt(g.n) * 1.1, 0, Math.PI * 2);
-      c.fillStyle = 'rgba(230,57,70,0.12)';
+      c.fillStyle = `rgba(${COL[g.sev]},0.12)`;
       c.fill();
-      c.strokeStyle = 'rgba(230,57,70,0.6)';
+      c.strokeStyle = `rgba(${COL[g.sev]},0.7)`;
       c.lineWidth = 1;
       c.stroke();
     }
