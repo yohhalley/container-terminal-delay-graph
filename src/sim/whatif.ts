@@ -4,7 +4,7 @@
 // stoppage differs. Both runs are plain simulations: nothing here reads the graph.
 
 import { Terminal } from './terminal.ts';
-import type { SimConfig } from './config.ts';
+import { DEFAULT_CONFIG, type SimConfig } from './config.ts';
 import { addCost, machineCost, spareRtgCost, ZERO_COST, type Cost, type MachineKind } from '../graph/cost.ts';
 import { COMMERCIAL } from '../graph/commercial.ts';
 import { simClock } from '../graph/export.ts';
@@ -116,6 +116,144 @@ export function tryFix(cfg: Partial<SimConfig>, stoppage: { id: string; machine:
     log,
   };
 }
+
+/**
+ * Whether a breakdown is still under way, from what the terminal can see: its machine is broken and this is
+ * its latest breakdown. Never reads the repair end the simulator has already drawn.
+ */
+export function breakdownOngoing(sim: Terminal, id: string): boolean {
+  const ev = sim.equipmentEvents.find((e) => e.id === id);
+  if (!ev || ev.kind !== 'breakdown' || ev.start > sim.now || ev.eq.state !== 'broken') return false;
+  const latest = sim.equipmentEvents.filter((e) => e.eq === ev.eq && e.kind === 'breakdown' && e.start <= sim.now).at(-1);
+  return latest === ev;
+}
+
+/** One possible future in "act from now": how long the repair still takes, and what acting now does then. */
+export interface FixFuture {
+  /** Minutes of repair still to go in this future. */
+  remainingMin: number;
+  result: FixResult;
+}
+
+/** "Act from now": the decision a shift manager can still take, over the repair times still possible. */
+export interface FixNowResult {
+  stoppage: string;
+  machine: string;
+  action: string;
+  /** When the question is asked, and when the cover would be in place (now plus the setup delay). */
+  now: number;
+  coverAt: number;
+  setupMin: number;
+  /** How long it has been down, and the repair range the estimate is drawn from (minutes). */
+  elapsedMin: number;
+  repairRangeMin: [number, number];
+  futures: FixFuture[];
+  /** Futures where acting comes out ahead, and the spread of what it saves net and in vessel time. */
+  actShare: number;
+  net: { min: number; median: number; max: number };
+  vesselSavedH: { min: number; median: number; max: number };
+  qcWaitSavedMin: { min: number; median: number; max: number };
+  headline: string;
+}
+
+const spread = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return { min: s[0] ?? 0, median: s[Math.floor(s.length / 2)] ?? 0, max: s[s.length - 1] ?? 0 };
+};
+
+/**
+ * "Act from now" for a breakdown still under way at `now`: only what can still be changed, and only from what
+ * is known now. The cover starts at now + setupMin (not when the machine broke), gains are counted from now,
+ * and the repair end the simulator has already drawn is never used: the remaining repair time is spread over
+ * the machine kind's repair range, given how long it has been down already (`futures` evenly spaced
+ * quantiles, so the answer is reproducible). Both runs of each future use the same estimated repair time.
+ */
+export function tryFixNow(
+  cfg: Partial<SimConfig>,
+  stoppage: { id: string; machine: string; start: number },
+  now: number,
+  opts: { setupMin?: number; futures?: number; afterH?: number } = {},
+): FixNowResult {
+  const setupMin = opts.setupMin ?? 15;
+  const n = opts.futures ?? 5;
+  const afterH = opts.afterH ?? 4;
+  const isQc = stoppage.machine.startsWith('QC');
+  const bd = cfg.breakdown ?? DEFAULT_CONFIG.breakdown;
+  const spec = isQc ? bd.qc : bd.rtg;
+  const [lo, hi] = spec.mttrMin;
+  const elapsedMin = (now - stoppage.start) / 60;
+  // Total repair time given it is not done yet: uniform over what is left of the range (at least 5 more min).
+  const a = Math.max(lo, elapsedMin + 5);
+  const b = Math.max(hi, a);
+  const coverAt = now + setupMin * 60;
+  const futures: FixFuture[] = [];
+  for (let k = 0; k < n; k++) {
+    const totalMin = a + ((b - a) * (k + 0.5)) / n;
+    const repairS = totalMin * 60;
+    const end = stoppage.start + repairS;
+    const horizon = Math.max(now, end) + afterH * 3600;
+    const base = { minRepairMin: 0, only: [stoppage.id], repairS };
+    const asRun = new Terminal({ ...cfg, fixes: { qcCover: false, rtgCover: false, spareRtgs: 0, ...base } });
+    asRun.advanceTo(horizon);
+    const fixed = new Terminal({ ...cfg, fixes: { qcCover: isQc, rtgCover: !isQc, spareRtgs: isQc ? 0 : 1, ...base, coverAt } });
+    fixed.advanceTo(horizon);
+    const asStats = stats(asRun, now);
+    const fixStats = stats(fixed, now);
+    const log: string[] = [];
+    if (!fixed.equipmentEvents.some((e) => e.id === stoppage.id)) log.push(`${stoppage.id} did not happen the same way in the re-run; nothing to compare.`);
+    // The cover is paid from when it is in place to the end of the repair.
+    const coverH = Math.max(0, end - coverAt) / 3600;
+    futures.push({
+      remainingMin: Math.max(0, totalMin - elapsedMin),
+      result: {
+        verdict: verdict(asStats, fixStats, isQc, stoppage.machine, coverH, (horizon - now) / 3600),
+        stoppage: stoppage.id,
+        machine: stoppage.machine,
+        action: '',
+        from: now,
+        horizon,
+        asRun: asStats,
+        withFix: fixStats,
+        log,
+      },
+    });
+  }
+  const v = futures.map((f) => f.result.verdict);
+  const actShare = v.filter((x) => x.act).length / Math.max(1, v.length);
+  const net = spread(v.map((x) => x.net));
+  const vesselSavedH = spread(v.map((x) => x.vesselSavedH));
+  const qcWaitSavedMin = spread(futures.map((f) => f.result.asRun.waitMin.QC - f.result.withFix.waitMin.QC));
+  const acts = v.filter((x) => x.act).length;
+  const rem = futures.map((f) => f.remainingMin);
+  const what = isQc ? `covering ${stoppage.machine}` : `a spare RTG for ${stoppage.machine}`;
+  const verdictWord = acts === v.length ? 'Act' : acts === 0 ? 'Wait' : acts * 2 > v.length ? 'Probably act' : 'Probably wait';
+  const headline =
+    `${verdictWord}: ${what}, in place by ${simClock(coverAt).slice(-5)}, comes out ahead in ${acts} of ${v.length} likely repair times ` +
+    `(${Math.round(Math.min(...rem))}-${Math.round(Math.max(...rem))} min still to go): QC waiting ${fmtRange(qcWaitSavedMin, (x) => `${Math.round(x)} min`)} saved, ` +
+    `vessel time ${fmtRange(vesselSavedH, fmtH)} gained.`;
+  return {
+    stoppage: stoppage.id,
+    machine: stoppage.machine,
+    action: isQc ? `the other QCs on the vessel spread over ${stoppage.machine}'s bays, joined by an idle QC from the next berth if there is one` : `a spare RTG with a standby gang covers ${stoppage.machine}'s blocks`,
+    now,
+    coverAt,
+    setupMin,
+    elapsedMin,
+    repairRangeMin: [lo, hi],
+    futures,
+    actShare,
+    net,
+    vesselSavedH,
+    qcWaitSavedMin,
+    headline,
+  };
+}
+
+const fmtRange = (r: { min: number; max: number }, f: (x: number) => string) => {
+  const sign = (x: number) => (x < 0 ? '-' : '');
+  const one = (x: number) => `${sign(x)}${f(Math.abs(x))}`;
+  return Math.abs(r.max - r.min) < 1e-9 ? one(r.min) : `${one(r.min)} to ${one(r.max)}`;
+};
 
 const fmt$ = (x: number) => (Math.abs(x) >= 10000 ? `$${(Math.abs(x) / 1000).toFixed(0)}k` : Math.abs(x) >= 1000 ? `$${(Math.abs(x) / 1000).toFixed(1)}k` : `$${Math.round(Math.abs(x))}`);
 const fmtH = (h: number) => (Math.abs(h) < 1 ? `${Math.round(Math.abs(h) * 60)} min` : `${Math.abs(h).toFixed(1)} h`);

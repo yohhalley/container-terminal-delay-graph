@@ -76,3 +76,31 @@ console.log(`ok tryFix ${bd.id} ${bd.eq.id}: moves ${r.asRun.moves} -> ${r.withF
   assert.ok(ws.filter((w: any) => w.presence === 'absent' && w.on === 'QC').every((w: any) => / \((broken|refuel|handover|stopped)\)$/.test(w.reason)), 'a QC is only absent when stopped');
   console.log(`ok presence: RTG queue ${h('queue', 'RTG').toFixed(1)} h, absent ${h('absent', 'RTG').toFixed(1)} h; QC queue ${h('queue', 'QC').toFixed(1)} h, absent ${h('absent', 'QC').toFixed(1)} h`);
 }
+
+// "Act from now" (review, 6 Dec): for a breakdown still under way, the cover starts at now + setup, gains count
+// from now, and the simulator's drawn repair end is never used: each future replaces it with an estimate.
+{
+  const { tryFixNow, breakdownOngoing } = await import('../src/sim/whatif.ts');
+  const now = bd.start + 20 * 60;
+  const mid: any = new Terminal(cfg as any);
+  mid.advanceTo(now);
+  assert.ok(breakdownOngoing(mid, bd.id), 'the breakdown is under way 20 min in');
+  const n = tryFixNow(cfg, { id: bd.id, machine: bd.eq.id, start: bd.start }, now, { futures: 3 });
+  assert.equal(n.futures.length, 3);
+  assert.equal(n.coverAt, now + 15 * 60, 'cover in place after the setup delay');
+  for (const f of n.futures) {
+    assert.ok(f.remainingMin >= 5, 'every future still has repair to go');
+    assert.equal(f.result.from, now, 'gains counted from now, not from the breakdown');
+  }
+  // The futures differ only by the estimated repair time, which spans the rest of the range, whatever the
+  // simulator drew.
+  const rem = n.futures.map((f) => f.remainingMin);
+  assert.ok(rem[0] < rem[2], 'futures spread over the repair range');
+  // The cover is not in place before coverAt: the spare RTG does nothing before then.
+  const fixed: any = new Terminal({ ...(cfg as any), fixes: { qcCover: false, rtgCover: true, spareRtgs: 1, minRepairMin: 0, only: [bd.id], coverAt: n.coverAt, repairS: 90 * 60 } });
+  fixed.advanceTo(bd.start + 90 * 60);
+  const spare = fixed.rtgs.find((r: any) => r.spare);
+  assert.ok(!fixed.closedTasks.some((k: any) => k.eq === spare && k.start < n.coverAt), 'spare RTG starts only once the cover is in place');
+  assert.equal(fixed.equipmentEvents.find((e: any) => e.id === bd.id).end, bd.start + 90 * 60, 'repair time replaced by the estimate');
+  console.log(`ok tryFixNow ${bd.id}: ${n.headline}`);
+}

@@ -18,7 +18,7 @@ import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts'
 import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
 import { COST_RATES, COST_SOURCES } from '../src/graph/cost.ts';
 import { explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
-import { tryClosure, tryFix } from '../src/sim/whatif.ts';
+import { breakdownOngoing, tryClosure, tryFix, tryFixNow } from '../src/sim/whatif.ts';
 
 const require = createRequire(import.meta.url);
 const { Database } = require('@relate/relate');
@@ -232,16 +232,33 @@ export class AgentSidecar {
         ),
         tool(
           'try_fix',
-          'Re-run the terminal simulation twice, as it happened and with a fix for one QC or RTG breakdown (QC: the other QCs on the vessel spread over its bays, joined by an idle QC from the next berth if there is one; RTG: a spare RTG with a standby gang takes its blocks), to 4 h after the repair, and compare moves, waiting, cost and boxes rolled terminal-wide. A projection: it runs past the current time. Use it to put a measured number on a recommendation.',
+          'Re-run the terminal simulation with and without a fix for one QC or RTG breakdown (QC: the other QCs on the vessel spread over its bays, joined by an idle QC from the next berth if there is one; RTG: a spare RTG with a standby gang takes its blocks) and compare waiting, vessel time, moves and cost terminal-wide. For a breakdown still under way (mode "act from now"): the cover starts now plus 15 min to set it up, only what happens from now counts, and the result is given over five likely repair times, since nobody knows yet when the repair ends; quote how many of them favour acting and the range. For a breakdown that is over (mode "looking back"): had it been covered when it broke; a lesson for next time, not advice for now. A projection: it runs past the current time.',
           { stoppage: z.string().describe('Breakdown id (BD…) of a QC or an RTG') },
           async ({ stoppage }) => {
             const sim = this.sim!;
             const ev = sim.equipmentEvents.find((e) => e.id === stoppage);
             if (!ev || ev.start > sim.now || ev.kind !== 'breakdown' || (ev.eq.kind !== 'QC' && ev.eq.kind !== 'RTG')) return asText({ error: `${stoppage} is not a QC or RTG breakdown so far` });
             const t = performance.now();
-            const r = tryFix(sim.cfg, { id: ev.id, machine: ev.eq.id, start: ev.start }, Math.max(sim.now, ev.end) + 4 * 3600);
+            const target = { id: ev.id, machine: ev.eq.id, start: ev.start };
+            // Still broken: the decision that can still be taken, from now, over likely repair times. The
+            // repair end the simulator already drew is never used (the graph does not know it either).
+            if (breakdownOngoing(sim, ev.id)) {
+              const n = tryFixNow(sim.cfg, target, sim.now);
+              const out = {
+                mode: 'act from now',
+                stoppage: n.stoppage, machine: n.machine, fix: n.action,
+                now: simClock(n.now), coverInPlaceAt: simClock(n.coverAt), downSoFarMin: Math.round(n.elapsedMin), repairRangeMin: n.repairRangeMin,
+                verdict: n.headline,
+                futures: n.futures.map((f) => ({ repairStillToGoMin: Math.round(f.remainingMin), qcWaitSavedMin: Math.round(f.result.asRun.waitMin.QC - f.result.withFix.waitMin.QC), vesselHoursSaved: Math.round(f.result.verdict.vesselSavedH * 10) / 10, netUsd: Math.round(f.result.verdict.net), act: f.result.verdict.act })),
+                actsInFutures: `${Math.round(n.actShare * n.futures.length)} of ${n.futures.length}`,
+              };
+              emit({ type: 'tool_result', name: 'try_fix', env: { rows: [{ ...out, netUsd: Math.round(n.net.median) }], rowCount: 1, elapsed_ms: performance.now() - t } });
+              return asText(out);
+            }
+            // Over: a look back ("had we covered it when it broke"), not advice for now.
+            const r = tryFix(sim.cfg, target, Math.max(sim.now, ev.end) + 4 * 3600);
             const brief = (x: typeof r.asRun) => ({ moves: x.moves, waitMin: Object.fromEntries(Object.entries(x.waitMin).map(([k, v]) => [k, Math.round(v)])), costUsd: Math.round(x.cost.total), rolled: x.rolled, vessels: x.vessels.map((v) => ({ id: v.id, movesLeft: v.left, departed: v.departedAt === null ? null : simClock(v.departedAt) })) });
-            const out = { stoppage: r.stoppage, machine: r.machine, fix: r.action, from: simClock(r.from), to: simClock(r.horizon), asRun: brief(r.asRun), withFix: brief(r.withFix), savedUsd: Math.round(r.asRun.cost.total - r.withFix.cost.total), verdict: r.verdict.headline, fixCostUsd: Math.round(r.verdict.fixCost), netUsd: Math.round(r.verdict.net), vesselHoursSaved: Math.round(r.verdict.vesselSavedH * 10) / 10, log: r.log.slice(0, 6) };
+            const out = { mode: 'looking back', stoppage: r.stoppage, machine: r.machine, fix: r.action, from: simClock(r.from), to: simClock(r.horizon), asRun: brief(r.asRun), withFix: brief(r.withFix), savedUsd: Math.round(r.asRun.cost.total - r.withFix.cost.total), verdict: r.verdict.headline, fixCostUsd: Math.round(r.verdict.fixCost), netUsd: Math.round(r.verdict.net), vesselHoursSaved: Math.round(r.verdict.vesselSavedH * 10) / 10, log: r.log.slice(0, 6) };
             emit({ type: 'tool_result', name: 'try_fix', env: { rows: [out], rowCount: 1, elapsed_ms: performance.now() - t } });
             return asText(out);
           },
@@ -357,7 +374,7 @@ How to work:
   - Broken QC: move its trucks to the other QCs on the vessel and say what that does to the planned departure.
   The simulation does not carry out these actions; say so if asked, and say they are advice.
 - Planned maintenance: when asked when to close a yard block (or what closing it costs), call try_closure and quote its verdict: a start costs something only when its whole range over the replays is above zero; otherwise say it is within the noise.
-- Try the fix: for a QC or RTG breakdown that matters, call try_fix with its id before recommending cover. It re-runs the terminal with and without the cover and gives moves, waiting and cost both ways; quote its verdict (wait or act, the net saving after what the fix costs, and the vessel time), and if the fix did not help (it can, e.g. a QC pulled from the next berth slows that vessel), say so and recommend something else.
+- Try the fix: for a QC or RTG breakdown that matters, call try_fix with its id before recommending cover. It re-runs the terminal with and without the cover and gives moves, waiting and cost both ways; quote its verdict, operational effects first (QC waiting, vessel time), money last and as an estimate. For a breakdown still under way it answers "should we act now?" over several likely repair times: say in how many of them acting helps and give the range, not one number. For one that is over it is a look back, a lesson for next time. If the fix did not help (it can, e.g. a QC pulled from the next berth slows that vessel), say so and recommend something else.
 - Cost: put a dollar figure on each root cause and on each recommendation (what it would save), with these rates (US$; some sourced, some assumptions, say so if asked): labour $${COST_RATES.labourPerHour} per person-hour, ${COST_RATES.crew.QC} people per QC and 1 per RTG or truck, paid while the machine waits or stands (not for a machine without a crew); fuel/power while waiting: RTG ${COST_RATES.idleDieselPerHour.RTG} L/h and truck ${COST_RATES.idleDieselPerHour.Truck} L/h of diesel at $${COST_RATES.dieselPerLitre}/L, QC ${COST_RATES.idlePowerKWhPerHour.QC} kWh/h at $${COST_RATES.powerPerKWh}/kWh, none for a broken machine; lost productivity: a QC with work that waits or stands loses ${COST_RATES.qcMovesPerHour} moves an hour, each valued at the operator's cost per move of $${COST_RATES.costPerMove}. Count lost moves on QCs only (a yard or truck delay costs moves only through the QC it holds up), so a root cause costs the QC minutes it explains at about $${Math.round(COST_RATES.crew.QC * COST_RATES.labourPerHour + COST_RATES.qcMovesPerHour * COST_RATES.costPerMove)}/h plus the truck and RTG minutes at about $${Math.round(COST_RATES.labourPerHour)}/h. Give the total and the split (labour, fuel/power, moves lost). Basis of the rates: ${COST_SOURCES.map((c) => `${c.rate} ${c.value} (${c.basis})`).join('; ')}.
 - Answer in plain English for a terminal operations manager, short. Name equipment, vessels and boxes by id, give the chain as A → B → root cause, say which data supports each claim and how sure you are.`;
   }
