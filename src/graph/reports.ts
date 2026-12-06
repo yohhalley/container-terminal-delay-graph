@@ -300,7 +300,7 @@ export function truckWaitLabel(on: string, presence: string): string {
   return `Waiting (${on})`;
 }
 
-const Q_SHIFT_ALARMS = `MATCH (a:Alarm) WHERE a.at >= $from AND a.at < $to RETURN a.kind AS kind, count(*) AS n ORDER BY n DESC`;
+const Q_SHIFT_ALARMS = `MATCH (a:Alarm) WHERE a.at >= $from AND a.at < $to RETURN a.kind AS kind, a.severity AS severity, count(*) AS n ORDER BY n DESC`;
 
 export interface ShiftReport {
   n: number;
@@ -320,7 +320,7 @@ export interface ShiftReport {
   waits: { kind: string; on: string; waits: number; minutes: number }[];
   /** Truck time lost in the shift, by cause (waits by what for and where that machine was; stoppages by kind). */
   truck: { fleet: number; hours: number; causes: TruckCause[] };
-  alarms: { kind: string; n: number }[];
+  alarms: { kind: string; severity: string; n: number }[];
   queries: ReportQuery[];
 }
 
@@ -370,7 +370,7 @@ export async function buildShiftReport(relate: RelateClient, n: number, now: num
     ...ts.map((r) => ({ key: `stop:${r.kind}`, label: String(r.kind), n: Number(r.n), minutes: Number(r.minutes) })),
   ].sort((a, b) => b.minutes - a.minutes);
   const truck = { fleet: Number(fl?.n ?? 0), hours: (Number(fl?.n ?? 0) * (to - from)) / 3600, causes: truckCauses };
-  const alarms = (await rows(relate, Q_SHIFT_ALARMS, p, queries, 'alarms')).map((r) => ({ kind: String(r.kind), n: Number(r.n) }));
+  const alarms = (await rows(relate, Q_SHIFT_ALARMS, p, queries, 'alarms')).map((r) => ({ kind: String(r.kind), severity: String(r.severity ?? 'warning'), n: Number(r.n) }));
   return {
     n,
     id: String(s.id),

@@ -40,6 +40,7 @@
           </select>
         </label>
         <button id="restart">Restart</button>
+        <button id="demo-week" title="Grounded, seed 7: simulate all of Week 1 and build its graph, then pause on Week 2 Monday 00:00 so the shift and vessel reports, history and alarms of a full week are ready. Also opens with ?demo=week in the address.">Demo week</button>
         <label class="check"><input id="links" type="checkbox" checked /> Waiting links</label>
         <label class="check" title="Moves per hour over the last 15 minutes"><input id="prod" type="checkbox" /> Moves/h</label>
         <button id="fit" title="Fit the terminal to the window">Fit</button>
@@ -192,6 +193,14 @@
             <button data-filter="qc">QCs</button>
             <button data-filter="yard">Yard</button>
             <button data-filter="order_overdue" title="Moves slower than 95% of recent moves of their kind">Slow orders</button>
+          </div>
+          <div class="alarm-filters">
+            <label class="check" title="Hide alarms whose condition has cleared"><input id="alarm-active" type="checkbox" /> Active only</label>
+            <select id="alarm-sev" title="Info: keep an eye on it. Warning: can become a problem. Alarm: act now.">
+              <option value="0">Info and up</option>
+              <option value="1">Warnings and alarms</option>
+              <option value="2">Alarms only</option>
+            </select>
           </div>
           <ol id="alarms"></ol>
         </div>

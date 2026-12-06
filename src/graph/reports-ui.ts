@@ -16,6 +16,12 @@ const hrs = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : `${h.toFixed(1
 const KIND_LABEL: Record<string, string> = { ...CAUSE_LABEL, weather: 'Weather stops' };
 const SIDE_LABEL: Record<string, string> = { line: "The line's own", 'other line': 'Another line', weather: 'Weather (force majeure)', terminal: 'The terminal' };
 
+/** "2 alarms · 9 warnings · 31 info", raised in the shift. */
+function alarmCounts(list: { severity: string; n: number }[]): string {
+  const n = (s: string) => list.filter((x) => x.severity === s).reduce((a, x) => a + x.n, 0);
+  return `${n('alarm')} alarm${n('alarm') === 1 ? '' : 's'} · ${n('warning')} warning${n('warning') === 1 ? '' : 's'} · ${n('info')} info`;
+}
+
 export function initReports(ctx: GraphUiContext, openInConsole: (c: string, p: Record<string, unknown>) => void) {
   let mode: 'shift' | 'vessel' = 'shift';
   let busy = false;
@@ -100,7 +106,7 @@ export function initReports(ctx: GraphUiContext, openInConsole: (c: string, p: R
     const maxTruck = Math.max(1, ...r.truck.causes.map((c) => c.minutes));
     const departed = ctx.sim().visits.filter((v) => v.departedAt !== null && v.departedAt >= r.from && v.departedAt < r.to);
     return `<div class="rp-head"><h3>Shift ${r.n + 1} · ${esc(clock(r.from))} to ${esc(clock(r.to).slice(-5))}${r.complete ? '' : ' (so far)'}</h3>
-<span class="muted">RTG gangs ${esc(r.gangs)} · drivers ${esc(r.drivers)} · ${r.alarms.reduce((a, x) => a + x.n, 0)} alarms</span></div>
+<span class="muted">RTG gangs ${esc(r.gangs)} · drivers ${esc(r.drivers)} · ${alarmCounts(r.alarms)}</span></div>
 <div class="tiles">
   <div><b>${r.moves}</b><span>moves</span></div>
   <div><b>${fmtUsd(r.revenue + r.storage.revenue)}</b><span>earned (moves${r.storage.revenue ? ' and storage' : ''})</span></div>

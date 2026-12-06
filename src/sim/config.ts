@@ -18,6 +18,12 @@ export interface AlarmConfig {
   orderPercentile: number;
   orderWindowH: number;
   orderFloorMin: number;
+  /** A warning still active after this long becomes an alarm (yard hotspot, QC starved). */
+  escalateMin: number;
+  /** Vessel at risk is a warning until the forecast is this many hours past its planned stay, then an alarm. */
+  vesselAlarmH: number;
+  /** The same alarm on the same target, raised again within this long of clearing, reopens the old one. */
+  reopenMin: number;
 }
 
 export interface BreakdownSpec {
@@ -189,6 +195,9 @@ export const DEFAULT_CONFIG: SimConfig = {
     orderWindowH: 2,
     orderFloorMin: 10,
     yardMovesPerRtgHour: 5,
+    escalateMin: 30,
+    vesselAlarmH: 2,
+    reopenMin: 30,
   },
   crews: { rtgGangs: [10, 12, 12, 11], gangShowUp: 0.95, driverShowUp: 0.97 },
 

@@ -133,16 +133,22 @@ One changed decision still reshuffles the rest of the day a little, so each comp
 
 ## Alarms
 
-Checked every simulated minute (`checkAlarms`), except slow orders, which are scheduled per order (`scheduleOrderAlarm`). Each is raised once per episode. An alarm records only what fired and on what; the cause is left to the graph.
+Checked every simulated minute (`checkAlarms`), except slow orders, which are scheduled per order (`scheduleOrderAlarm`). An alarm records only what fired and on what; the cause is left to the graph.
 
-| Alarm (`kind`) | Fires when | Raised on |
-|---|---|---|
-| **Vessel at risk** (`vessel_at_risk`) | A vessel berthed for 30 min or more is forecast to finish (moves left at its gross rate over the last hour) 30 min past its planned stay, counted from when it actually berthed so its own lateness is not counted. Raised again at each further 30 min. | the vessel visit |
-| **QC starved** (`qc_starved`) | A QC with work, not stopped itself, makes fewer than half its planned 25 moves/h over 30 min. Clears at 70% of plan. | the QC |
-| **QC idle** (`equipment_idle`) | A QC with work completed nothing for 15 min (counted from its last move, the start of its work or the shift, whichever is latest). | the QC |
-| **Yard hotspot** (`yard_hotspot`) | 4 or more trucks have each waited 5 min or more for the same RTG. | the RTG |
-| **Yard productivity** (`yard_productivity`) | An hour or more into a shift, with a vessel berthed, the RTGs with a gang average under 5 moves/h over the last hour (and the yard moved something). Too many gangs for the work reaching the yard. Once a shift; the summary says how many gangs would cover the work at the planned 10 moves/h. | the shift |
-| **Slow order** (`order_overdue`) | A move is still open after the 95th percentile of the same kind of move (discharge or load) completed over the last 2 h, and never under 10 min. Listed apart from the main feed. | the work order |
+**Alarms are episodes, not events.** An alarm is raised once and stays active (`until` is null) while its condition holds; it is never raised again on the same target while active, only updated (a new forecast, a higher severity). When the condition clears, `until` records when. If the same alarm comes back on the same target within 30 min of clearing (`alarms.reopenMin`), the old alarm is reopened (`reopened` counts how often) instead of a new one being raised, so a queue that flickers around the threshold is one alarm, not ten. `Terminal.activeAlarms(t)` lists those active at a time.
+
+**Severity**, after how a control room sorts them: **info** is worth keeping an eye on, maybe not a problem; **warning** can become a problem; **alarm** needs action now. A warning still active after 30 min (`alarms.escalateMin`) becomes an alarm (`escalatedAt` says when).
+
+| Alarm (`kind`) | Fires when | Clears when | Severity | Raised on |
+|---|---|---|---|---|
+| **Vessel at risk** (`vessel_at_risk`) | A vessel berthed for 30 min or more is forecast to finish (moves left at its gross rate over the last hour) 30 min or more later than its planned stay allows, counted from when it actually berthed so its own lateness is not counted. The summary is updated at each further 30 min, e.g. "forecast to finish 2 h 31 min later than its planned berth stay: 659 moves left at 62 moves/h". | the forecast is back within 30 min, or the vessel leaves | warning; alarm from 2 h over (`alarms.vesselAlarmH`) | the vessel visit |
+| **QC starved** (`qc_starved`) | A QC with work, not stopped itself, makes fewer than half its planned 25 moves/h over 30 min. | 70% of plan, or no work | warning, alarm after 30 min | the QC |
+| **QC idle** (`equipment_idle`) | A QC with work completed nothing for 15 min (counted from its last move, the start of its work or the shift, whichever is latest). | its next move, or its work ends | alarm | the QC |
+| **Yard hotspot** (`yard_hotspot`) | 4 or more trucks have each waited 5 min or more for the same RTG. | fewer than 3 such trucks | warning, alarm after 30 min | the RTG |
+| **Yard productivity** (`yard_productivity`) | An hour or more into a shift, with a vessel berthed, the RTGs with a gang average under 5 moves/h over the last hour (and the yard moved something). Too many gangs for the work reaching the yard. Once a shift; the summary says how many gangs would cover the work at the planned 10 moves/h. | the average is back to 5, or the shift ends | info | the shift |
+| **Slow order** (`order_overdue`) | A move is still open after the 95th percentile of the same kind of move (discharge or load) completed over the last 2 h, and never under 10 min. Listed apart from the main feed. | the move is done | info | the work order |
+
+In the app the alarm list shows active alarms first, each with its severity and from when to when it was active ("Day 3 15:58 → 16:21 · 23 min · cleared"); "Active only" and the severity filter narrow it. A machine's Last hour panel has an alarm status strip with the alarms on it in that hour. In the graph, `(:Alarm)` carries `severity`, `until`, `untilTime`, `active`, `durationS`, `escalatedAt` and `reopened`, updated at each sync while they change.
 
 ## Scenarios
 
