@@ -6,7 +6,7 @@
 import { errorText, type Envelope, type RelateClient } from './client.ts';
 import { STOPPAGE, simClock } from './export.ts';
 import type { EquipmentEventKind } from '../sim/model.ts';
-import { chainCypher, foldChains, pruneChains } from './paths.ts';
+import { chainCypher, foldChains, mergeIntervals, overlapSeconds, pruneChains } from './paths.ts';
 import { costLine, kindOf, machineCost } from './cost.ts';
 
 export type TraceKind = 'equipment' | 'alarm' | 'stoppage' | 'visit' | 'cause' | 'order';
@@ -208,18 +208,20 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     edges.push(e);
   };
 
-  // The stretch of time each machine held the chain up (used to say how busy it was).
-  const covered = new Map<string, { from: number; to: number }>();
-  const cover = (id: string, from: number, to: number) => {
-    const c = covered.get(id);
-    covered.set(id, c ? { from: Math.min(c.from, from), to: Math.max(c.to, to) } : { from, to });
+  // The stretches of time each machine held the chain up: a set of intervals, not one window from the first
+  // to the last, so a stoppage that fell between two waits is not blamed for either of them.
+  const covered = new Map<string, { from: number; to: number; ivs: [number, number][] }>();
+  const cover = (id: string, ivs: [number, number][]) => {
+    const all = mergeIntervals([...(covered.get(id)?.ivs ?? []), ...ivs]);
+    if (all.length) covered.set(id, { from: all[0][0], to: all[all.length - 1][1], ivs: all });
   };
 
-  // Every delay chain out of one machine over a window, in one path query, then the stoppages of every
-  // machine on those chains in one more.
-  const expand = async (id: string, from: number, to: number, depth: number) => {
-    cover(id, from, to);
-    const rows = await run(`${id}: delay chains (path query)`, chainCypher('cause'), { id, from, to });
+  // Every delay chain out of one machine over its stretches of time, one path query per stretch, then the
+  // stoppages of every machine on those chains in one more.
+  const expand = async (id: string, from: number, to: number, depth: number, ivs: [number, number][] = [[from, to]]) => {
+    cover(id, ivs);
+    const rows: Record<string, unknown>[] = [];
+    for (const [a, b] of mergeIntervals(ivs)) rows.push(...(await run(`${id}: delay chains (path query)`, chainCypher('cause'), { id, from: a, to: b })));
     const chains = pruneChains(foldChains(rows), id, MAX_FANOUT, Math.max(1, MAX_NODES - nodes.size));
     for (const e of chains) {
       addEdge({ from: e.from, to: e.to, label: '', minutes: e.minutes, times: e.times, kind: e.open ? 'waiting' : 'waited', reason: e.reason });
@@ -227,7 +229,7 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
       if (e.labels.includes('Equipment')) {
         const sub = e.labels.find((l) => l !== 'Equipment') ?? 'Equipment';
         addNode({ id: e.to, kind: 'equipment', sub, title: e.to, detail: '', depth: d, lostMin: e.minutes, from: e.first, to: e.last });
-        cover(e.to, e.first, e.last);
+        cover(e.to, e.ivs);
       } else if (e.labels.includes('VesselVisit')) {
         const fresh = !nodes.has(e.to);
         if (fresh) await describeVisit(e.to, d, e.minutes, e.first, e.last);
@@ -244,18 +246,18 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
             const qid = String(q.id);
             addNode({ id: qid, kind: 'equipment', sub: 'QC', title: qid, detail: '', depth: d + 1, lostMin: e.minutes, from: e.first, to: e.last });
             addEdge({ from: e.to, to: qid, label: `discharged by (${q.moves} moves)`, minutes: e.minutes, kind: 'chain' });
-            if (!covered.has(qid)) await expand(qid, e.first, e.last, d + 1);
+            if (!covered.has(qid)) await expand(qid, e.first, e.last, d + 1, e.ivs);
           }
         }
       } else addNode({ id: e.to, kind: 'cause', sub: 'Cause', title: e.to, detail: 'no machine to blame', depth: d, lostMin: e.minutes, from: e.first, to: e.last });
     }
     const spans = [...covered].map(([sid, w]) => ({ id: sid, from: w.from, to: w.to, depth: nodes.get(sid)?.depth ?? depth }));
     for (const s of await run('stoppages along the chains', Q_STOPS, { spans })) {
-      const a = Math.max(Number(s.from), Number(s.start));
-      const b = Math.min(Number(s.to), Number(s.end));
-      const min = Math.max(0, b - a) / 60;
+      // Only the part of the stoppage inside the stretches the machine held the chain up counts; one that
+      // fell entirely in a gap between them explains nothing here.
+      const min = overlapSeconds(covered.get(String(s.eq))?.ivs ?? [], Number(s.start), Number(s.end)) / 60;
       const sid = String(s.id);
-      if (nodes.has(sid)) continue;
+      if (nodes.has(sid) || min <= 0) continue;
       addNode({
         id: sid,
         kind: 'stoppage',
@@ -321,7 +323,7 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
       if (!c) continue;
       for (const h of await run(`${n.id}: covering for an RTG without a gang`, Q_COVERING, { id: n.id, from: c.from, to: c.to })) {
         const sid = String(h.id);
-        if (nodes.has(sid)) continue;
+        if (nodes.has(sid) || overlapSeconds(c.ivs, Number(h.start), Number(h.end)) <= 0) continue;
         addNode({
           id: sid,
           kind: 'stoppage',
@@ -350,6 +352,8 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
 
   let title = '';
   let subtitle = '';
+  // The end of the stretch looked at: the alarm's time, or the end of the window asked about.
+  let endAt = target.kind === 'equipment' ? target.to : now;
   if (target.kind === 'equipment') {
     title = `Why was ${target.id} delayed?`;
     subtitle = `${simClock(target.from)} → ${simClock(target.to)}`;
@@ -359,6 +363,7 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
     const [a] = await run(`alarm ${target.id}`, Q_ALARM, { id: target.id });
     if (!a) throw new Error(`Alarm ${target.id} is not in the graph yet.`);
     const at = Number(a.at);
+    endAt = at;
     title = `Alarm ${target.id}: ${ALARM_TITLE[String(a.kind)] ?? a.kind}`;
     const text = String(a.summary).replace(/\.$/, '');
     const until = a.until === null || a.until === undefined ? 'still active' : `cleared ${simClock(Number(a.until)).slice(-5)}`;
@@ -432,7 +437,11 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
   // Leaves end the chain: rank them by the minutes they explain.
   const hasOut = new Set(edges.map((e) => e.from));
   const leaves = [...nodes.values()].filter((n) => n.depth > 0 && !hasOut.has(n.id));
-  leaves.sort((a, b) => b.lostMin - a.lostMin);
+  // A stoppage still going on at the end of the stretch is what holds the chain up right then: it ranks
+  // first, then the rest by the minutes they explain.
+  // A late vessel holds it up for as long as its boxes are missing, so it counts as still going on.
+  const live = (n: TraceNode) => ((n.kind === 'stoppage' && n.to >= endAt) || n.id.endsWith(':late') ? 1 : 0);
+  leaves.sort((a, b) => live(b) - live(a) || b.lostMin - a.lostMin);
   leaves.slice(0, 3).forEach((l, i) => {
     if (i === 0 || l.lostMin >= 1) l.root = true;
   });

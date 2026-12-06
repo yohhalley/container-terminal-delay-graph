@@ -53,22 +53,34 @@ export interface ChainEdge {
   open: boolean;
   first: number;
   last: number;
+  /** The stretches of time the edge held the chain up, merged and sorted. Not [first, last]: the gaps
+   * between two waits are not part of the chain, and a stoppage in a gap explains none of it. */
+  ivs: [number, number][];
   depth: number;
+}
+
+/** A set of intervals merged: sorted, overlapping or touching ones joined, empty ones dropped. */
+export function mergeIntervals(ivs: [number, number][]): [number, number][] {
+  const s = ivs.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
+  const out: [number, number][] = [];
+  for (const [a, b] of s) {
+    const cur = out[out.length - 1];
+    if (cur && a <= cur[1]) cur[1] = Math.max(cur[1], b);
+    else out.push([a, b]);
+  }
+  return out;
 }
 
 /** Total length of a set of intervals, overlaps counted once. */
 export function unionSeconds(ivs: [number, number][]): number {
-  const s = ivs.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
-  let total = 0;
-  let cur: [number, number] | null = null;
-  for (const [a, b] of s) {
-    if (!cur || a > cur[1]) {
-      if (cur) total += cur[1] - cur[0];
-      cur = [a, b];
-    } else cur[1] = Math.max(cur[1], b);
-  }
-  if (cur) total += cur[1] - cur[0];
-  return total;
+  return mergeIntervals(ivs).reduce((t, [a, b]) => t + (b - a), 0);
+}
+
+/** Seconds of [a, b] that fall inside a set of intervals (merged, see mergeIntervals). */
+export function overlapSeconds(ivs: [number, number][], a: number, b: number): number {
+  let t = 0;
+  for (const [x, y] of ivs) t += Math.max(0, Math.min(b, y) - Math.max(a, x));
+  return t;
 }
 
 /** Fold the per-hop rows of chainCypher into one edge per (from, to). */
@@ -81,7 +93,7 @@ export function foldChains(rows: Record<string, unknown>[]): ChainEdge[] {
     const b = Number(r.end);
     if (!g) {
       g = {
-        e: { from: String(r.from), to: String(r.to), labels: r.labels as string[], reason: '', minutes: 0, times: 0, open: false, first: a, last: b, depth: Number(r.depth) },
+        e: { from: String(r.from), to: String(r.to), labels: r.labels as string[], reason: '', minutes: 0, times: 0, open: false, first: a, last: b, ivs: [], depth: Number(r.depth) },
         ivs: [],
         rids: new Set(),
         reasons: new Map(),
@@ -97,7 +109,8 @@ export function foldChains(rows: Record<string, unknown>[]): ChainEdge[] {
     g.e.depth = Math.min(g.e.depth, Number(r.depth));
   }
   return [...by.values()].map((g) => {
-    g.e.minutes = unionSeconds(g.ivs) / 60;
+    g.e.ivs = mergeIntervals(g.ivs);
+    g.e.minutes = unionSeconds(g.e.ivs) / 60;
     g.e.times = g.rids.size;
     g.e.reason = [...g.reasons].sort((x, y) => y[1] - x[1])[0]?.[0] ?? '';
     return g.e;
