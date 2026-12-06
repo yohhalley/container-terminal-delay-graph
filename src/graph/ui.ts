@@ -280,7 +280,7 @@ ${row('Truck waiting', (s) => s.waitMin.Truck, min, 'down')}
 ${row('Cost of waiting', (s) => s.cost.total, money, 'down')}
 ${row('Boxes rolled', (s) => s.rolled, n, 'down')}
 ${vessels}</table>
-<p class="muted">${esc(r.log.slice(0, 3).map((l) => l.replace(/ at (\d+(\.\d+)?)/, (_m, t) => ' at ' + simClock(Number(t)).slice(7))).join(' · '))} · both runs ${ms.toFixed(0)} ms. Same seed and disruptions in both; only what the terminal did about ${esc(r.stoppage)} differs.</p>`;
+<p class="muted">${esc(r.log.slice(0, 3).map((l) => l.replace(/ at (\d+(\.\d+)?)/, (_m, t) => ' at ' + simClock(Number(t)).slice(7))).join(' · '))} · both runs ${ms.toFixed(0)} ms. Same seed and disruption draws in both; only what the terminal did about ${esc(r.stoppage)} differs (later breakdowns can start a few minutes apart). A look back, not advice for now.</p>`;
   };
 
   const show = async (target: TraceTarget | { kind: 'impact'; of: ImpactTarget }) => {

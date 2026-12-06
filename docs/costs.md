@@ -4,6 +4,16 @@ The trace, the impact view, the query console and the agent put a dollar figure 
 question "which root causes cost us the most" has an answer a terminal manager can act on. All amounts
 are US dollars. The rates live in `src/graph/cost.ts` (`COST_RATES`) and can be changed there.
 
+## How to read these figures
+
+The dollar amounts are **estimates of scale, not validated savings**. Read the operational effects first (QC waiting, vessel time, moves, boxes rolled); every view shows those beside the money, and *Act now?* leads with them.
+
+- **What kind of money.** The figures mix three kinds of money that a finance team would keep apart: **cash spent** (labour paid while machines wait, fuel and power, a spare RTG's call-out), **capacity opportunity cost** (QC moves not made, priced at the average cost per move) and **contractual penalties** (late-departure damages and the productivity rebate, from assumed terms). Only the first is money out of the door for certain.
+- **Lost moves are not lost revenue.** A delayed move is usually made later, so its handling revenue is not lost; what is lost is quay capacity, which only turns into money when the quay is the bottleneck (a vessel leaves late, another waits for the berth, overtime is needed). Pricing an hour of lost moves at the average cost per move is a stand-in for that, not a measurement.
+- **Overlap.** The average cost per move already includes labour and energy in part, so adding the labour and energy of the same idle hour counts some of it twice. The labour and energy lines are shown apart so they can be read alone.
+- **Mixed markets.** Labour is US West Coast, cost and revenue per move Australian, storage Hamburg, penalties assumed. Each is sourced below, but together they describe no real terminal. The rates are in one file each (`src/graph/cost.ts`, `src/graph/commercial.ts`), so a terminal can put its own in.
+- **Does the advice survive other rates?** Every *act* or *wait* verdict is checked with the savings halved and the fix cost doubled, and the other way round (`Verdict.robust`). If it flips, the headline says so and points to the waiting and vessel time instead.
+
 ## Three parts
 
 | Part | What it counts | Applies to |
@@ -51,6 +61,6 @@ What is left out: rolled boxes (rehandling and lost revenue) and overtime.
 - **Delay trace**: each root cause shows what its minutes cost on the machine traced (or the first machine of an alarm's chain).
 - **Impact view**: *Cost so far* for the stoppage: the machine standing plus every machine it held up, split into labour, fuel/power and QC moves lost. Waiting by trucks of connecting vessels for its boxes is costed on a separate line, because that waiting has other causes too (a late arrival, for one).
 - **Graph query**: *What delays cost: stoppages by root cause, last 24 h* sums, in Cypher, each stoppage's standing time and the waits it caused, at the rates above. Waits are counted on the machine they were for, so a crew shortfall shows as zero here: its waits fall on the RTG covering the blocks, and the delay trace makes the link ("covering for RTG09").
-- **Try the fix** (impact view, and the agent's `try_fix`): a verdict, *act* or *wait*: the cost of waiting saved terminal-wide, plus the late-departure penalties avoided (vessels leaving earlier, or projected to, against their windows), less what the fix costs (a spare RTG and its driver; QC cover uses cranes already crewed). Also the hours of QC, truck and vessel time saved.
+- **Try the fix / Act now?** (impact view, and the agent's `try_fix`): for a breakdown still under way, *Act now?* gives QC waiting, truck and RTG waiting, vessel time and net, over five likely repair times. For one that is over, a look back with a verdict, *act* or *wait*: the cost of waiting saved terminal-wide, plus the late-departure penalties avoided (vessels leaving earlier, or projected to, against their windows), less what the fix costs (a spare RTG and its driver; QC cover uses cranes already crewed). Also the hours of QC, truck and vessel time saved.
 - **Reports** (header button): the shift report (moves and revenue, what delays cost by root cause, the costliest stoppages, and whether a spare RTG on standby or covering broken QCs would have paid for itself over the shift) and the vessel report (plan against actual, who caused the time lost alongside, the penalty the terminal owes and what it can push back to the line, with a statement for the line).
 - **Agent**: given the rates, it puts a figure on each root cause and on what each recommendation would save.

@@ -1,7 +1,7 @@
 // "Try the fix": run the same terminal twice from the start, as it happened and with a fix applied to one
 // breakdown, and compare them a few hours on. Disruptions come from their own streams (streams.ts), so both
-// runs have the same breakdowns, storms, late vessels and crews; only what the terminal did about this one
-// stoppage differs. Both runs are plain simulations: nothing here reads the graph.
+// runs draw the same breakdowns, storms, late vessels and crews; only what the terminal did about this one
+// stoppage differs, though later breakdowns can start a few minutes apart (they bite at decision points). Both runs are plain simulations: nothing here reads the graph.
 
 import { Terminal } from './terminal.ts';
 import { DEFAULT_CONFIG, type SimConfig } from './config.ts';
@@ -36,6 +36,11 @@ export interface Verdict {
   fixCost: number;
   fixCostNote: string;
   net: number;
+  /**
+   * Whether act or wait still holds when the savings (waiting and penalties) are halved and the fix cost
+   * doubled, and the other way round: the rates in costs.md come from different markets and are estimates.
+   */
+  robust: boolean;
   headline: string;
 }
 
@@ -289,6 +294,9 @@ export function verdict(a: RunStats, b: RunStats, isQc: boolean, machine: string
     : 'no extra machine: the covering cranes are already crewed (what pulling one from the next berth costs is in the totals)';
   const net = waitingSaved + penaltyAvoided - fixCost;
   const act = net > 0;
+  const low = 0.5 * (waitingSaved + penaltyAvoided) - 2 * fixCost;
+  const high = 2 * (waitingSaved + penaltyAvoided) - 0.5 * fixCost;
+  const robust = act ? low > 0 && high > 0 : low <= 0 && high <= 0;
   const movesGained = b.moves - a.moves;
   // QC waiting is what costs (the quay stands); trucks and RTGs are listed apart so the two can disagree.
   const qcSavedH = (a.waitMin.QC - b.waitMin.QC) / 60;
@@ -300,8 +308,8 @@ export function verdict(a: RunStats, b: RunStats, isQc: boolean, machine: string
     Math.abs(penaltyAvoided) >= 1 ? `${penaltyAvoided >= 0 ? 'avoids' : 'adds'} ${fmt$(penaltyAvoided)} of late-departure penalty` : '',
     `${net >= 0 ? 'saves' : 'costs'} about ${fmt$(net)} net`,
   ].filter(Boolean);
-  const headline = `${act ? 'Act' : 'Wait'}: ${isQc ? 'covering ' + machine : 'a spare RTG for ' + machine} ${parts.join(', ')}.`;
-  return { act, waitSavedH, vesselSavedH, movesGained, waitingSaved, penaltyAvoided, fixCost, fixCostNote, net, headline };
+  const headline = `${act ? 'Act' : 'Wait'}: ${isQc ? 'covering ' + machine : 'a spare RTG for ' + machine} ${parts.join(', ')}${robust ? ' (holds with rates half or double)' : ' (but it flips with rates half or double: read the waiting and vessel time)'}.`;
+  return { act, waitSavedH, vesselSavedH, movesGained, waitingSaved, penaltyAvoided, fixCost, fixCostNote, net, robust, headline };
 }
 
 export interface ShiftFixResult {

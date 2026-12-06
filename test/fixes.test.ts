@@ -104,3 +104,26 @@ console.log(`ok tryFix ${bd.id} ${bd.eq.id}: moves ${r.asRun.moves} -> ${r.withF
   assert.equal(fixed.equipmentEvents.find((e: any) => e.id === bd.id).end, bd.start + 90 * 60, 'repair time replaced by the estimate');
   console.log(`ok tryFixNow ${bd.id}: ${n.headline}`);
 }
+
+// Disruption timing (review, 6 Dec): what-ifs draw the same breakdowns, but a breakdown starts at a decision
+// point, so changing operations moves later ones a little. Over the 4 h after a covered RTG breakdown, the
+// same machines' later breakdowns start within a few minutes of the run as it was (median under 15 min).
+{
+  const h = bd.end + 4 * 3600;
+  const as: any = new Terminal(cfg as any);
+  as.advanceTo(h);
+  const fx: any = new Terminal({ ...(cfg as any), fixes: { qcCover: false, rtgCover: true, spareRtgs: 1, minRepairMin: 0, only: [bd.id] } });
+  fx.advanceTo(h);
+  const later = (t: any) => t.equipmentEvents.filter((e: any) => e.kind === 'breakdown' && e.start > bd.start && e.start < h && !e.eq.spare);
+  const shifts: number[] = [];
+  for (const e of later(as)) {
+    const c = later(fx).filter((x: any) => x.eq.id === e.eq.id);
+    if (c.length) shifts.push(Math.min(...c.map((x: any) => Math.abs(x.start - e.start))) / 60);
+  }
+  shifts.sort((a, b) => a - b);
+  const med = shifts[Math.floor(shifts.length / 2)] ?? 0;
+  // One moved past the end of the stretch, or a few minutes before its start, now and then: not the same times.
+  assert.ok(shifts.length >= later(as).length / 2, 'mostly the same machines break down in both runs');
+  assert.ok(med < 15, `later breakdowns start close to the run as it was (median shift ${med.toFixed(1)} min)`);
+  console.log(`ok disruption timing: ${shifts.length} of ${later(as).length} later breakdowns matched, shifts ${shifts.map((x) => x.toFixed(1)).join(', ')} min`);
+}

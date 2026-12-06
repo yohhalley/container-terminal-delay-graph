@@ -13,12 +13,15 @@ The simulator knows exactly what went wrong; the graph is never told. This page 
 - **live**: the moment the alarm fires, with the graph synced up to then, as an operator clicking it would see it;
 - **after the shift**: at the end of the run, when every wait has finished and the open-wait rules have been replaced by the finished-wait ones.
 
-It counts as found if the true disruption is among the trace's root causes, and as **top** if it is the root cause that explains the most minutes. The trace looks at the half hour before the alarm, so a different disruption can rightly explain more minutes than the one the alarm's chain ended at in that instant: "among the root causes" is the main measure.
+**Two measures, and which is the headline.** **Top cause** (top-1): the trace's first root cause is the injected disruption. This is the like-for-like comparison with the baselines, which each give one answer, and it is the headline. **Within its causes** (recall at 3): the injected disruption is among the root causes the trace lists, never more than three (2.3 on average). That is how an operator reads the trace, but it gives the graph up to three guesses against the baselines' one, so it is reported beside top-1, never instead of it, with **precision** (of the causes the trace names, the share that is the injected one). Root causes are ranked with stoppages still going on when the alarm fired first, then by the minutes they explain over the half hour before; the answer key is the cause at one instant, so a cause that explains more minutes can rightly differ from it.
 
 **Baselines,** from what a dashboard without the graph shows when the alarm fires: the list of machines stopped right then, where they are, and since when.
 
 - **Nearest stopped machine**: blame the stoppage of the stopped machine closest to the alarm's machine on the map.
 - **Most recent stoppage**: blame whatever stopped last.
+- **Dependency walk** (added after an external review, 6 Dec): what a developer would write in ordinary application code from the operating system's tables, with no graph and no inference over time. From the alarm's machine (or the QCs at the berth, for a vessel alarm) follow the assignments and job lists: a QC to its pool of trucks, a truck to its QC and to the RTG it is queued at or whose block its open job uses. Nearest first, blame the first machine stopped right then (longest stopped among equals), or the vessel being worked if it arrived more than an hour late. This tests whether the graph's inference beats a competent rule, not just a dashboard.
+
+**Holdout.** The inference rules and the trace were tuned on seeds 1 to 20. Seeds 21 to 40 were scored once, after the last change, and never used for tuning (`node --experimental-strip-types scripts/score.ts 20 2 21 docs/scoring-holdout.json`).
 
 ## Results
 
@@ -70,4 +73,6 @@ Over one seed per scenario these took the graph from 84% to 93% (live) and from 
 
 - The answer key is the simulator's chain at the instant the alarm fired. For a QC waiting for a truck it is the truck the simulator expected next, which is a guess; the graph links the truck that actually came, and the trucks of its pool that were down.
 - Chains of three or more machines are rare (about 6% of scored alarms) and the hardest: the trace stops expanding at 40 nodes and five branches per machine.
-- Alarms whose chain ends at a busy machine (contention) are not scored: there is no injected disruption to find. The trace names the busy machine and how many others queued for it.
+- Alarms whose chain ends at a busy machine (contention) are not scored: there is no injected disruption to find. The trace names the busy machine and how many others queued for it. That is about two alarms in three, so every percentage here is of the third that end at a disruption, not of all alarms.
+- **After the shift, long chains get worse** (16% at three hops or more before the 6 Dec changes). Once a wait finishes, the finished-wait rules link it to the machine that finally served the order, and that replaces the open-wait link to the machine that was holding it at the time. So the explanation can get worse as more is known. The fix is to keep time-bounded "was blocked by" observations as they are made, apart from "who served this order", and have the history trace walk those. Not done before the hackathon.
+- **Validation against a world we built.** The simulator gives clean identities, work orders and status messages. Robustness to missing or late events, wrong assignments and clock skew is not shown yet; a noisy-ingestion run (drop and delay a share of the facts the export writes) and an incident reviewed by someone from a terminal are the next steps.
