@@ -22,45 +22,45 @@ It counts as found if the true disruption is among the trace's root causes, and 
 
 ## Results
 
-Over 60 runs (3 scenarios × 20 seeds × 2 days), 26,705 alarms fired. 9,528 of them (36%) end at a disruption and are scored; the other 64% end at a machine that was just busy. Every scored alarm was traced: median 9 ms, 95th percentile 30 ms per trace. (Re-run on 5 Dec 2026, after operational randomness moved to per-machine streams; the run before gave 89% live and 56% for the baseline over 9,283 alarms.)
+Over 60 runs (3 scenarios × 20 seeds × 2 days), 24,165 alarms fired. 8,557 of them (35%) end at a disruption and are scored; the other 65% end at a machine that was just busy. Every scored alarm was traced: median 8 ms, 95th percentile 29 ms per trace. (Re-run on 6 Dec 2026, after alarms became episodes: an alarm stays active until its condition clears and is reopened, not raised again, if it comes back within 30 min. That removed repeats, mostly of vessel-at-risk alarms, which were raised again at every further 30 min of forecast overrun. The run before, on 5 Dec, gave 88% live and 56% for the baseline over 9,528 alarms.)
 
 | | Alarms scored | Graph, live: top root cause | Graph, live: among root causes | Graph, after the shift: among root causes | Baseline: nearest stopped machine | Baseline: most recent stoppage |
 |---|---|---|---|---|---|---|
-| grounded | 2658 | 67% | 88% | 86% | 57% | 16% |
-| overlap | 3262 | 67% | 88% | 87% | 57% | 14% |
-| heavy | 3608 | 68% | 89% | 84% | 55% | 10% |
-| **All** | 9528 | 67% | 88% | 86% | 56% | 13% |
-| Alarm machine itself stopped (1 hop) | 2434 | 83% | 94% | 98% | 96% | 15% |
-| Cause 2 hops away | 6354 | 65% | 89% | 89% | 46% | 13% |
-| Cause 3 or more hops away | 740 | 39% | 66% | 19% | 13% | 12% |
-| Cause: breakdown | 4824 | 78% | 94% | 86% | 62% | 14% |
-| Cause: handover | 2357 | 37% | 75% | 76% | 37% | 8% |
-| Cause: late vessel | 53 | 87% | 94% | 68% | 0% | 0% |
-| Cause: nocrew | 237 | 84% | 96% | 92% | 54% | 5% |
-| Cause: refuel | 1235 | 79% | 92% | 92% | 52% | 23% |
-| Cause: twistlock | 321 | 68% | 69% | 100% | 81% | 24% |
-| Cause: weather | 501 | 78% | 98% | 97% | 91% | 9% |
-| Alarm: equipment_idle | 1287 | 80% | 91% | 80% | 68% | 12% |
+| grounded | 2438 | 66% | 87% | 85% | 53% | 17% |
+| overlap | 2914 | 66% | 87% | 86% | 53% | 14% |
+| heavy | 3205 | 68% | 89% | 83% | 53% | 10% |
+| **All** | 8557 | 67% | 87% | 85% | 53% | 14% |
+| Alarm machine itself stopped (1 hop) | 1676 | 86% | 91% | 97% | 95% | 16% |
+| Cause 2 hops away | 6233 | 65% | 89% | 89% | 46% | 13% |
+| Cause 3 or more hops away | 648 | 37% | 64% | 16% | 14% | 12% |
+| Cause: breakdown | 4384 | 77% | 93% | 86% | 61% | 15% |
+| Cause: handover | 2167 | 38% | 75% | 76% | 32% | 6% |
+| Cause: late vessel | 40 | 88% | 93% | 63% | 0% | 0% |
+| Cause: nocrew | 210 | 81% | 94% | 91% | 52% | 5% |
+| Cause: refuel | 1183 | 78% | 92% | 91% | 50% | 23% |
+| Cause: twistlock | 318 | 68% | 69% | 100% | 82% | 24% |
+| Cause: weather | 255 | 82% | 95% | 95% | 83% | 11% |
+| Alarm: equipment_idle | 1122 | 80% | 91% | 80% | 68% | 13% |
 | Alarm: order_overdue | 5462 | 66% | 89% | 91% | 47% | 14% |
-| Alarm: qc_starved | 1085 | 42% | 74% | 51% | 32% | 10% |
-| Alarm: vessel_at_risk | 833 | 75% | 88% | 87% | 87% | 7% |
-| Alarm: yard_hotspot | 805 | 81% | 100% | 100% | 98% | 21% |
+| Alarm: qc_starved | 899 | 41% | 73% | 50% | 31% | 10% |
+| Alarm: vessel_at_risk | 448 | 57% | 76% | 71% | 68% | 7% |
+| Alarm: yard_hotspot | 570 | 96% | 100% | 100% | 98% | 18% |
 | Alarm: yard_productivity | 56 | 61% | 88% | 88% | 98% | 13% |
 
 **What it says.**
 
-- **The graph finds the injected cause for 88% of alarms live, and 86% after the shift; the better baseline gets 56%.** Blaming whatever stopped last gets 13%.
-- **The further away the cause, the bigger the gap.** When the alarm's own machine is stopped, a dashboard does as well (96% for the nearest stopped machine, 94% for the graph live). Two machines away (a QC starved because its truck waits for a broken RTG), the graph finds it 89% of the time and the baseline 46%. Three or more away, 66% against 13%. That is the case the graph is for.
-- **Late vessels**: 94% for the graph, 0% for both baselines, which only see stopped machines.
-- **The top root cause is right 67% of the time.** The trace ranks causes by the minutes they explain over the half hour before the alarm; the alarm's chain is the cause at one instant. They agree two times in three; when they differ, the true cause is still listed (88%).
-- **Weakest: shift handovers (75%) and starved QCs (74%).** At a shift change many machines stop for ten minutes at once and any of them can be "the" cause; the trace usually lists several and the answer key names one. For starved QCs the answer key is the simulator's guess of which truck the QC expected next (see *Limits*).
-- **Live against after the shift.** After the shift the open-wait rules (`its trucks held up`, `RTG of the block`) have been replaced by finished-wait ones, which find more for a stopped alarm machine (98%) and less for long chains (19% at three hops or more): a chain through a wait that was still open when the alarm fired is linked by the truck that finally came, not by the machine that held it then. Jammed twistlocks go the other way (69% live, 100% after); why is not yet investigated.
+- **The graph finds the injected cause for 87% of alarms live, and 85% after the shift; the better baseline gets 53%.** Blaming whatever stopped last gets 14%.
+- **The further away the cause, the bigger the gap.** When the alarm's own machine is stopped, a dashboard does as well (95% for the nearest stopped machine, 91% for the graph live). Two machines away (a QC starved because its truck waits for a broken RTG), the graph finds it 89% of the time and the baseline 46%. Three or more away, 64% against 14%. That is the case the graph is for.
+- **Late vessels**: 93% for the graph, 0% for both baselines, which only see stopped machines.
+- **The top root cause is right 67% of the time.** The trace ranks causes by the minutes they explain over the half hour before the alarm; the alarm's chain is the cause at one instant. They agree two times in three; when they differ, the true cause is still listed (87%).
+- **Weakest: shift handovers (75%), starved QCs (73%) and vessels at risk (76%; 88% before repeats were removed).** At a shift change many machines stop for ten minutes at once and any of them can be "the" cause; the trace usually lists several and the answer key names one. For starved QCs the answer key is the simulator's guess of which truck the QC expected next (see *Limits*).
+- **Live against after the shift.** After the shift the open-wait rules (`its trucks held up`, `RTG of the block`) have been replaced by finished-wait ones, which find more for a stopped alarm machine (98%) and less for long chains (16% at three hops or more): a chain through a wait that was still open when the alarm fired is linked by the truck that finally came, not by the machine that held it then. Jammed twistlocks go the other way (69% live, 100% after); why is not yet investigated.
 
 ## What the scoring changed
 
 The first run (one seed per scenario, 434 alarms) found these weak spots, and fixing them is what the scoring was for. The figures are from that run:
 
-- **Vessel alarms** (23% found). The trace of a vessel-at-risk alarm started from the QCs that had made moves on the vessel in the last hour, so a QC that had broken down before making any was left out. It now starts from the QCs at the vessel's berth (and any other QC that worked it), slowest first: 100% on that run (88% over all 60 runs, where the nearest-machine baseline gets 87%).
+- **Vessel alarms** (23% found). The trace of a vessel-at-risk alarm started from the QCs that had made moves on the vessel in the last hour, so a QC that had broken down before making any was left out. It now starts from the QCs at the vessel's berth (and any other QC that worked it), slowest first: 100% on that run (76% over all 60 runs now that each vessel episode counts once, where the nearest-machine baseline gets 68%).
 - **Starved QCs** (63% found live, 4% after the shift). A QC waiting for a truck was linked to the truck that finally came. If a truck of its pool was broken down the whole time, the graph only said so while the wait was still open. A new rule, `pool truck down`, keeps that link once the wait is over.
 - **Alarm machine itself stopped**: 68% to 98%, as a consequence of the vessel fix.
 

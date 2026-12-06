@@ -68,17 +68,18 @@ export function incidentStatement(ids: string[], now: number): Statement {
     label: 'incidents (retrieval)',
     params: { rows: ids.map((id) => ({ id })), now },
     cypher: `UNWIND $rows AS r
-MATCH (e:Equipment)-[:HAD]->(s:Stoppage {id: r.id})
+MATCH (s:Stoppage {id: r.id})<-[:HAD]-(e)
 WITH e, s, s.start AS a, coalesce(s.end, $now) AS b
-OPTIONAL MATCH (h:Equipment)-[w:WAITED_FOR|WAITING_FOR]->(e) WHERE coalesce(w.end, $now) > a AND coalesce(w.start, w.since) < b
+OPTIONAL MATCH (h)-[w:WAITED_FOR|WAITING_FOR]->(e) WHERE coalesce(w.end, $now) > a AND coalesce(w.start, w.since) < b
 WITH e, s, a, b, sum(CASE WHEN w IS NULL THEN 0 ELSE ${clipEnd} - ${clipStart} END) AS heldS
 OPTIONAL MATCH (e) (()<-[w:WAITED_FOR|WAITING_FOR]-() WHERE coalesce(w.end, $now) > a AND coalesce(w.start, w.since) < b){1,2} (x:Equipment)
 WITH e, s, a, b, heldS, collect(DISTINCT x) AS held
 WITH e, s, a, b, heldS, [x IN held WHERE x:Truck] AS trucks, [x IN held WHERE x:QC] AS qcs
-OPTIONAL MATCH (o:WorkOrder)-[l:LEG]->(q:QC) WHERE q IN qcs AND l.end > a AND l.start < b
-OPTIONAL MATCH (o)-[:FOR_VISIT]->(v:VesselVisit)
+UNWIND (CASE WHEN size(qcs) = 0 THEN [null] ELSE qcs END) AS q
+OPTIONAL MATCH (q)<-[l:LEG]-(o) WHERE l.end > a AND l.start < b
+OPTIONAL MATCH (o)-[:FOR_VISIT]->(v)
 WITH e, s, a, b, heldS, trucks, qcs, collect(DISTINCT v.id) AS vessels
-OPTIONAL MATCH (e:RTG)-[:ASSIGNED_TO]->(blk:YardBlock)
+OPTIONAL MATCH (e)-[:ASSIGNED_TO]->(blk)
 WITH e, s, a, b, heldS, trucks, qcs, vessels, collect(DISTINCT blk) AS blocks,
      (b - a) / 60.0 AS durMin, ((a % 86400) / 3600.0) AS hour
 MERGE (i:Incident {id: s.id})
