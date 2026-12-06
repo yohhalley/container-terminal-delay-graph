@@ -107,8 +107,11 @@ export interface SimConfig {
    * RTG's blocks go to a spare RTG (spareRtgs, with a standby gang) or the nearest RTG with a gang.
    * Applied to breakdowns of at least minRepairMin, or only to the stoppage ids in `only`, and only to
    * breakdowns starting inside `window` [from, to) when it is set (the shift report: "a spare RTG this shift").
+   * "Act from now" (whatif.ts tryFixNow): `coverAt` starts the cover at that time instead of when the machine
+   * broke (a decision taken later, plus the time to set it up), and `repairS` replaces the repair time of the
+   * breakdowns in `only` with a duration estimated from what is known now, in both runs being compared.
    */
-  fixes: { qcCover: boolean; rtgCover: boolean; spareRtgs: number; minRepairMin: number; only: string[] | null; window?: [number, number] | null };
+  fixes: { qcCover: boolean; rtgCover: boolean; spareRtgs: number; minRepairMin: number; only: string[] | null; window?: [number, number] | null; coverAt?: number; repairS?: number };
   /**
    * Yard blocks closed for maintenance (a what-if, see whatif.ts tryClosure): from `from` to `to` (sim seconds)
    * no new box is stacked there and no box is picked from there. Moves already under way finish. Empty by default.

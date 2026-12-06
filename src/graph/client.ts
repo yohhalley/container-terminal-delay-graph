@@ -150,9 +150,13 @@ export class GraphSync {
     this.onSync?.();
   }
 
-  /** Bring the graph up to the simulation's current time. Skipped while a sync is running. */
+  /**
+   * Bring the graph up to the simulation's current time. Skipped while a sync is running, and stopped after a
+   * failed one: the exporter has already moved past the events of the batch that failed, and statements run
+   * one by one with no transaction, so writing on top would leave facts missing for good. Rebuild instead.
+   */
   async sync(): Promise<void> {
-    if (!this.ready || this.busy || !this.exporter || !this.sim || this.exporter.synced === this.sim.now) return;
+    if (!this.ready || this.busy || this.error || !this.exporter || !this.sim || this.exporter.synced === this.sim.now) return;
     const gen = this.generation;
     this.busy = true;
     try {
@@ -164,6 +168,12 @@ export class GraphSync {
       this.busy = false;
     }
     this.onSync?.();
+  }
+
+  /** After a failed sync: start a fresh graph and write the whole run so far into it again, in one pass. */
+  async rebuild(): Promise<void> {
+    if (!this.sim) return;
+    await this.resetTo(this.sim, this.sim.now, 6 * 3600, () => {});
   }
 
   get syncedTo(): number {

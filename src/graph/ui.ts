@@ -9,7 +9,7 @@ import { buildTrace, traceSummary, traceSvg, type TraceTarget } from './trace.ts
 import { buildImpact, impactSummary, type ImpactTarget } from './impact.ts';
 import { Q_SIMILAR, explanationStatements, type ExplanationRecord } from './memory.ts';
 import type { TraceQuery } from './trace.ts';
-import { tryFix, type FixResult, type RunStats } from '../sim/whatif.ts';
+import { breakdownOngoing, tryFix, tryFixNow, type FixNowResult, type FixResult, type RunStats } from '../sim/whatif.ts';
 import { fmtMoney } from './cost.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -183,7 +183,7 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
       .map(
         (r) =>
           `<li>${esc(r.summary)} <span class="sim">· ${esc(simClock(Number(r.start)).slice(7))} · similarity ${Number(r.similarity).toFixed(2)}</span>${
-            r.advice ? `<span class="advice">Agent advised then: ${esc((r.advice as string[]).join(' · '))}</span>` : ''
+            r.advice ? `<span class="advice">${r.adviceVerified ? 'Agent advised then (checked against the trace)' : 'Agent advised then, <b>unverified</b> (its causes were not all in the trace)'}: ${esc((r.advice as string[]).join(' · '))}</span>` : ''
           }</li>`,
       )
       .join('')}</ol>`;
@@ -202,7 +202,11 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
     const f = fixTarget(tr);
     if (!f) return '';
     const what = f.machine.startsWith('QC') ? `the other QCs spread over ${f.machine}'s bays (an idle QC from the next berth joins if there is one)` : `send a spare RTG to ${f.machine}'s blocks`;
-    return `<li class="fix"><button id="tr-fix" class="primary">Try the fix</button> <span class="muted">${esc(what)}: re-runs the terminal with and without it, to 4 h after the repair</span><div id="tr-fix-out"></div></li>`;
+    const now = breakdownOngoing(ctx.sim(), f.id);
+    const how = now
+      ? 're-runs the terminal with and without it from now, over five likely repair times'
+      : 'looking back: re-runs the terminal as if it had been covered when it broke, to 4 h after the repair';
+    return `<li class="fix"><button id="tr-fix" class="primary">${now ? 'Act now?' : 'Try the fix'}</button> <span class="muted">${esc(what)}: ${how}</span><div id="tr-fix-out"></div></li>`;
   };
   const wireFix = (tr: ImpactTrace) => {
     const f = fixTarget(tr);
@@ -213,13 +217,38 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
       out.innerHTML = '<span class="muted">Running both…</span>';
       setTimeout(() => {
         const sim = ctx.sim();
+        const t = performance.now();
+        // Still broken: only what can still be changed, from now, without the repair end the simulator drew.
+        if (breakdownOngoing(sim, f.id)) {
+          out.innerHTML = fixNowTable(tryFixNow(sim.cfg, f, sim.now), performance.now() - t);
+          return;
+        }
+        // Over: a look back, to 4 h after the repair (its end is known by now).
         const ev = sim.equipmentEvents.find((e) => e.id === f.id);
         const horizon = Math.max(sim.now, ev?.end ?? sim.now) + 4 * 3600;
-        const t = performance.now();
         const r = tryFix(sim.cfg, f, horizon);
         out.innerHTML = fixTable(r, performance.now() - t);
       }, 20);
     });
+  };
+  // "Act now?": one row per likely repair time, operational effects first and money last.
+  const fixNowTable = (r: FixNowResult, ms: number) => {
+    const min = (x: number) => `${x > 0 ? '+' : ''}${Math.round(x)} min`;
+    const cls = (x: number) => (Math.abs(x) < 0.5 ? '' : x > 0 ? 'good' : 'bad');
+    const money = (x: number) => (x < 0 ? '-' : '+') + fmtMoney(Math.abs(x));
+    const rows = r.futures
+      .map(({ remainingMin, result: x }) => {
+        const qc = x.asRun.waitMin.QC - x.withFix.waitMin.QC;
+        const other = x.asRun.waitMin.Truck + x.asRun.waitMin.RTG - x.withFix.waitMin.Truck - x.withFix.waitMin.RTG;
+        const ves = x.verdict.vesselSavedH * 60;
+        return `<tr><td>${Math.round(remainingMin)} min more</td><td class="${cls(qc)}">${min(qc)}</td><td class="${cls(other)}">${min(other)}</td><td class="${cls(ves)}">${min(ves)}</td><td class="${cls(x.verdict.net)}">${money(x.verdict.net)}</td></tr>`;
+      })
+      .join('');
+    const act = r.actShare > 0.5;
+    return `<div class="verdict ${act ? 'act' : 'wait'}"><b>${esc(r.headline)}</b>
+<div class="muted">Down ${Math.round(r.elapsedMin)} min so far; repairs of this kind take ${r.repairRangeMin[0]}-${r.repairRangeMin[1]} min. The cover is counted from ${esc(simClock(r.coverAt).slice(-5))} (now plus ${r.setupMin} min to set it up), and only what happens from now on counts.</div></div>
+<table class="fix-table"><tr><th>If the repair takes</th><th>QC waiting saved</th><th>Truck and RTG waiting saved</th><th>Vessel time gained</th><th>Net (rates in costs.md)</th></tr>${rows}</table>
+<p class="muted">Each line re-runs the terminal twice with that repair time · ${ms.toFixed(0)} ms. The simulator's own repair time is not used: nobody knows it yet. Differences of a few minutes are within run-to-run noise.</p>`;
   };
   const fixTable = (r: FixResult, ms: number) => {
     const row = (label: string, get: (s: RunStats) => number, fmt: (x: number) => string, better: 'up' | 'down') => {
@@ -251,7 +280,7 @@ ${row('Truck waiting', (s) => s.waitMin.Truck, min, 'down')}
 ${row('Cost of waiting', (s) => s.cost.total, money, 'down')}
 ${row('Boxes rolled', (s) => s.rolled, n, 'down')}
 ${vessels}</table>
-<p class="muted">${esc(r.log.slice(0, 3).map((l) => l.replace(/ at (\d+(\.\d+)?)/, (_m, t) => ' at ' + simClock(Number(t)).slice(7))).join(' · '))} · both runs ${ms.toFixed(0)} ms. Same seed and disruptions in both; only what the terminal did about ${esc(r.stoppage)} differs.</p>`;
+<p class="muted">${esc(r.log.slice(0, 3).map((l) => l.replace(/ at (\d+(\.\d+)?)/, (_m, t) => ' at ' + simClock(Number(t)).slice(7))).join(' · '))} · both runs ${ms.toFixed(0)} ms. Same seed and disruption draws in both; only what the terminal did about ${esc(r.stoppage)} differs (later breakdowns can start a few minutes apart). A look back, not advice for now.</p>`;
   };
 
   const show = async (target: TraceTarget | { kind: 'impact'; of: ImpactTarget }) => {

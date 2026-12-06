@@ -17,8 +17,9 @@ import { layoutById, runKey, scenarioById, scenarioConfig } from '../src/sim/sce
 import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts';
 import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
 import { COST_RATES, COST_SOURCES } from '../src/graph/cost.ts';
-import { explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
-import { tryClosure, tryFix } from '../src/sim/whatif.ts';
+import { checkExplanation, explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
+import { buildTrace, type TraceTarget } from '../src/graph/trace.ts';
+import { breakdownOngoing, tryClosure, tryFix, tryFixNow } from '../src/sim/whatif.ts';
 
 const require = createRequire(import.meta.url);
 const { Database } = require('@relate/relate');
@@ -97,8 +98,30 @@ export class AgentSidecar {
       .rows.map((r) => JSON.parse(String(r.json)) as ExplanationRecord);
   }
 
-  private recordExplanation(input: { about: string; text: string; recommendations?: string[]; blames?: { id: string; minutes: number }[] }): ExplanationRecord {
+  /**
+   * The deterministic trace of what an explanation is about (an alarm, or a machine over the last hour), as a
+   * set of node ids, to check the agent's blamed causes against. Null when there is nothing to trace.
+   */
+  private async traceIds(about: string): Promise<Set<string> | null> {
+    const sim = this.sim!;
+    const plain = (v: any): any => (typeof v === 'bigint' ? Number(v) : Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v);
+    const relate: any = { exec: async (q: string, p: any) => { try { return { rows: this.conn!.query(q, p).rows.map(plain) }; } catch (e) { return { rows: [], error: String(e) }; } } };
+    let target: TraceTarget | null = null;
+    if (sim.alarms.some((a) => a.id === about)) target = { kind: 'alarm', id: about };
+    else if (sim.allEquipment().some((e) => e.id === about)) target = { kind: 'equipment', id: about, from: Math.max(0, sim.now - 3600), to: sim.now };
+    if (!target) return null;
+    try {
+      const tr = await buildTrace(relate, target, sim.now);
+      return new Set(tr.nodes.map((n) => n.id));
+    } catch {
+      return null;
+    }
+  }
+
+  private async recordExplanation(input: { about: string; text: string; recommendations?: string[]; blames?: { id: string; minutes: number }[] }): Promise<ExplanationRecord> {
     const n = Number(this.mem().query('MATCH (n:SavedExplanation) RETURN count(n) AS n').rows[0].n) + 1;
+    const blames = (input.blames ?? []).map((b) => ({ id: b.id, minutes: Math.round(Number(b.minutes) || 0) }));
+    const check = checkExplanation(blames, await this.traceIds(input.about));
     const rec: ExplanationRecord = {
       id: `EX${String(n).padStart(4, '0')}`,
       at: this.sim!.now,
@@ -106,8 +129,9 @@ export class AgentSidecar {
       about: input.about,
       text: input.text,
       recommendations: input.recommendations ?? [],
-      blames: (input.blames ?? []).map((b) => ({ id: b.id, minutes: Math.round(Number(b.minutes) || 0) })),
+      blames,
       question: this.question,
+      ...check,
     };
     this.mem().query('CREATE (:SavedExplanation {id: $id, run: $run, at: $at, json: $json})', { id: rec.id, run: rec.run, at: rec.at, json: JSON.stringify(rec) });
     this.run(explanationStatements([rec], simClock));
@@ -224,24 +248,42 @@ export class AgentSidecar {
             blames: z.array(z.object({ id: z.string(), minutes: z.number() })).max(6).optional().describe('Root causes by id (stoppage BD…/RF…/HO…, machine, vessel visit or cause) with the minutes of delay each explains'),
           },
           async (input) => {
-            const rec = this.recordExplanation(input);
+            const rec = await this.recordExplanation(input);
             emit({ type: 'explanation', record: rec });
-            emit({ type: 'tool_result', name: 'record_explanation', env: { rows: [{ id: rec.id }], rowCount: 1 } });
-            return asText({ saved: rec.id });
+            emit({ type: 'tool_result', name: 'record_explanation', env: { rows: [{ id: rec.id, verified: rec.verified ?? null }], rowCount: 1 } });
+            // Tell the agent when its blame did not match the trace, so it can correct itself before answering.
+            return asText({ saved: rec.id, verified: rec.verified ?? null, check: rec.check });
           },
         ),
         tool(
           'try_fix',
-          'Re-run the terminal simulation twice, as it happened and with a fix for one QC or RTG breakdown (QC: the other QCs on the vessel spread over its bays, joined by an idle QC from the next berth if there is one; RTG: a spare RTG with a standby gang takes its blocks), to 4 h after the repair, and compare moves, waiting, cost and boxes rolled terminal-wide. A projection: it runs past the current time. Use it to put a measured number on a recommendation.',
+          'Re-run the terminal simulation with and without a fix for one QC or RTG breakdown (QC: the other QCs on the vessel spread over its bays, joined by an idle QC from the next berth if there is one; RTG: a spare RTG with a standby gang takes its blocks) and compare waiting, vessel time, moves and cost terminal-wide. For a breakdown still under way (mode "act from now"): the cover starts now plus 15 min to set it up, only what happens from now counts, and the result is given over five likely repair times, since nobody knows yet when the repair ends; quote how many of them favour acting and the range. For a breakdown that is over (mode "looking back"): had it been covered when it broke; a lesson for next time, not advice for now. A projection: it runs past the current time.',
           { stoppage: z.string().describe('Breakdown id (BD…) of a QC or an RTG') },
           async ({ stoppage }) => {
             const sim = this.sim!;
             const ev = sim.equipmentEvents.find((e) => e.id === stoppage);
             if (!ev || ev.start > sim.now || ev.kind !== 'breakdown' || (ev.eq.kind !== 'QC' && ev.eq.kind !== 'RTG')) return asText({ error: `${stoppage} is not a QC or RTG breakdown so far` });
             const t = performance.now();
-            const r = tryFix(sim.cfg, { id: ev.id, machine: ev.eq.id, start: ev.start }, Math.max(sim.now, ev.end) + 4 * 3600);
+            const target = { id: ev.id, machine: ev.eq.id, start: ev.start };
+            // Still broken: the decision that can still be taken, from now, over likely repair times. The
+            // repair end the simulator already drew is never used (the graph does not know it either).
+            if (breakdownOngoing(sim, ev.id)) {
+              const n = tryFixNow(sim.cfg, target, sim.now);
+              const out = {
+                mode: 'act from now',
+                stoppage: n.stoppage, machine: n.machine, fix: n.action,
+                now: simClock(n.now), coverInPlaceAt: simClock(n.coverAt), downSoFarMin: Math.round(n.elapsedMin), repairRangeMin: n.repairRangeMin,
+                verdict: n.headline,
+                futures: n.futures.map((f) => ({ repairStillToGoMin: Math.round(f.remainingMin), qcWaitSavedMin: Math.round(f.result.asRun.waitMin.QC - f.result.withFix.waitMin.QC), vesselHoursSaved: Math.round(f.result.verdict.vesselSavedH * 10) / 10, netUsd: Math.round(f.result.verdict.net), act: f.result.verdict.act })),
+                actsInFutures: `${Math.round(n.actShare * n.futures.length)} of ${n.futures.length}`,
+              };
+              emit({ type: 'tool_result', name: 'try_fix', env: { rows: [{ ...out, netUsd: Math.round(n.net.median) }], rowCount: 1, elapsed_ms: performance.now() - t } });
+              return asText(out);
+            }
+            // Over: a look back ("had we covered it when it broke"), not advice for now.
+            const r = tryFix(sim.cfg, target, Math.max(sim.now, ev.end) + 4 * 3600);
             const brief = (x: typeof r.asRun) => ({ moves: x.moves, waitMin: Object.fromEntries(Object.entries(x.waitMin).map(([k, v]) => [k, Math.round(v)])), costUsd: Math.round(x.cost.total), rolled: x.rolled, vessels: x.vessels.map((v) => ({ id: v.id, movesLeft: v.left, departed: v.departedAt === null ? null : simClock(v.departedAt) })) });
-            const out = { stoppage: r.stoppage, machine: r.machine, fix: r.action, from: simClock(r.from), to: simClock(r.horizon), asRun: brief(r.asRun), withFix: brief(r.withFix), savedUsd: Math.round(r.asRun.cost.total - r.withFix.cost.total), verdict: r.verdict.headline, fixCostUsd: Math.round(r.verdict.fixCost), netUsd: Math.round(r.verdict.net), vesselHoursSaved: Math.round(r.verdict.vesselSavedH * 10) / 10, log: r.log.slice(0, 6) };
+            const out = { mode: 'looking back', stoppage: r.stoppage, machine: r.machine, fix: r.action, from: simClock(r.from), to: simClock(r.horizon), asRun: brief(r.asRun), withFix: brief(r.withFix), savedUsd: Math.round(r.asRun.cost.total - r.withFix.cost.total), verdict: r.verdict.headline, fixCostUsd: Math.round(r.verdict.fixCost), netUsd: Math.round(r.verdict.net), vesselHoursSaved: Math.round(r.verdict.vesselSavedH * 10) / 10, log: r.log.slice(0, 6) };
             emit({ type: 'tool_result', name: 'try_fix', env: { rows: [out], rowCount: 1, elapsed_ms: performance.now() - t } });
             return asText(out);
           },
@@ -346,7 +388,7 @@ How to work:
 - Quantify: minutes lost per cause, number of alarms, moves per hour. Prefer aggregates and LIMIT; one statement per call; use parameters.
 - Cross-vessel knock-on (blast radius): some transshipment boxes go to a vessel already alongside, so a vessel slow to discharge holds up another's loading. From a slowed vessel V, find the connecting vessels W through (V)<-[:ARRIVED_ON]-(:Container)-[:DEPARTS_ON]->(W), how many of those boxes are still aboard (Container.loc 'vessel'), V's discharge left (plannedDischarge - dischargeDone) at its last hour's rate, and W's cut-off; trucks of W's QCs WAITED_FOR / WAITING_FOR V (rule 'inbound cargo') show it is already biting. Say which boxes may roll and which vessel may leave late, and follow W's own connections one hop further if W is at risk. In a cause trace, a truck waiting for V leads to V's QCs and why they were slow.
 - For the impact of a stoppage (forward, from the root cause): find who is WAITING_FOR the stopped machine now and who WAITED_FOR it since the stoppage started, then who waited for those, up to the QCs and the vessel visits they work. A truck held up means its QC (WORKS_FOR) is next. For an RTG, count the boxes still in its blocks (loc 'yard', IN_BLOCK) per departing vessel and compare each vessel's cut-off with when the RTG is likely back: the average durationS of finished stoppages of the same kind for that machine type is the estimate. Say which boxes are at risk of rolling.
-- Memory: when the root is a breakdown or refuel, look up similar past incidents with the incident_sig vector index (from the Incident with the stoppage's id) and any Explanation that BLAMES them, and say whether this happened before and what was advised then. Use the memory_text full-text index to find what was concluded earlier about a machine or vessel. When you have your answer, call record_explanation once: about = the id asked about, a two or three sentence explanation with the chain, your recommendations, and the root causes it blames by id (stoppage ids like BD… where there is one) with minutes.
+- Memory: when the root is a breakdown or refuel, look up similar past incidents with the incident_sig vector index (from the Incident with the stoppage's id) and any Explanation that BLAMES them, and say whether this happened before and what was advised then. An Explanation with verified = false (or none) was never confirmed by the trace: say its advice is unverified and do not lean on it. Use the memory_text full-text index to find what was concluded earlier about a machine or vessel. When you have your answer, call record_explanation: about = the id asked about, a two or three sentence explanation with the chain, your recommendations, and the root causes it blames by id (stoppage ids like BD… where there is one) with minutes. It checks the causes you blame against the trace; if it answers verified: false, look again and correct your answer (you may record once more).
 - After the cause, recommend what the shift manager can do now, ranked by how much waiting it saves, and back each one with numbers from the graph. Typical actions:
   - Broken or refuelling RTG: send another RTG to cover its block(s): find RTGs that are idle or have little queued work (state, WAITING_FOR and recent LEG counts, (:RTG)-[:ASSIGNED_TO]->(:YardBlock)), and say what it would leave uncovered; or bring a spare crane in if none can be spared.
   - Short of crew (a NoCrew stoppage, or a busy RTG covering blocks whose own RTG had no gang): compare Shift.gangsOrdered and gangsPresent with the work ahead (yard boxes for vessels alongside or due within 12 h, by block) and recommend how many RTG gangs to order for the next shift, e.g. 'order 1 extra RTG gang for the 18:00 shift'. A NoCrew stoppage's cause says whether the gang was not ordered or did not turn up.
@@ -357,7 +399,7 @@ How to work:
   - Broken QC: move its trucks to the other QCs on the vessel and say what that does to the planned departure.
   The simulation does not carry out these actions; say so if asked, and say they are advice.
 - Planned maintenance: when asked when to close a yard block (or what closing it costs), call try_closure and quote its verdict: a start costs something only when its whole range over the replays is above zero; otherwise say it is within the noise.
-- Try the fix: for a QC or RTG breakdown that matters, call try_fix with its id before recommending cover. It re-runs the terminal with and without the cover and gives moves, waiting and cost both ways; quote its verdict (wait or act, the net saving after what the fix costs, and the vessel time), and if the fix did not help (it can, e.g. a QC pulled from the next berth slows that vessel), say so and recommend something else.
+- Try the fix: for a QC or RTG breakdown that matters, call try_fix with its id before recommending cover. It re-runs the terminal with and without the cover and gives moves, waiting and cost both ways; quote its verdict, operational effects first (QC waiting, vessel time), money last and as an estimate. For a breakdown still under way it answers "should we act now?" over several likely repair times: say in how many of them acting helps and give the range, not one number. For one that is over it is a look back, a lesson for next time. If the fix did not help (it can, e.g. a QC pulled from the next berth slows that vessel), say so and recommend something else.
 - Cost: put a dollar figure on each root cause and on each recommendation (what it would save), with these rates (US$; some sourced, some assumptions, say so if asked): labour $${COST_RATES.labourPerHour} per person-hour, ${COST_RATES.crew.QC} people per QC and 1 per RTG or truck, paid while the machine waits or stands (not for a machine without a crew); fuel/power while waiting: RTG ${COST_RATES.idleDieselPerHour.RTG} L/h and truck ${COST_RATES.idleDieselPerHour.Truck} L/h of diesel at $${COST_RATES.dieselPerLitre}/L, QC ${COST_RATES.idlePowerKWhPerHour.QC} kWh/h at $${COST_RATES.powerPerKWh}/kWh, none for a broken machine; lost productivity: a QC with work that waits or stands loses ${COST_RATES.qcMovesPerHour} moves an hour, each valued at the operator's cost per move of $${COST_RATES.costPerMove}. Count lost moves on QCs only (a yard or truck delay costs moves only through the QC it holds up), so a root cause costs the QC minutes it explains at about $${Math.round(COST_RATES.crew.QC * COST_RATES.labourPerHour + COST_RATES.qcMovesPerHour * COST_RATES.costPerMove)}/h plus the truck and RTG minutes at about $${Math.round(COST_RATES.labourPerHour)}/h. Give the total and the split (labour, fuel/power, moves lost). Basis of the rates: ${COST_SOURCES.map((c) => `${c.rate} ${c.value} (${c.basis})`).join('; ')}.
 - Answer in plain English for a terminal operations manager, short. Name equipment, vessels and boxes by id, give the chain as A → B → root cause, say which data supports each claim and how sure you are.`;
   }

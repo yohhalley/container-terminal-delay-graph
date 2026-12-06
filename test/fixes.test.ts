@@ -76,3 +76,54 @@ console.log(`ok tryFix ${bd.id} ${bd.eq.id}: moves ${r.asRun.moves} -> ${r.withF
   assert.ok(ws.filter((w: any) => w.presence === 'absent' && w.on === 'QC').every((w: any) => / \((broken|refuel|handover|stopped)\)$/.test(w.reason)), 'a QC is only absent when stopped');
   console.log(`ok presence: RTG queue ${h('queue', 'RTG').toFixed(1)} h, absent ${h('absent', 'RTG').toFixed(1)} h; QC queue ${h('queue', 'QC').toFixed(1)} h, absent ${h('absent', 'QC').toFixed(1)} h`);
 }
+
+// "Act from now" (review, 6 Dec): for a breakdown still under way, the cover starts at now + setup, gains count
+// from now, and the simulator's drawn repair end is never used: each future replaces it with an estimate.
+{
+  const { tryFixNow, breakdownOngoing } = await import('../src/sim/whatif.ts');
+  const now = bd.start + 20 * 60;
+  const mid: any = new Terminal(cfg as any);
+  mid.advanceTo(now);
+  assert.ok(breakdownOngoing(mid, bd.id), 'the breakdown is under way 20 min in');
+  const n = tryFixNow(cfg, { id: bd.id, machine: bd.eq.id, start: bd.start }, now, { futures: 3 });
+  assert.equal(n.futures.length, 3);
+  assert.equal(n.coverAt, now + 15 * 60, 'cover in place after the setup delay');
+  for (const f of n.futures) {
+    assert.ok(f.remainingMin >= 5, 'every future still has repair to go');
+    assert.equal(f.result.from, now, 'gains counted from now, not from the breakdown');
+  }
+  // The futures differ only by the estimated repair time, which spans the rest of the range, whatever the
+  // simulator drew.
+  const rem = n.futures.map((f) => f.remainingMin);
+  assert.ok(rem[0] < rem[2], 'futures spread over the repair range');
+  // The cover is not in place before coverAt: the spare RTG does nothing before then.
+  const fixed: any = new Terminal({ ...(cfg as any), fixes: { qcCover: false, rtgCover: true, spareRtgs: 1, minRepairMin: 0, only: [bd.id], coverAt: n.coverAt, repairS: 90 * 60 } });
+  fixed.advanceTo(bd.start + 90 * 60);
+  const spare = fixed.rtgs.find((r: any) => r.spare);
+  assert.ok(!fixed.closedTasks.some((k: any) => k.eq === spare && k.start < n.coverAt), 'spare RTG starts only once the cover is in place');
+  assert.equal(fixed.equipmentEvents.find((e: any) => e.id === bd.id).end, bd.start + 90 * 60, 'repair time replaced by the estimate');
+  console.log(`ok tryFixNow ${bd.id}: ${n.headline}`);
+}
+
+// Disruption timing (review, 6 Dec): what-ifs draw the same breakdowns, but a breakdown starts at a decision
+// point, so changing operations moves later ones a little. Over the 4 h after a covered RTG breakdown, the
+// same machines' later breakdowns start within a few minutes of the run as it was (median under 15 min).
+{
+  const h = bd.end + 4 * 3600;
+  const as: any = new Terminal(cfg as any);
+  as.advanceTo(h);
+  const fx: any = new Terminal({ ...(cfg as any), fixes: { qcCover: false, rtgCover: true, spareRtgs: 1, minRepairMin: 0, only: [bd.id] } });
+  fx.advanceTo(h);
+  const later = (t: any) => t.equipmentEvents.filter((e: any) => e.kind === 'breakdown' && e.start > bd.start && e.start < h && !e.eq.spare);
+  const shifts: number[] = [];
+  for (const e of later(as)) {
+    const c = later(fx).filter((x: any) => x.eq.id === e.eq.id);
+    if (c.length) shifts.push(Math.min(...c.map((x: any) => Math.abs(x.start - e.start))) / 60);
+  }
+  shifts.sort((a, b) => a - b);
+  const med = shifts[Math.floor(shifts.length / 2)] ?? 0;
+  // One moved past the end of the stretch, or a few minutes before its start, now and then: not the same times.
+  assert.ok(shifts.length >= later(as).length / 2, 'mostly the same machines break down in both runs');
+  assert.ok(med < 15, `later breakdowns start close to the run as it was (median shift ${med.toFixed(1)} min)`);
+  console.log(`ok disruption timing: ${shifts.length} of ${later(as).length} later breakdowns matched, shifts ${shifts.map((x) => x.toFixed(1)).join(', ')} min`);
+}

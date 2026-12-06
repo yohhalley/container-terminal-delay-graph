@@ -801,16 +801,27 @@ export class Terminal {
     const now = this.now;
     if (now >= eq.nextBreakdownAt) {
       const spec = this.breakdownSpec(eq.kind);
-      const repair = eq.luck.range(spec.mttrMin[0], spec.mttrMin[1]) * 60;
+      const drawn = eq.luck.range(spec.mttrMin[0], spec.mttrMin[1]) * 60;
       this.setState(eq, 'broken', 'breakdown');
       const id = this.nextId('BD');
-      this.equipmentEvents.push({ id, kind: 'breakdown', eq, start: now, end: now + repair });
       const f = this.cfg.fixes;
+      // The draw is always taken, so the machine's stream stays the same when an estimate replaces it.
+      const repair = f.repairS !== undefined && f.only?.includes(id) ? f.repairS : drawn;
+      this.equipmentEvents.push({ id, kind: 'breakdown', eq, start: now, end: now + repair });
       const covered = this.fixApplies(id, repair) && ((eq.kind === 'RTG' && f.rtgCover) || (eq.kind === 'QC' && f.qcCover && !!(eq as QC).visit));
-      if (covered) this.takeOutOfService(eq);
+      // Covered from when the decision takes effect: now, or later ("act from now", coverAt).
+      let out = false;
+      const goOut = () => {
+        if (eq.state !== 'broken' || out || (eq.kind === 'QC' && !(eq as QC).visit)) return;
+        out = true;
+        this.takeOutOfService(eq);
+      };
+      if (covered && f.coverAt !== undefined && f.coverAt > now) {
+        if (f.coverAt < now + repair) this.ev.schedule(f.coverAt, goOut);
+      } else if (covered) goOut();
       this.ev.after(repair, () => {
         eq.nextBreakdownAt = this.now + eq.luck.exp(spec.mtbfH * 3600);
-        if (covered) this.backInService(eq);
+        if (out) this.backInService(eq);
         this.checkpoint(eq, cont);
       });
       return;

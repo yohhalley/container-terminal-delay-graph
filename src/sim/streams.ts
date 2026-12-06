@@ -2,7 +2,8 @@
 // times, routing jitter), so anything that changes operations, like a different decision in a "what if"
 // run, changes its draws. Disruptions draw from their own streams instead, keyed by the seed, the kind of
 // disruption and what it happens to (a machine, a vessel visit, the weather), so the same breakdowns,
-// storms and bad stowage plans happen whatever the terminal does about them. That is also what makes the
+// storms and bad stowage plans are drawn whatever the terminal does about them. Their timing can still move:
+// a breakdown starts at a decision point and the next is due from the end of the repair (see simulation.md). That is also what makes the
 // disruption log a fair answer key.
 
 import { Rng } from './config.ts';

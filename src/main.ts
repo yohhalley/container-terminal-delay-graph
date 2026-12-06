@@ -85,7 +85,17 @@ function renderGraphStatus(): void {
   const el = $('graph-status');
   el.classList.toggle('err', !!graph.error);
   if (graph.error) {
-    el.textContent = `Graph error: ${graph.error}`;
+    // A failed batch may have written only part of its facts, so syncing stops until the graph is rebuilt.
+    el.innerHTML = '';
+    el.append(`Graph error: ${graph.error}. Syncing stopped so the graph never holds half a batch. `);
+    const btn = document.createElement('button');
+    btn.textContent = 'Rebuild graph';
+    btn.addEventListener('click', () => {
+      btn.disabled = true;
+      btn.textContent = 'Rebuilding…';
+      void graph.rebuild();
+    });
+    el.append(btn);
     return;
   }
   if (!graph.ready) {
