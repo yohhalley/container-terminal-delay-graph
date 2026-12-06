@@ -73,6 +73,8 @@ export class GraphExporter {
   private rollCur = 0;
   private eventCur = 0;
   private alarmCur = 0;
+  /** Every alarm written, with the revision the graph holds (a cleared alarm can be reopened). */
+  private alarmRev = new Map<string, number>();
   private shiftCur = 0;
   private openEvents = new Set<string>();
   private stormsSeen = new Set<string>();
@@ -346,10 +348,24 @@ FOREACH (_ IN CASE WHEN w IS NULL THEN [] ELSE [1] END | CREATE (s)-[:DURING]->(
     // Alarms: what fired, when, and on what. Why is left to the graph (trace.ts).
     const alarms = sim.alarms.slice(this.alarmCur);
     this.alarmCur = sim.alarms.length;
+    // An alarm stays active until its condition clears: until is null and active true meanwhile. Alarms that
+    // change after they are written (cleared, reopened, escalated, a new forecast) are updated in place.
+    const alarmRow = (a: (typeof alarms)[number]) => ({
+      id: a.id, kind: a.kind, at: a.at, time: simClock(a.at), shift: a.shift, target: a.target, summary: a.summary, block: a.block,
+      severity: a.severity, until: a.until, untilTime: a.until === null ? null : simClock(a.until), active: a.until === null,
+      durationS: (a.until ?? sim.now) - a.at, escalatedAt: a.escalatedAt, reopened: a.reopened,
+    });
+    const changed = sim.alarms.slice(0, this.alarmCur - alarms.length).filter((a) => this.alarmRev.get(a.id) !== a.rev || a.until === null);
+    push(
+      'alarms updated',
+      `UNWIND $rows AS r MATCH (a:Alarm {id: r.id}) SET a.summary = r.summary, a.severity = r.severity, a.until = r.until, a.untilTime = r.untilTime, a.active = r.active, a.durationS = r.durationS, a.escalatedAt = r.escalatedAt, a.reopened = r.reopened`,
+      changed.map(alarmRow),
+    );
+    for (const a of [...changed, ...alarms]) this.alarmRev.set(a.id, a.rev);
     push(
       'alarms',
-      `UNWIND $rows AS r CREATE (a:Alarm {id: r.id, kind: r.kind, at: r.at, time: r.time, shift: r.shift, target: r.target, summary: r.summary, block: r.block})`,
-      alarms.map((a) => ({ id: a.id, kind: a.kind, at: a.at, time: simClock(a.at), shift: a.shift, target: a.target, summary: a.summary, block: a.block })),
+      `UNWIND $rows AS r CREATE (a:Alarm {id: r.id, kind: r.kind, at: r.at, time: r.time, shift: r.shift, target: r.target, summary: r.summary, block: r.block, severity: r.severity, until: r.until, untilTime: r.untilTime, active: r.active, durationS: r.durationS, escalatedAt: r.escalatedAt, reopened: r.reopened})`,
+      alarms.map(alarmRow),
     );
     push(
       'alarms on equipment',

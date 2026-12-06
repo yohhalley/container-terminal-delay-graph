@@ -1,0 +1,17 @@
+CREATE RANGE INDEX `alarm_id` FOR (n:`Alarm`) ON (n.`id`);
+CREATE RANGE INDEX `berth_id` FOR (n:`Berth`) ON (n.`id`);
+CREATE RANGE INDEX `cause_id` FOR (n:`Cause`) ON (n.`id`);
+CREATE RANGE INDEX `clock_id` FOR (n:`Clock`) ON (n.`id`);
+CREATE RANGE INDEX `container_id` FOR (n:`Container`) ON (n.`id`);
+CREATE RANGE INDEX `equipment_id` FOR (n:`Equipment`) ON (n.`id`);
+CREATE RANGE INDEX `explanation_id` FOR (n:`Explanation`) ON (n.`id`);
+CREATE RANGE INDEX `incident_id` FOR (n:`Incident`) ON (n.`id`);
+CREATE VECTOR INDEX `incident_sig` FOR (n:`Incident`) ON (n.`sig`) OPTIONS {indexConfig: {`vector.default_search_expansion_factor`: 3.0,`vector.dimensions`: 12,`vector.hnsw.ef_construction`: 100,`vector.hnsw.m`: 16,`vector.quantization.type`: 'BINARY',`vector.similarity_function`: 'COSINE'}};
+CREATE FULLTEXT INDEX `memory_text` FOR (n:`Incident`|`Explanation`|`Alarm`) ON EACH [n.`summary`, n.`text`] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard-no-stop-words',`fulltext.eventually_consistent`: false}};
+CREATE RANGE INDEX `service_id` FOR (n:`Service`) ON (n.`id`);
+CREATE RANGE INDEX `shift_id` FOR (n:`Shift`) ON (n.`id`);
+CREATE RANGE INDEX `stoppage_id` FOR (n:`Stoppage`) ON (n.`id`);
+CREATE RANGE INDEX `storm_id` FOR (n:`Storm`) ON (n.`id`);
+CREATE RANGE INDEX `vesselvisit_id` FOR (n:`VesselVisit`) ON (n.`id`);
+CREATE RANGE INDEX `workorder_id` FOR (n:`WorkOrder`) ON (n.`id`);
+CREATE RANGE INDEX `yardblock_id` FOR (n:`YardBlock`) ON (n.`id`);

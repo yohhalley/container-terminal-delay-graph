@@ -400,3 +400,22 @@ button.collapse .chev { display: inline-block; transition: transform .15s; font-
 .tour-actions .grow { flex: 1; }
 .tour-skip { border: 0; background: transparent; color: var(--muted); padding-left: 0; }
 @media (prefers-reduced-motion: reduce) { .tour-spot, .tour-card { transition: none; } .tour-card.in { animation: none; } }
+
+/* Alarm severity: info (keep an eye on it), warning (can become a problem), alarm (act now). */
+.alarm-filters { display: flex; gap: 8px; align-items: center; margin: 4px 0 6px; font-size: 12px; }
+.alarm-filters select { font-size: 12px; margin-left: auto; }
+#alarms .sev { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; padding: 0 5px; border-radius: 3px; }
+#alarms li.sev-info .sev, .hist-alarms .sev-info { background: #e6e8ec; color: #4a5160; }
+#alarms li.sev-warning .sev, .hist-alarms .sev-warning { background: #f6d58a; color: #5c4300; }
+#alarms li.sev-alarm .sev, .hist-alarms .sev-alarm { background: var(--coral); color: #fff; }
+#alarms li.cleared { opacity: 0.55; }
+#alarms li.active.sev-alarm { border-left: 3px solid var(--coral); }
+#alarms li.active.sev-warning { border-left: 3px solid #e0a82e; }
+#alarms .when { display: block; margin-top: 2px; }
+.hist-alarms { margin: 6px 0; font-size: 12px; }
+.hist-alarms h4 { margin: 0 0 2px; font-size: 12px; }
+.hist-alarms svg { width: 100%; height: 8px; display: block; background: #f2f3ef; border-radius: 2px; margin: 2px 0 4px; }
+.hist-alarms ul { list-style: none; margin: 0; padding: 0; }
+.hist-alarms li { display: flex; gap: 6px; align-items: baseline; padding: 1px 0; }
+.hist-alarms li span:first-child { font-size: 10px; font-weight: 700; text-transform: uppercase; padding: 0 4px; border-radius: 3px; flex: none; }
+.hist-alarms li .t { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-left: auto; }

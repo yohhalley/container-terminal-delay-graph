@@ -65,7 +65,33 @@ export function historyHtml(sim: Terminal, eq: Equipment, windowS = 3600): strin
     })
     .join('');
 
+  // Alarms on this machine (or raised from it) that were active at some point in the window: from when to when.
+  const SEV_COL: Record<string, string> = { info: '#9aa1ad', warning: '#e0a82e', alarm: '#f44747' };
+  const TAG: Record<string, string> = { vessel_at_risk: 'vessel at risk', qc_starved: 'QC starved', equipment_idle: 'QC idle', yard_hotspot: 'hotspot', yard_productivity: 'yard productivity', order_overdue: 'slow order' };
+  const mine = sim.alarms.filter((a) => (a.target === eq.id || a.chain[0]?.id === eq.id) && a.at <= now && (a.until === null || a.until > from));
+  let alarmsHtml = '';
+  if (mine.length) {
+    const bars = mine
+      .map((a) => {
+        const s0 = Math.max(a.at, from);
+        const e0 = a.until ?? now;
+        return `<rect x="${((s0 - from) / span) * 100}" y="0" width="${Math.max(0.4, ((e0 - s0) / span) * 100)}" height="10" fill="${SEV_COL[a.severity]}" opacity="0.85"><title>${a.severity}: ${a.summary}</title></rect>`;
+      })
+      .join('');
+    const items = mine
+      .slice()
+      .reverse()
+      .slice(0, 8)
+      .map((a) => {
+        const span = a.until === null ? `${clock(a.at).slice(0, 5)} → still active (${dur(now - a.at)})` : `${clock(a.at).slice(0, 5)} → ${clock(a.until).slice(0, 5)} (${dur(a.until - a.at)})`;
+        return `<li><span class="sev-${a.severity}">${a.severity}</span><span>${TAG[a.kind] ?? a.kind}</span><span class="t">${span}</span></li>`;
+      })
+      .join('');
+    alarmsHtml = `<div class="hist-alarms"><h4>Alarm status</h4><svg viewBox="0 0 100 10" preserveAspectRatio="none">${bars}</svg><ul>${items}</ul></div>`;
+  }
+
   return `${strip}
+    ${alarmsHtml}
     <div class="hist-sum">${done} moves in the last hour · ${Math.round(((byState.get('working') ?? 0) / span) * 100)}% working · ${Math.round(((byState.get('waiting') ?? 0) / span) * 100)}% waiting</div>
     <ul class="hist-share">${shares}</ul>
     <div class="hist-list"><table><tbody>${rows}</tbody></table></div>`;

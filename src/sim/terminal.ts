@@ -8,6 +8,7 @@ import { GEOM, bayX, buildLayout, makeMotion, motionAt, pathLength, route, type 
 import type {
   ActivityRecord,
   Alarm,
+  AlarmSeverity,
   Block,
   ChainStep,
   Container,
@@ -68,6 +69,12 @@ const SERVICE_DEFS = [
   { code: 'CAR', name: 'Caribbean Express' },
   { code: 'LEV', name: 'Levant Feeder' },
 ];
+
+/** A duration as "8 h 17 min" (or "25 min"). */
+function hm(s: number): string {
+  const m = Math.max(0, Math.round(s / 60));
+  return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`;
+}
 
 export class Terminal {
   readonly cfg: SimConfig;
@@ -1613,7 +1620,7 @@ export class Terminal {
       if (o.completed !== null || o.alarmed) return;
       o.alarmed = true;
       const holder = o.holder ?? o.qc;
-      this.raiseAlarm('order_overdue', o.id, holder, `${o.kind} of ${o.container.id} (${o.visit.vessel}) open ${Math.round(limit / 60)} min, slower than ${Math.round(c.orderPercentile * 100)}% of recent ${o.kind}s`);
+      this.raiseAlarm('order_overdue', o.id, holder, `${o.kind} of ${o.container.id} (${o.visit.vessel}) open ${Math.round(limit / 60)} min, slower than ${Math.round(c.orderPercentile * 100)}% of recent ${o.kind}s`, 'info');
     });
   }
 
@@ -1651,29 +1658,47 @@ export class Terminal {
 
   private checkAlarms(): void {
     const c = this.cfg.alarms;
-    // Vessel at risk, raised again each time the forecast gets another step worse.
+    // Vessel at risk: one alarm per stay, kept up to date as the forecast gets worse, cleared when it recovers.
     for (const v of this.visits) {
-      if (v.state !== 'berthed' || v.berthedAt === null || this.now - v.berthedAt < 1800) continue;
+      const key = this.alarmKey('vessel_at_risk', v.id);
+      if (v.state !== 'berthed' || v.berthedAt === null) {
+        if (this.openAlarms.has(key)) this.clearAlarm('vessel_at_risk', v.id);
+        continue;
+      }
+      if (this.now - v.berthedAt < 1800) continue;
       const f = this.vesselForecast(v);
-      if (f.finish === null || f.left === 0) continue;
+      if (f.finish === null) continue;
       const over = f.finish - f.due;
-      const level = Math.floor(over / (c.vesselRiskMin * 60));
-      if (level < 1 || level <= (this.riskLevel.get(v.id) ?? 0)) continue;
+      const level = f.left === 0 ? 0 : Math.floor(over / (c.vesselRiskMin * 60));
+      if (level < 1) {
+        if (this.openAlarms.has(key)) this.clearAlarm('vessel_at_risk', v.id);
+        this.riskLevel.delete(v.id);
+        continue;
+      }
+      if (level <= (this.riskLevel.get(v.id) ?? 0) && this.openAlarms.has(key)) continue;
       this.riskLevel.set(v.id, level);
       // Explain it from its slowest QC.
       const qcs = this.qcs.filter((q) => q.visit === v);
       const slow = qcs.sort((a, b) => this.movesPerHour(a, 1800) - this.movesPerHour(b, 1800))[0];
       if (!slow) continue;
-      this.raiseAlarm('vessel_at_risk', v.id, slow, `${v.id} (${v.vessel}) forecast to finish ${(over / 3600).toFixed(1)} h past its planned stay: ${f.left} moves left at ${Math.round(f.rate)}/h`);
+      this.raiseAlarm(
+        'vessel_at_risk',
+        v.id,
+        slow,
+        `${v.id} (${v.vessel}) forecast to finish ${hm(over)} later than its planned berth stay: ${f.left} moves left at ${Math.round(f.rate)} moves/h`,
+        over >= c.vesselAlarmH * 3600 ? 'alarm' : 'warning',
+      );
     }
     for (const q of this.qcs) {
       const working = this.hasWork(q) && !STOPPED_STATES.includes(q.state);
-      // QC idle: nothing completed for qcIdleMin while it has work.
+      // QC idle: nothing completed for qcIdleMin while it has work. Cleared by its next move, or when its work ends.
+      const idle = this.openAlarms.get(this.alarmKey('equipment_idle', q.id));
+      if (idle && (!this.hasWork(q) || q.lastCompletion > idle.at)) this.clearAlarm('equipment_idle', q.id, q.lastCompletion > idle.at ? q.lastCompletion : this.now);
       if (!q.alarmActive && this.hasWork(q)) {
         const since = Math.max(q.lastCompletion, q.workSince, this.shiftStart);
         if (this.now - since >= c.qcIdleMin * 60) {
           q.alarmActive = true;
-          this.raiseAlarm('equipment_idle', q.id, q, `${q.id} completed nothing for ${c.qcIdleMin} min`);
+          this.raiseAlarm('equipment_idle', q.id, q, `${q.id} completed nothing for ${c.qcIdleMin} min`, 'alarm');
         }
       }
       // QC starved: working, not stopped itself, but well under its planned rate.
@@ -1681,19 +1706,28 @@ export class Terminal {
       const mph = this.movesPerHour(q, win);
       const target = this.cfg.plannedQcMovesPerHour;
       if (this.starved.has(q.id)) {
-        if (!working || mph >= target * Math.min(1, c.qcStarvedShare + 0.2)) this.starved.delete(q.id);
+        if (!working || mph >= target * Math.min(1, c.qcStarvedShare + 0.2)) {
+          this.starved.delete(q.id);
+          this.clearAlarm('qc_starved', q.id);
+        }
       } else if (working && mph > 0 && mph < target * c.qcStarvedShare && this.now - Math.max(q.workSince, this.shiftStart) >= win) {
         this.starved.add(q.id);
-        this.raiseAlarm('qc_starved', q.id, q, `${q.id} at ${Math.round(mph)} moves/h over ${c.qcStarvedWindowMin} min, planned ${target}`);
+        this.raiseAlarm('qc_starved', q.id, q, `${q.id} at ${Math.round(mph)} moves/h over the last ${c.qcStarvedWindowMin} min, planned ${target}`, 'warning');
       }
     }
     // Yard productivity: an hour into the shift, with vessels being worked, the RTGs that have a gang average
-    // fewer moves an hour than the floor. Too many gangs for the work (or the work not reaching them). Once a shift.
+    // fewer moves an hour than the floor. Too many gangs for the work (or the work not reaching them). Once a
+    // shift; cleared when the average recovers or the shift ends.
+    const crewed = this.rtgs.filter((r) => !r.crewOff && !r.spare);
+    const rates = crewed.map((r) => this.movesPerHour(r, 3600));
+    const total = rates.reduce((a, b) => a + b, 0);
+    const mean = crewed.length ? total / crewed.length : 0;
+    for (const a of [...this.openAlarms.values()]) {
+      if (a.kind !== 'yard_productivity') continue;
+      if (a.target !== `SH${this.shift}`) this.clearAlarm('yard_productivity', a.target, this.shiftStart);
+      else if (mean >= c.yardMovesPerRtgHour) this.clearAlarm('yard_productivity', a.target);
+    }
     if (this.yardAlarmShift !== this.shift && this.now - this.shiftStart >= 3600 && this.visits.some((v) => v.state === 'berthed')) {
-      const crewed = this.rtgs.filter((r) => !r.crewOff && !r.spare);
-      const rates = crewed.map((r) => this.movesPerHour(r, 3600));
-      const total = rates.reduce((a, b) => a + b, 0);
-      const mean = crewed.length ? total / crewed.length : 0;
       if (crewed.length > 1 && total > 0 && mean < c.yardMovesPerRtgHour) {
         this.yardAlarmShift = this.shift;
         const need = Math.max(1, Math.ceil(total / this.cfg.plannedRtgMovesPerHour));
@@ -1703,6 +1737,7 @@ export class Terminal {
           `SH${this.shift}`,
           slow,
           `Yard at ${mean.toFixed(1)} moves/h per RTG over the last hour with ${crewed.length} gangs (${Math.round(total)} moves/h in all); ${need} would cover it at ${this.cfg.plannedRtgMovesPerHour}/h`,
+          'info',
         );
       }
     }
@@ -1714,15 +1749,83 @@ export class Terminal {
     for (const r of this.rtgs) {
       const n = queued.get(r.id) ?? 0;
       if (this.hotspots.has(r.id)) {
-        if (n < Math.max(1, c.hotspotTrucks - 1)) this.hotspots.delete(r.id);
+        if (n < Math.max(1, c.hotspotTrucks - 1)) {
+          this.hotspots.delete(r.id);
+          this.clearAlarm('yard_hotspot', r.id);
+        }
       } else if (n >= c.hotspotTrucks) {
         this.hotspots.add(r.id);
-        this.raiseAlarm('yard_hotspot', r.id, r, `${n} trucks queued at ${r.id} (${r.block.id}) for ${c.hotspotMin}+ min`);
+        this.raiseAlarm('yard_hotspot', r.id, r, `${n} trucks queued at ${r.id} (${r.block.id}) for ${c.hotspotMin}+ min`, 'warning');
       }
+    }
+    // Slow orders clear when the move is done.
+    for (const a of [...this.openAlarms.values()]) {
+      if (a.kind !== 'order_overdue') continue;
+      const o = this.orderById.get(a.target);
+      if (!o || o.completed !== null) this.clearAlarm('order_overdue', a.target, o?.completed ?? this.now);
+    }
+    // A warning that has gone on too long becomes an alarm.
+    for (const a of this.openAlarms.values()) {
+      if ((a.kind === 'yard_hotspot' || a.kind === 'qc_starved') && a.severity === 'warning' && this.now - a.at >= c.escalateMin * 60) this.escalate(a, 'alarm');
     }
   }
 
-  private raiseAlarm(kind: Alarm['kind'], target: string, eq: Equipment, text: string): void {
+  /** Alarms active now, keyed by kind and target: an active alarm is not raised again, only updated. */
+  private openAlarms = new Map<string, Alarm>();
+  /** The last cleared alarm per kind and target, to reopen if the condition comes back soon. */
+  private lastCleared = new Map<string, Alarm>();
+  private alarmKey(kind: Alarm['kind'], target: string): string {
+    return `${kind}|${target}`;
+  }
+
+  /** Alarms active at time t (or now). */
+  activeAlarms(t = this.now): Alarm[] {
+    if (t === this.now) return [...this.openAlarms.values()];
+    return this.alarms.filter((a) => a.at <= t && (a.until === null || a.until > t));
+  }
+
+  private escalate(a: Alarm, severity: AlarmSeverity): void {
+    const rank = { info: 0, warning: 1, alarm: 2 };
+    if (rank[severity] <= rank[a.severity]) return;
+    a.severity = severity;
+    a.escalatedAt = this.now;
+    a.rev++;
+  }
+
+  private clearAlarm(kind: Alarm['kind'], target: string, at = this.now): void {
+    const key = this.alarmKey(kind, target);
+    const a = this.openAlarms.get(key);
+    if (!a) return;
+    a.until = Math.max(a.at, at);
+    a.rev++;
+    this.openAlarms.delete(key);
+    this.lastCleared.set(key, a);
+  }
+
+  private raiseAlarm(kind: Alarm['kind'], target: string, eq: Equipment, text: string, severity: AlarmSeverity): void {
+    const key = this.alarmKey(kind, target);
+    // Already active: update what it says and how urgent it is, raise nothing new.
+    const open = this.openAlarms.get(key);
+    if (open) {
+      if (open.summary !== `${text}.`) {
+        open.summary = `${text}.`;
+        open.rev++;
+      }
+      this.escalate(open, severity);
+      return;
+    }
+    // Cleared a short while ago: the same problem is back, so reopen it.
+    const last = this.lastCleared.get(key);
+    if (last && last.until !== null && this.now - last.until <= this.cfg.alarms.reopenMin * 60) {
+      last.until = null;
+      last.reopened++;
+      last.summary = `${text}.`;
+      last.rev++;
+      this.escalate(last, severity);
+      this.lastCleared.delete(key);
+      this.openAlarms.set(key, last);
+      return;
+    }
     const chain = this.explain(eq);
     // The summary says only what fired. The chain is the simulator's ground truth (the answer key for
     // scoring the graph's traces) and never goes into the graph.
@@ -1741,7 +1844,9 @@ export class Terminal {
       if (block === null && e.kind === 'RTG') block = (e as RTG).block.id;
       if (block === null && e.kind === 'TRUCK' && e.openWait?.on === 'RTG' && e.openWait.place) block = e.openWait.place;
     }
-    this.alarms.push({ id: this.nextId('AL'), kind, at: this.now, shift: this.shift, target, chain, summary, quayX, block });
+    const a: Alarm = { id: this.nextId('AL'), kind, at: this.now, until: null, severity, escalatedAt: null, reopened: 0, rev: 0, shift: this.shift, target, chain, summary, quayX, block };
+    this.alarms.push(a);
+    this.openAlarms.set(key, a);
   }
 
   /** Follow "waiting for" links from a piece of equipment until something that is not waiting on anyone. */

@@ -285,10 +285,27 @@ export interface Storm {
  */
 export type AlarmKind = 'vessel_at_risk' | 'qc_starved' | 'equipment_idle' | 'yard_hotspot' | 'yard_productivity' | 'order_overdue';
 
+/**
+ * How urgent an alarm is. info: worth keeping an eye on (a slow move, too many yard gangs). warning: can become
+ * a problem (a QC starved, trucks queuing at an RTG, a vessel forecast to overrun). alarm: act now (a QC with work
+ * stopped, a warning that went on too long, a vessel forecast well past its stay).
+ */
+export type AlarmSeverity = 'info' | 'warning' | 'alarm';
+
 export interface Alarm {
   id: string;
   kind: AlarmKind;
+  /** Raised at. An alarm stays active until its condition clears (until), and is not raised again meanwhile. */
   at: number;
+  /** When the condition cleared; null while the alarm is active. */
+  until: number | null;
+  severity: AlarmSeverity;
+  /** When it went from warning to alarm, if it did. */
+  escalatedAt: number | null;
+  /** Times it cleared and came back within reopenMin, so it was reopened instead of raised again. */
+  reopened: number;
+  /** Bumped on every change after it was raised (severity, summary, until), so the graph can follow it. */
+  rev: number;
   shift: number;
   target: string;
   /** What was found walking the "waiting for" links from the alarm's equipment, root last. */
