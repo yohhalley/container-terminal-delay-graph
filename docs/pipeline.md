@@ -146,8 +146,8 @@ Run on `QC03` from Week 1 Tue 14:14 to 15:37 (the span of RTG01's breakdown `BD1
    RETURN sp.id AS eq, s.id AS id, s.kind AS kind, s.start AS start, coalesce(s.end, $now) AS end, s.ongoing AS ongoing
    ```
 4. Marks a machine that held others up without waiting or stopping itself as **busy**, with its moves and how many others queued for it (`LEG` and `WAITED_FOR` counts in the window).
-   An RTG on the chains that worked blocks whose own RTG (`ASSIGNED_TO`) had a `NoCrew` stoppage at the time gets that stoppage as a cause too ("covering for RTG09"): with a gang on RTG09, the waits at those blocks would not have been for this RTG at all.
-5. Scores every leaf (a stoppage, a late vessel, a cause, a busy machine) by the minutes of the original delay it explains: the narrowest hop on the best path to it. The top leaf, and up to two more that explain at least a minute, are marked **root cause**.
+   An RTG on the chains that worked blocks whose own RTG (`ASSIGNED_TO`) had a `NoCrew` stoppage at the time gets that stoppage as a cause too ("covering for RTG09"): with a gang on RTG09, the waits at those blocks would not have been for this RTG at all. It explains only the minutes it overlapped the RTG's waits, never more than the RTG itself carries.
+5. Scores every leaf (a stoppage, a late vessel, a cause, a busy machine) by the minutes of the original delay it explains: the narrowest hop on the best path to it. The top leaf, and up to two more that explain at least a minute, are marked **root cause**, in the order the app shows them: a stoppage still going on at the end of the stretch first, then by minutes. The scorer keeps that order, so its top cause is the first one a user sees.
 
 Every statement the trace ran is listed under it in the app and opens in the query console.
 

@@ -124,8 +124,13 @@ if (sim.now <= T_ANCHOR) {
   // Explanations are checked against the trace (review, 6 Dec): blaming something the trace of QC06 does not
   // contain is unverified, and similar-incident retrieval says so.
   const { checkExplanation } = await import('../src/graph/memory.ts');
-  assert.equal(checkExplanation([{ id: 'BD1' }], new Set(['QC06', 'T29', 'BD1'])).verified, true);
-  assert.equal(checkExplanation([{ id: 'BD1' }, { id: 'RTG09' }], new Set(['QC06', 'BD1'])).verified, false);
+  const tc = { start: 'QC06', lostMin: new Map([['QC06', 0], ['T29', 12], ['BD1', 10]]), roots: new Set(['BD1']) };
+  assert.equal(checkExplanation([{ id: 'BD1', minutes: 10 }], tc).verified, true);
+  assert.equal(checkExplanation([{ id: 'BD1' }, { id: 'RTG09' }], tc).verified, false, 'not in the trace');
+  assert.equal(checkExplanation([{ id: 'QC06' }], tc).verified, false, 'blaming the traced crane itself fails (review, 8 Dec)');
+  assert.equal(checkExplanation([{ id: 'BD1', minutes: 40 }], tc).verified, false, 'minutes beyond what the trace attributes fail');
+  assert.equal(checkExplanation([{ id: 'T29' }], tc).verified, false, 'a chain machine alone, with no root cause, fails');
+  assert.equal(checkExplanation([{ id: 'T29' }, { id: 'BD1' }], tc).verified, true);
   assert.equal(checkExplanation([{ id: 'BD1' }], null).verified, undefined);
   assert.ok(like2.some((r: any) => Number(r.explained) > 0 && r.adviceVerified === false), 'advice never checked comes back unverified');
   run(explanationStatements([{ id: 'EX0002', at: sim.now, run: '7/2', about: 'QC06', text: 'Checked.', recommendations: ['Checked advice'], blames: [{ id: String(like[0].id), minutes: 40 }], question: 'test', verified: true, check: 'ok' }], simClock));

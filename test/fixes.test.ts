@@ -92,7 +92,7 @@ console.log(`ok tryFix ${bd.id} ${bd.eq.id}: moves ${r.asRun.moves} -> ${r.withF
   assert.equal(n.futures.length, 3);
   assert.equal(n.coverAt, now + 15 * 60, 'cover in place after the setup delay');
   for (const f of n.futures) {
-    assert.ok(f.remainingMin >= 5, 'every future still has repair to go');
+    assert.ok(f.remainingMin > 0, 'every future still has repair to go');
     assert.equal(f.result.from, now, 'gains counted from now, not from the breakdown');
   }
   // The futures differ only by the estimated repair time, which spans the rest of the range, whatever the
@@ -106,6 +106,18 @@ console.log(`ok tryFix ${bd.id} ${bd.eq.id}: moves ${r.asRun.moves} -> ${r.withF
   assert.ok(!fixed.closedTasks.some((k: any) => k.eq === spare && k.start < n.coverAt), 'spare RTG starts only once the cover is in place');
   assert.equal(fixed.equipmentEvents.find((e: any) => e.id === bd.id).end, bd.start + 90 * 60, 'repair time replaced by the estimate');
   console.log(`ok tryFixNow ${bd.id}: ${n.headline}`);
+  // Follow-up review (8 Dec): late in the repair, the futures stay inside the configured range (no 5-min floor)
+  // and still differ; past the top of the range it is reported as a model mismatch.
+  const [lo, hi] = n.repairRangeMin;
+  const late = tryFixNow(cfg, { id: bd.id, machine: bd.eq.id, start: bd.start }, bd.start + (hi - 4.72) * 60, { futures: 3 });
+  assert.equal(late.modelMismatch, false);
+  for (const f of late.futures) assert.ok(f.remainingMin > 0 && f.remainingMin < 4.72 + 1e-9, `remaining ${f.remainingMin} min is inside the range`);
+  assert.equal(new Set(late.futures.map((f) => f.remainingMin.toFixed(3))).size, 3, 'the futures differ');
+  assert.equal(n.modelMismatch, false);
+  const past = tryFixNow(cfg, { id: bd.id, machine: bd.eq.id, start: bd.start }, bd.start + (hi + 10) * 60, { futures: 2 });
+  assert.equal(past.modelMismatch, true, `down ${hi + 10} min, past the ${lo}-${hi} min range`);
+  assert.match(past.headline, /past the .* repair range/);
+  console.log(`ok tryFixNow late: ${late.futures.map((f) => f.remainingMin.toFixed(2)).join(', ')} min to go; past range flagged`);
 }
 
 // Disruption timing (review, 6 Dec): what-ifs draw the same breakdowns, but a breakdown starts at a decision

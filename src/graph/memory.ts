@@ -128,7 +128,8 @@ export interface ExplanationRecord {
   blames: { id: string; minutes: number }[];
   question: string;
   /**
-   * Checked against the deterministic trace when saved: true when every cause it blames is in the trace of
+   * Checked against the deterministic trace when saved (see checkExplanation): true when the causes it blames,
+   * and their minutes, match the trace of
    * what it explains, false when one is not, absent when there was nothing to check it against. The agent's
    * own words are a proposal; only a verified explanation is retrieved as advice without a warning.
    */
@@ -137,17 +138,48 @@ export interface ExplanationRecord {
   check?: string;
 }
 
+/** What an explanation is checked against: the trace of what it explains, from buildTrace. */
+export interface TraceCheck {
+  /** The traced alarm or machine itself, which cannot be its own cause. */
+  start: string;
+  /** Minutes of the start's delay each trace node explains. */
+  lostMin: Map<string, number>;
+  /** The trace's root causes (the leaves it ranks). */
+  roots: Set<string>;
+}
+
+/** The parts of a buildTrace result an explanation is checked against. */
+export function traceCheckOf(tr: { nodes: { id: string; lostMin: number; depth: number }[]; roots: { id: string }[] }): TraceCheck {
+  const start = tr.nodes.find((n) => n.depth === 0)?.id ?? '';
+  return { start, lostMin: new Map(tr.nodes.map((n) => [n.id, n.lostMin])), roots: new Set(tr.roots.map((r) => r.id)) };
+}
+
 /**
- * Check an explanation's blamed causes against the trace of what it explains (node ids of buildTrace). Each
- * blamed id must be a node of the trace (a stoppage, machine, vessel or cause on a chain from it).
+ * Check an explanation's blamed causes against the trace of what it explains (follow-up review, 8 Dec: being a
+ * trace node was too weak; blaming the traced crane itself passed). Each blamed id must be a node of the trace
+ * other than the traced alarm or machine, on a chain that explains some of its delay; at least one must be a
+ * root cause of the trace; and the minutes it is blamed for must not exceed what the trace attributes to it
+ * (with a minute or 25% of slack for rounding). Recommendations are not checked.
  */
-export function checkExplanation(blames: { id: string }[], traceIds: Set<string> | null): { verified?: boolean; check: string } {
-  if (!traceIds) return { check: 'not checked: no trace for what it explains' };
+export function checkExplanation(blames: { id: string; minutes?: number }[], trace: TraceCheck | null): { verified?: boolean; check: string } {
+  if (!trace) return { check: 'not checked: no trace for what it explains' };
   if (!blames.length) return { verified: false, check: 'blames nothing' };
-  const missing = blames.map((b) => b.id).filter((id) => !traceIds.has(id) && !traceIds.has(`${id}:late`));
-  return missing.length
-    ? { verified: false, check: `not in the trace: ${missing.join(', ')}` }
-    : { verified: true, check: `every cause it blames is in the trace (${blames.map((b) => b.id).join(', ')})` };
+  const key = (id: string) => (trace.lostMin.has(id) ? id : trace.lostMin.has(`${id}:late`) ? `${id}:late` : null);
+  const problems: string[] = [];
+  for (const b of blames) {
+    const k = key(b.id);
+    if (b.id === trace.start) problems.push(`${b.id} is what it explains, not a cause`);
+    else if (!k) problems.push(`${b.id} is not in the trace`);
+    else {
+      const has = trace.lostMin.get(k) ?? 0;
+      if (has <= 0) problems.push(`${b.id} explains none of the delay in the trace`);
+      else if ((b.minutes ?? 0) > Math.max(has * 1.25, has + 1)) problems.push(`${b.id} blamed for ${Math.round(b.minutes!)} min, the trace gives it ${Math.round(has)}`);
+    }
+  }
+  if (!problems.length && !blames.some((b) => { const k = key(b.id); return k !== null && trace.roots.has(k); })) problems.push('none of the causes it blames is a root cause of the trace');
+  return problems.length
+    ? { verified: false, check: problems.join('; ') }
+    : { verified: true, check: `causes, minutes and a root match the trace (${blames.map((b) => b.id).join(', ')}); recommendations not checked` };
 }
 
 /** Write (or rewrite) explanations into a terminal graph and link them to what they explain and blame. */

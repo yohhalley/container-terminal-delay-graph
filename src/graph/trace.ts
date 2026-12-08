@@ -323,7 +323,9 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
       if (!c) continue;
       for (const h of await run(`${n.id}: covering for an RTG without a gang`, Q_COVERING, { id: n.id, from: c.from, to: c.to })) {
         const sid = String(h.id);
-        if (nodes.has(sid) || overlapSeconds(c.ivs, Number(h.start), Number(h.end)) <= 0) continue;
+        // It explains only the time it overlapped the RTG's waits, and never more than the RTG carries.
+        const min = Math.min(n.lostMin, overlapSeconds(c.ivs, Number(h.start), Number(h.end)) / 60);
+        if (nodes.has(sid) || min <= 0) continue;
         addNode({
           id: sid,
           kind: 'stoppage',
@@ -331,11 +333,11 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
           title: `No crew on ${h.home}`,
           detail: `${h.cause} · ${n.id} covered ${(h.blocks as string[]).join(', ')} · ${simClock(Number(h.start)).slice(7)} → ${h.ongoing ? 'ongoing' : simClock(Number(h.end)).slice(7)}`,
           depth: n.depth + 1,
-          lostMin: n.lostMin,
+          lostMin: min,
           from: Number(h.start),
           to: Number(h.end),
         });
-        edges.push({ from: n.id, to: sid, label: `covering for ${h.home}`, minutes: n.lostMin, kind: 'stopped' });
+        edges.push({ from: n.id, to: sid, label: `covering for ${h.home}`, minutes: min, kind: 'stopped' });
       }
     }
   };
@@ -447,6 +449,12 @@ export async function buildTrace(relate: RelateClient, target: TraceTarget, now:
   });
   return { title, subtitle, nodes: [...nodes.values()], edges, queries, roots: leaves.filter((l) => l.root) };
 }
+
+/**
+ * The root ids of a trace in the order the app shows them (live stoppages first, then by minutes), with a late
+ * vessel's cause node named after the vessel. The scorer uses this, so top-1 is the first cause a user sees.
+ */
+export const rootIds = (tr: { roots: { id: string }[] }) => tr.roots.map((r) => r.id.replace(/:late$/, ''));
 
 // ------------------------------------------------------------ drawing
 

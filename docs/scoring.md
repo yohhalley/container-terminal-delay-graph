@@ -25,40 +25,40 @@ The simulator knows exactly what went wrong; the graph is never told. This page 
 
 ## Results
 
-Re-run on 6 Dec 2026 on the single two-quay terminal (14 QCs, 70 trucks, 24 RTGs), after the external review's fixes (trace keeps each machine's separate stretches of time; stoppages still going on rank first) and with the dependency-walk baseline.
+Re-run on 8 Dec 2026 on the single two-quay terminal (14 QCs, 70 trucks, 24 RTGs), after the follow-up review. Until then the scorer re-sorted the trace's root causes by minutes before taking the top one, so the 71% reported on 6 Dec measured a different first cause from the one the app shows (stoppages still going on come first). The scorer now keeps the app's order and checks that its top cause is the first one shown. That change alone moved top-1 from 71% to 85% (69% to 85% on the holdout); recall within 3 causes and precision do not depend on order and did not change. The follow-up review's other fixes (no-crew minutes clipped to their overlap) touch few alarms.
 
-Over 60 runs (3 scenarios × 20 seeds × 2 days), 37,392 alarms fired. 14,688 of them (39%) end at a disruption and are scored; the other 61% end at a machine that was just busy, and every percentage below is of the scored share. Median 4 ms per trace, 95th percentile 14 ms. The trace names 2.2 causes on average (never more than 3); precision 52%.
+Over 60 runs (3 scenarios × 20 seeds × 2 days), 37,392 alarms fired. 14,688 of them (39%) end at a disruption and are scored; the other 61% end at a machine that was just busy, and every percentage below is of the scored share. Median 4 ms per trace, 95th percentile 16 ms. The trace names 2.2 causes on average (never more than 3); precision 52%.
 
 | | Alarms scored | Graph, live: top cause | Baseline: dependency walk | Baseline: nearest stopped machine | Baseline: most recent stoppage | Graph, live: within its 3 causes | Graph, after the shift: within its 3 causes |
 |---|---|---|---|---|---|---|---|
-| grounded | 4429 | 69% | 80% | 53% | 9% | 94% | 90% |
-| overlap | 4881 | 70% | 78% | 53% | 6% | 94% | 91% |
-| heavy | 5378 | 72% | 79% | 51% | 5% | 94% | 89% |
-| **All** | 14688 | 71% | 79% | 52% | 6% | 94% | 90% |
-| Alarm machine itself stopped (1 hop) | 2804 | 90% | 95% | 97% | 7% | 96% | 99% |
-| Cause 2 hops away | 10815 | 68% | 80% | 45% | 6% | 94% | 95% |
-| Cause 3 or more hops away | 1069 | 44% | 26% | 5% | 4% | 85% | 12% |
-| Cause: breakdown | 7963 | 81% | 84% | 58% | 6% | 97% | 89% |
-| Cause: handover | 3690 | 39% | 64% | 35% | 6% | 87% | 86% |
-| Cause: late vessel | 55 | 93% | 0% | 0% | 0% | 93% | 75% |
-| Cause: nocrew | 430 | 89% | 58% | 51% | 0% | 99% | 96% |
-| Cause: refuel | 1701 | 78% | 88% | 51% | 9% | 95% | 94% |
-| Cause: twistlock | 396 | 76% | 87% | 87% | 11% | 79% | 99% |
-| Cause: weather | 453 | 86% | 98% | 69% | 6% | 100% | 100% |
-| Alarm: equipment_idle | 1985 | 81% | 70% | 62% | 6% | 95% | 77% |
-| Alarm: order_overdue | 9107 | 69% | 87% | 48% | 7% | 94% | 98% |
-| Alarm: qc_starved | 1745 | 54% | 40% | 24% | 5% | 92% | 60% |
-| Alarm: vessel_at_risk | 560 | 59% | 56% | 69% | 6% | 85% | 79% |
-| Alarm: yard_hotspot | 1205 | 96% | 98% | 98% | 6% | 100% | 100% |
-| Alarm: yard_productivity | 86 | 57% | 98% | 98% | 21% | 97% | 97% |
+| grounded | 4429 | 85% | 80% | 53% | 9% | 94% | 90% |
+| overlap | 4881 | 85% | 78% | 53% | 6% | 94% | 91% |
+| heavy | 5378 | 84% | 79% | 51% | 5% | 94% | 89% |
+| **All** | 14688 | 85% | 79% | 52% | 6% | 94% | 90% |
+| Alarm machine itself stopped (1 hop) | 2804 | 94% | 95% | 97% | 7% | 96% | 99% |
+| Cause 2 hops away | 10815 | 85% | 80% | 45% | 6% | 94% | 95% |
+| Cause 3 or more hops away | 1069 | 60% | 26% | 5% | 4% | 85% | 12% |
+| Cause: breakdown | 7963 | 90% | 84% | 58% | 6% | 97% | 89% |
+| Cause: handover | 3690 | 71% | 64% | 35% | 6% | 87% | 86% |
+| Cause: late vessel | 55 | 80% | 0% | 0% | 0% | 93% | 75% |
+| Cause: nocrew | 430 | 96% | 58% | 51% | 0% | 99% | 96% |
+| Cause: refuel | 1701 | 85% | 88% | 51% | 9% | 95% | 94% |
+| Cause: twistlock | 396 | 79% | 87% | 87% | 11% | 79% | 99% |
+| Cause: weather | 453 | 95% | 98% | 69% | 6% | 100% | 100% |
+| Alarm: equipment_idle | 1985 | 85% | 70% | 62% | 6% | 95% | 77% |
+| Alarm: order_overdue | 9107 | 87% | 87% | 48% | 7% | 94% | 98% |
+| Alarm: qc_starved | 1745 | 71% | 40% | 24% | 5% | 92% | 60% |
+| Alarm: vessel_at_risk | 560 | 63% | 56% | 69% | 6% | 85% | 79% |
+| Alarm: yard_hotspot | 1205 | 100% | 98% | 98% | 6% | 100% | 100% |
+| Alarm: yard_productivity | 86 | 73% | 98% | 98% | 21% | 97% | 97% |
 
-**Holdout, seeds 21 to 40** (never used for tuning; [scoring-holdout.json](scoring-holdout.json)): 36,462 alarms, 14,609 scored. Top cause: graph 69%, dependency walk 79%, nearest stopped machine 52%, most recent 6%. Within its 3 causes 94% live, 90% after the shift; precision 52%. Three or more hops away: graph 43%, dependency walk 22%, nearest 7%. The holdout is within a few points of the tuning seeds everywhere, so the rules are not fitted to seeds 1 to 20.
+**Holdout, seeds 21 to 40** (never used for tuning; [scoring-holdout.json](scoring-holdout.json)): 36,462 alarms, 14,609 scored. Top cause: graph 85%, dependency walk 79%, nearest stopped machine 52%, most recent 6%. Within its 3 causes 94% live, 90% after the shift; precision 52%. Three or more hops away: graph 58%, dependency walk 22%, nearest 7%. The holdout is within a few points of the tuning seeds everywhere, so the rules are not fitted to seeds 1 to 20.
 
 **What it says.**
 
-- **One guess each, the dependency walk wins overall: 79% against the graph's 71%** (79% against 69% on the holdout). Both beat a dashboard (nearest stopped machine 52%, most recent stoppage 6%). Plain code that follows work orders and equipment assignments is a strong rule for the common case: a slow order whose truck waits at a stopped RTG, a QC whose own truck is refuelling, a shift handover.
-- **The graph wins where the dependency is not in any one table.** Causes three or more machines away: 44% against 26% (43% against 22% on the holdout). Starved QCs 54% against 40%, idle QCs 81% against 70%, RTGs without a gang 89% against 58%, late vessels 93% against 0%, vessels at risk 59% against 56%. Those need the chain to be followed through time (a truck that waited for an RTG that was covering for another block's missing gang; a truck waiting for boxes still aboard a late vessel), which is what the path query over waits does.
-- **The graph's top choice is weakest at shift handovers (39% against 64%)**: many machines stop for ten minutes at once, the trace ranks them by minutes explained over the half hour, and the answer key names the one at that instant. The right one is among its causes 87% of the time.
+- **One guess each, the graph's top cause is right 85% of the time, the dependency walk 79%** (85% against 79% on the holdout). Both beat a dashboard (nearest stopped machine 52%, most recent stoppage 6%). Plain code that follows work orders and equipment assignments is a strong rule for the common case, and still wins where the cause sits on the alarm's own machine or one assignment away: refuels 88% against 85%, jammed twistlocks 87% against 79%, weather 98% against 95%, yard productivity alarms 98% against 73%. On overdue orders the two tie (87%).
+- **The graph wins where the dependency is not in any one table.** Causes three or more machines away: 60% against 26% (58% against 22% on the holdout). Starved QCs 71% against 40%, idle QCs 85% against 70%, RTGs without a gang 96% against 58%, late vessels 80% against 0%, shift handovers 71% against 64%. Those need the chain to be followed through time (a truck that waited for an RTG that was covering for another block's missing gang; a truck waiting for boxes still aboard a late vessel), which is what the path query over waits does.
+- **Vessels at risk are the weakest alarm for the graph's top choice** (63%, where the nearest stopped machine gets 69%): a vessel is held up by several QCs at once, and the right one is among the graph's causes 85% of the time.
 - **Within its 3 causes the graph finds 94%** (precision 52%). That is how an operator reads a trace, but it is three guesses against one, so it is not the headline.
 - **After the shift, long chains collapse (12%, also 12% on the holdout).** Once a wait finishes, the rule that links it to the truck that finally came replaces the link to the machine that held it then. See *Limits*.
 - **Jammed twistlocks** go the other way (79% live, 99% after); why is not yet investigated.

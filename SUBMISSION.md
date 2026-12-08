@@ -100,7 +100,7 @@ For the Agent tab: `cp .env.example .env`, set `ANTHROPIC_API_KEY`, restart `npm
 - Keeping the browser responsive while writing tens of thousands of nodes: relate runs in a worker and the sync only sends what changed.
 - Giving the agent the same view as the user without shipping the browser's graph to a server: the sidecar replays the seeded simulation to the same clock.
 - Path queries that stay fast: a crane makes hundreds of short waits a shift, so an unconstrained path pattern explodes. Moving the time-overlap test into `allReduce()` inside the pattern lets relate prune while it expands, from out-of-memory to under 40 ms.
-- Being honest about the numbers: an external review asked for one guess against one guess and a baseline that follows dependencies in plain code. That baseline beats the graph overall (79% against 71%); the graph wins on long, time-dependent chains. We report both ([scoring](docs/scoring.md)).
+- Being honest about the numbers: an external review asked for one guess against one guess and a baseline that follows dependencies in plain code. A follow-up review then found our scorer ranked causes differently from the app; scored in the app's order, the graph's top cause is right 85% of the time against the baseline's 79% (same on unseen holdout seeds). The graph wins most on long, time-dependent chains (60% against 26% three or more machines away); the plain rule still wins where the cause is one assignment away. We report both ([scoring](docs/scoring.md)).
 - Alarms people would act on: a fixed 10-minute order limit flagged half of all moves. Alarming on the vessel's forecast and on crane productivity, with a relative limit for slow orders, brought it to about 15 a shift.
 
 ## What's next

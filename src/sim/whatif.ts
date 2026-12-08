@@ -152,6 +152,11 @@ export interface FixNowResult {
   /** How long it has been down, and the repair range the estimate is drawn from (minutes). */
   elapsedMin: number;
   repairRangeMin: [number, number];
+  /**
+   * True when it has been down longer than the top of its repair range: the range no longer describes it, and
+   * the futures are a fallback guess, not drawn from the configured repair model.
+   */
+  modelMismatch: boolean;
   futures: FixFuture[];
   /** Futures where acting comes out ahead, and the spread of what it saves net and in vessel time. */
   actShare: number;
@@ -187,9 +192,13 @@ export function tryFixNow(
   const spec = isQc ? bd.qc : bd.rtg;
   const [lo, hi] = spec.mttrMin;
   const elapsedMin = (now - stoppage.start) / 60;
-  // Total repair time given it is not done yet: uniform over what is left of the range (at least 5 more min).
-  const a = Math.max(lo, elapsedMin + 5);
-  const b = Math.max(hi, a);
+  // Total repair time given it is not done yet: the configured range is uniform, so given it has lasted
+  // elapsedMin it is uniform over what is left of the range, [max(lo, elapsed), hi]. If it has already run past
+  // the top of the range the model cannot say how long is left: that is reported as a model mismatch, and the
+  // futures fall back to spreading the remaining time over one range-width, so the answer is still a range.
+  const modelMismatch = elapsedMin >= hi;
+  const a = modelMismatch ? elapsedMin : Math.max(lo, elapsedMin);
+  const b = modelMismatch ? elapsedMin + (hi - lo) : hi;
   const coverAt = now + setupMin * 60;
   const futures: FixFuture[] = [];
   for (let k = 0; k < n; k++) {
@@ -235,7 +244,8 @@ export function tryFixNow(
   const headline =
     `${verdictWord}: ${what}, in place by ${simClock(coverAt).slice(-5)}, comes out ahead in ${acts} of ${v.length} likely repair times ` +
     `(${Math.round(Math.min(...rem))}-${Math.round(Math.max(...rem))} min still to go): QC waiting ${fmtRange(qcWaitSavedMin, (x) => `${Math.round(x)} min`)} saved, ` +
-    `vessel time ${fmtRange(vesselSavedH, fmtH)} gained.`;
+    `vessel time ${fmtRange(vesselSavedH, fmtH)} gained.` +
+    (modelMismatch ? ` Caution: down ${Math.round(elapsedMin)} min, past the ${lo}-${hi} min repair range, so the repair times are a guess.` : '');
   return {
     stoppage: stoppage.id,
     machine: stoppage.machine,
@@ -245,6 +255,7 @@ export function tryFixNow(
     setupMin,
     elapsedMin,
     repairRangeMin: [lo, hi],
+    modelMismatch,
     futures,
     actShare,
     net,

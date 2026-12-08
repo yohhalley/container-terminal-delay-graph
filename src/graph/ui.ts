@@ -248,7 +248,7 @@ export function initTrace(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
     return `<div class="verdict ${act ? 'act' : 'wait'}"><b>${esc(r.headline)}</b>
 <div class="muted">Down ${Math.round(r.elapsedMin)} min so far; repairs of this kind take ${r.repairRangeMin[0]}-${r.repairRangeMin[1]} min. The cover is counted from ${esc(simClock(r.coverAt).slice(-5))} (now plus ${r.setupMin} min to set it up), and only what happens from now on counts.</div></div>
 <table class="fix-table"><tr><th>If the repair takes</th><th>QC waiting saved</th><th>Truck and RTG waiting saved</th><th>Vessel time gained</th><th>Net (rates in costs.md)</th></tr>${rows}</table>
-<p class="muted">Each line re-runs the terminal twice with that repair time · ${ms.toFixed(0)} ms. The simulator's own repair time is not used: nobody knows it yet. Differences of a few minutes are within run-to-run noise.</p>`;
+<p class="muted">Each line re-runs the terminal twice with that repair time · ${ms.toFixed(0)} ms. The simulator's own repair time is not used: nobody knows it yet. The lines vary the repair time only; they are not odds over everything else that could happen. Differences of a few minutes are within run-to-run noise.</p>`;
   };
   const fixTable = (r: FixResult, ms: number) => {
     const row = (label: string, get: (s: RunStats) => number, fmt: (x: number) => string, better: 'up' | 'down') => {
