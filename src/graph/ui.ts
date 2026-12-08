@@ -527,7 +527,16 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
     stopBtn.hidden = false;
 
     const handle = (ev: any) => {
-      if (ev.type === 'sync') status.textContent = `Thinking… (graph at ${ev.time}${ev.ms > 300 ? `, built in ${(ev.ms / 1000).toFixed(1)} s` : ''})`;
+      if (ev.type === 'sync') {
+        status.textContent = `Thinking… (graph at ${ev.time}${ev.ms > 300 ? `, built in ${(ev.ms / 1000).toFixed(1)} s` : ''})`;
+        // Say how the agent reads the graph, so it is visible which path answered (relate's MCP server or the built-in tools).
+        if (ev.via && !turn.querySelector('.avia')) {
+          const via = document.createElement('div');
+          via.className = 'meta avia';
+          via.textContent = `Reading the graph at ${ev.time} via ${ev.via}`;
+          turn.insertBefore(via, status);
+        }
+      }
       else if (ev.type === 'text') {
         if (!textEl) newText();
         text += ev.delta;
