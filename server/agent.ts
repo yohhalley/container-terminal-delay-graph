@@ -18,7 +18,7 @@ import { TERMINAL_DESCRIPTION, runKey, scenarioById, scenarioConfig } from '../s
 import { GraphExporter, simClock, type Statement } from '../src/graph/export.ts';
 import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
 import { COST_RATES, COST_SOURCES } from '../src/graph/cost.ts';
-import { checkExplanation, explanationStatements, type ExplanationRecord } from '../src/graph/memory.ts';
+import { checkExplanation, explanationStatements, traceCheckOf, type TraceCheck, type ExplanationRecord } from '../src/graph/memory.ts';
 import { buildTrace, type TraceTarget } from '../src/graph/trace.ts';
 import { breakdownOngoing, tryClosure, tryFix, tryFixNow } from '../src/sim/whatif.ts';
 
@@ -108,9 +108,9 @@ export class AgentSidecar {
 
   /**
    * The deterministic trace of what an explanation is about (an alarm, or a machine over the last hour), as a
-   * set of node ids, to check the agent's blamed causes against. Null when there is nothing to trace.
+   * check of node ids, minutes and roots, to check the agent's blamed causes against. Null when there is nothing to trace.
    */
-  private async traceIds(about: string): Promise<Set<string> | null> {
+  private async traceCheck(about: string): Promise<TraceCheck | null> {
     const sim = this.sim!;
     const plain = (v: any): any => (typeof v === 'bigint' ? Number(v) : Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v);
     const relate: any = { exec: async (q: string, p: any) => { try { return { rows: this.conn!.query(q, p).rows.map(plain) }; } catch (e) { return { rows: [], error: String(e) }; } } };
@@ -120,7 +120,7 @@ export class AgentSidecar {
     if (!target) return null;
     try {
       const tr = await buildTrace(relate, target, sim.now);
-      return new Set(tr.nodes.map((n) => n.id));
+      return traceCheckOf(tr);
     } catch {
       return null;
     }
@@ -129,7 +129,7 @@ export class AgentSidecar {
   private async recordExplanation(input: { about: string; text: string; recommendations?: string[]; blames?: { id: string; minutes: number }[] }): Promise<ExplanationRecord> {
     const n = Number(this.mem().query('MATCH (n:SavedExplanation) RETURN count(n) AS n').rows[0].n) + 1;
     const blames = (input.blames ?? []).map((b) => ({ id: b.id, minutes: Math.round(Number(b.minutes) || 0) }));
-    const check = checkExplanation(blames, await this.traceIds(input.about));
+    const check = checkExplanation(blames, await this.traceCheck(input.about));
     const rec: ExplanationRecord = {
       id: `EX${String(n).padStart(4, '0')}`,
       at: this.sim!.now,
@@ -280,7 +280,7 @@ export class AgentSidecar {
               const out = {
                 mode: 'act from now',
                 stoppage: n.stoppage, machine: n.machine, fix: n.action,
-                now: simClock(n.now), coverInPlaceAt: simClock(n.coverAt), downSoFarMin: Math.round(n.elapsedMin), repairRangeMin: n.repairRangeMin,
+                now: simClock(n.now), coverInPlaceAt: simClock(n.coverAt), downSoFarMin: Math.round(n.elapsedMin), repairRangeMin: n.repairRangeMin, repairModelMismatch: n.modelMismatch, futuresVaryOnly: 'repair time; not a probability over other future conditions',
                 verdict: n.headline,
                 futures: n.futures.map((f) => ({ repairStillToGoMin: Math.round(f.remainingMin), qcWaitSavedMin: Math.round(f.result.asRun.waitMin.QC - f.result.withFix.waitMin.QC), vesselHoursSaved: Math.round(f.result.verdict.vesselSavedH * 10) / 10, netUsd: Math.round(f.result.verdict.net), act: f.result.verdict.act })),
                 actsInFutures: `${Math.round(n.actShare * n.futures.length)} of ${n.futures.length}`,

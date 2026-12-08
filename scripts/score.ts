@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { Terminal } from '../src/sim/terminal.ts';
 import { scenarioConfig } from '../src/sim/scenarios.ts';
 import { GraphExporter } from '../src/graph/export.ts';
-import { buildTrace } from '../src/graph/trace.ts';
+import { buildTrace, rootIds } from '../src/graph/trace.ts';
 import { STOPPED_STATES, type Alarm, type Equipment, type QC, type RTG, type Truck } from '../src/sim/model.ts';
 
 const require = createRequire(import.meta.url);
@@ -78,14 +78,16 @@ async function runOne(scenario: string, seed: number): Promise<{ cases: Case[]; 
   const live = new Map<string, { roots: string[]; ms: number }>();
   const trace = async (id: string, now: number) => {
     const t0 = performance.now();
-    let roots: { id: string; lostMin: number }[] = [];
+    let roots: string[] = [];
     try {
       const tr = await buildTrace(relate, { kind: 'alarm', id }, now);
-      roots = tr.roots.map((r) => ({ id: r.id.replace(/:late$/, ''), lostMin: r.lostMin })).sort((x, y) => y.lostMin - x.lostMin);
+      // Keep the app's order (live stoppages first): top-1 is the first cause the user is shown.
+      roots = rootIds(tr);
+      if (tr.roots.length && roots[0] !== tr.roots[0].id.replace(/:late$/, '')) throw new Error('scored top differs from the trace');
     } catch (e) {
       console.error(scenario, seed, id, String(e).slice(0, 200));
     }
-    return { roots: roots.map((r) => r.id), ms: performance.now() - t0 };
+    return { roots, ms: performance.now() - t0 };
   };
   let contention = 0;
 
