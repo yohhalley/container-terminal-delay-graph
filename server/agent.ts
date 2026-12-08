@@ -479,7 +479,7 @@ How to work:
           onEvent({ type: 'turn_end' });
         } else if (msg.type === 'user' && this.viaMcp) {
           // Results from relate's MCP server do not pass through our handlers: report them here.
-          for (const b of msg.message?.content || []) if (b.type === 'tool_result') onEvent({ type: 'tool_result', id: b.tool_use_id, env: b.is_error ? { error: 'error' } : {} });
+          for (const b of msg.message?.content || []) if (b.type === 'tool_result') onEvent({ type: 'tool_result', id: b.tool_use_id, env: mcpResultEnv(b) });
         } else if (msg.type === 'result') {
           onEvent({ type: 'result', ok: msg.subtype === 'success' && !msg.is_error, subtype: msg.subtype, text: msg.result, turns: msg.num_turns, costUsd: msg.total_cost_usd, durationMs: msg.duration_ms, sessionId: msg.session_id });
         }
@@ -530,6 +530,19 @@ function probeMcp(command: string, args: string[], env: Record<string, string | 
     child.stdin!.on('error', () => {});
     child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'terminal-delay-graph-probe', version: '1' } } }) + '\n');
   });
+}
+
+/** What the Agent tab shows for a result from relate's MCP server: its error text, or how many rows it returned. */
+export function mcpResultEnv(b: { is_error?: boolean; content?: unknown }): Record<string, unknown> {
+  const text = typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((c: any) => (c && typeof c.text === 'string' ? c.text : '')).join('\n') : '';
+  if (b.is_error) return { error: text.trim().slice(0, 400) || 'error' };
+  try {
+    const j = JSON.parse(text);
+    const rows = Array.isArray(j) ? j : Array.isArray(j?.rows) ? j.rows : Array.isArray(j?.records) ? j.records : null;
+    if (j && typeof j === 'object' && !Array.isArray(j) && j.error) return { error: String(j.error).slice(0, 400) };
+    if (rows) return { rowCount: Number(j?.rowCount ?? j?.row_count ?? rows.length) || rows.length, truncated: !!j?.truncated };
+  } catch {}
+  return {};
 }
 
 function tail(s: string): string {

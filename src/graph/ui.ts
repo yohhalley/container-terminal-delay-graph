@@ -547,11 +547,14 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         status.textContent = 'Querying relate…';
       } else if (ev.type === 'tool_result') {
         const i = tools.findIndex((x) => (ev.id ? x.id === ev.id : x.name === ev.name));
-        const t = i >= 0 ? tools.splice(i, 1)[0].el : null;
+        const hit = i >= 0 ? tools.splice(i, 1)[0] : null;
+        const t = hit ? hit.el : null;
+        // Results from relate's MCP server come by tool id, without a name: take it from the matching call.
+        const name: string = ev.name ?? hit?.name ?? '';
         const env = ev.env || {};
-        const meta = env.error ? 'error' : `${env.rowCount ?? env.rows?.length ?? 0} rows${env.truncated ? ' (first 200 sent)' : ''}${env.elapsed_ms != null ? ` · ${env.elapsed_ms.toFixed(1)} ms` : ''}`;
+        const meta = env.error ? 'error' : env.rowCount == null && !env.rows ? 'done' : `${env.rowCount ?? env.rows?.length ?? 0} rows${env.truncated ? ' (first 200 sent)' : ''}${env.elapsed_ms != null ? ` · ${env.elapsed_ms.toFixed(1)} ms` : ''}`;
         if (t) {
-          const fx = ev.name.endsWith('try_fix') && env.rows?.[0];
+          const fx = name.endsWith('try_fix') && env.rows?.[0];
           t.querySelector('.meta')!.textContent = fx ? `${fx.netUsd >= 0 ? 'act: saves' : 'wait: costs'} about ${fmtMoney(Math.abs(fx.netUsd))} net · ${env.elapsed_ms?.toFixed(0)} ms` : meta;
           if (env.error) {
             t.classList.add('err');
