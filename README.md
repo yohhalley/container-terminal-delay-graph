@@ -29,6 +29,7 @@ As the simulation runs, everything it does is written into **relate**, an embedd
 - [What delays cost](docs/costs.md): labour, fuel/power and QC moves lost, the rates and their sources, and where costs show in the app.
 - [Does the graph find the right root cause?](docs/scoring.md): 14,688 alarms over three scenarios and 20 seeds, scored against the simulator's answer key and two baselines that do not use the graph.
 - [From simulator events to answers](docs/pipeline.md): how the graph is filled at each sync, how the rules infer who waited for whom, and how the delay trace, impact, retrieval and agent read it, with example Cypher run on the committed store.
+- [Built with](#built-with): the relate capabilities, third-party tools and AI tools this project uses.
 
 ## Try it
 
@@ -45,9 +46,19 @@ npm run dev        # open http://localhost:5173 (copies the relate engine to pub
 
 **Demo day.** The app opens with a day of history already in place: on startup it runs the grounded scenario with seed 7 through Day 1 and builds its graph (about 10 seconds in the browser), then carries on from Day 2 00:00, so the shift and vessel reports, alarms and incidents have something to show straight away. The **Demo day** button loads it again; **Restart**, or `?fresh` in the address, starts at Day 1 00:00 instead. The simulation is deterministic, so it is the same day every time, and the same graph as the committed store `stores/demo-day` (`npm run stores:day`).
 
-Optional checks: `npm test` (headless two-week run with invariant checks, then the graph export into relate on Node with the inferred waits checked against the simulator, the example queries and traces, and the committed stores; under a minute) and `npm run build` (type check and static build in `dist/`, which runs from any static file server).
+Optional checks: `npm test` (headless two-week run with invariant checks, then the graph export into relate on Node with the inferred waits checked against the simulator, the example queries and traces, and the committed stores; about three minutes) and `npm run build` (type check and static build in `dist/`, which runs from any static file server).
 
 **The Agent tab** needs a Claude credential for the Node sidecar: `cp .env.example .env`, set `ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY_FILE`), and restart `npm run dev`. Being logged in to Claude Code on the same machine also works. Optionally set `AGENT_MODEL`. Without a credential the agent says so and everything else works.
+
+**The agent through relate's own MCP server** (recommended): install the relate CLI, 1.5.0 or newer, and switch the mode on in `.env`:
+
+```bash
+curl -sSfL https://relatedb.ai/install.sh | bash    # or: brew install relatedb/tap/relate
+relate --version                                     # 1.5.0 or newer; `relate upgrade` if older
+echo "RELATE_MCP=1" >> .env                          # then restart npm run dev
+```
+
+The agent then reads the graph through `relate serve --mcp stdio --read-only`, and the Agent tab says "via relate MCP server" at the top of each answer. If the CLI is missing or too old, it says why and answers with the built-in read tools on the same graph ([details](#agent)).
 
 ### A three-minute tour for judges
 The app opens with a one-minute **guided tour** of the screen on the first visit. Replay it from **Tour** in the header, force it with `?tour` in the URL, or keep it away (for screenshots) with `?notour`.
@@ -101,6 +112,22 @@ The presets are in `src/sim/scenarios.ts`.
   ```
 - **Agent memory.** The agent's explanations are kept in a **single-file** store, `data/agent-memory.rl`, written by the sidecar so they survive restarts (not committed: it is per machine).
 - **MCP mode.** With `RELATE_MCP=1`, the sidecar also writes its graph to a directory store at `data/terminal-graph/` for relate's MCP server.
+
+## Built with
+
+**relate (the Product)**, version 1.5.0, library and CLI kept on the same version:
+- **Embedded graph in the browser**: `@relate/relate-wasm` runs in a Web Worker, holds the whole terminal graph in memory and is synced from the simulation every 1.5 s with parameterised Cypher.
+- **The same engine on Node.js**: `@relate/relate` for the agent sidecar, the tests and the scoring, so the browser and the agent query identical graphs.
+- **Persistent stores**: four committed **directory stores** (`stores/grounded`, `stores/overlap`, `stores/heavy`, `stores/demo-day`) that judges can open read-only, a **single-file** store for the agent's memory (`data/agent-memory.rl`) and a directory store for the MCP mode (`data/terminal-graph/`). See [Where the data lives](#where-the-data-lives).
+- **Cypher**: quantified path patterns with `allReduce()` for the delay trace and impact, inference rules that write `WAITED_FOR` edges, `EXISTS` subqueries, aggregation, `EXPLAIN`/`PROFILE`.
+- **Retrieval**: `CREATE VECTOR INDEX` over incident signatures, `CREATE FULLTEXT INDEX` over incidents, alarms and explanations, and the `SEARCH` clause combined with graph patterns for hybrid retrieval.
+- **relate's own MCP server**: the agent reads the graph through `relate serve --mcp stdio --read-only` (`RELATE_MCP=1`), and the same command opens any committed store in an MCP client such as Claude Desktop. Read-only queries are checked by relate's plan-time query type.
+
+**Third-party tools**: TypeScript, Vite, Node.js, Zod, Canvas 2D (no charting or map library), Google Fonts (Righteous, Josefin Sans), GitHub Actions and GitHub Pages for the hosted demo. Terminal vocabulary follows the public TIC 4.0 concept definitions. No third-party data: every vessel, service, container and breakdown is simulated.
+
+**AI tools**:
+- In the app: the **Claude Agent SDK** (`@anthropic-ai/claude-agent-sdk`) with Anthropic's Claude models, on the user's own API key, for the Agent tab.
+- To build it: **Claude Code** (Anthropic) as a pair programmer for the code, tests and documentation; commits it co-wrote carry a `Co-Authored-By: Claude` line in the git history. **Claude** also helped draft the pitch decks and the demo script. The terminal scenario, the delay causes and the design decisions came from the author.
 
 ## What is simulated
 
@@ -209,7 +236,7 @@ A Claude agent (Claude Agent SDK) that reads the graph with read-only Cypher (`g
 
 **Memory.** The agent has one tool that writes: `record_explanation`. When it has an answer it saves it as an `(:Explanation)` with its text and recommendations, linked by `EXPLAINS` to what was asked about and by `BLAMES {minutes}` to the root causes. Before answering about a breakdown or refuel it looks up similar incidents (vector index) and earlier explanations (full-text index), and says whether this happened before and what was advised then. Explanations are kept in a relate file, `data/agent-memory.rl`, so they survive a restart; the sidecar replays them into its graph as the clock passes them, and the browser writes the same nodes into its own graph, where **Like this before** shows the advice next to the similar incident.
 
-**relate's own MCP server (optional).** Set `RELATE_MCP=1` in `.env` (or the path to the `relate` binary) and install the relate CLI (`curl -sSfL https://relatedb.ai/install.sh | bash`, or `brew install relatedb/tap/relate`) no older than the `@relate/relate` library in package.json (1.5.0; `relate upgrade` brings an older one up to date: CLI 1.0.1 cannot open the Parquet parts a newer library writes for a week-sized store, and CLI 1.5.0 refuses a read-only open of a store written by library 1.2.0). The sidecar then writes its graph to a relate store on disk (`data/terminal-graph/`) and the agent reads it through `relate serve --mcp stdio --database data/terminal-graph --read-only` instead of the built-in read tools; `record_explanation` stays. The same store can be opened by any MCP client, such as Claude Desktop. This mode was tested on macOS: the agent answered the default question through relate's MCP server (19 `read_cypher` calls, one day of seed 7). Before each question the sidecar checks that the server starts and answers; if it does not (CLI not on the PATH, an older CLI without `--mcp stdio`, a store it cannot open), the agent answers with the built-in read tools on the same graph, and the Agent tab and the dev server log say why.
+**relate's own MCP server.** Set `RELATE_MCP=1` in `.env` (or the path to the `relate` binary) and install the relate CLI (`curl -sSfL https://relatedb.ai/install.sh | bash`, or `brew install relatedb/tap/relate`) no older than the `@relate/relate` library in package.json (1.5.0; `relate upgrade` brings an older one up to date: CLI 1.0.1 cannot open the Parquet parts a newer library writes for a week-sized store, and CLI 1.5.0 refuses a read-only open of a store written by library 1.2.0). The sidecar then writes its graph to a relate store on disk (`data/terminal-graph/`) and the agent reads it through `relate serve --mcp stdio --database data/terminal-graph --read-only` instead of the built-in read tools; `record_explanation` stays. The same store can be opened by any MCP client, such as Claude Desktop. This mode was tested on macOS: the agent answered the default question through relate's MCP server (19 `read_cypher` calls, one day of seed 7). Before each question the sidecar checks that the server starts and answers; if it does not (CLI not on the PATH, an older CLI without `--mcp stdio`, a store it cannot open), the agent answers with the built-in read tools on the same graph, and the Agent tab and the dev server log say why.
 
 ![The agent explaining T15's delay](docs/agent.png)
 

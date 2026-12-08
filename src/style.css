@@ -214,6 +214,7 @@ table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .atool summary { cursor: pointer; color: var(--muted); }
 .atool.err { border-color: var(--alarm); }
 .atool .badge { background: #1f2933; color: #fff; border-radius: 4px; padding: 0 5px; font-size: 10px; }
+.avia { font-size: 12px; color: var(--muted); margin: 2px 0 6px; }
 .agent-in { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
 .agent-in textarea { flex: 1; font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px; resize: none; }
 a.ref { color: #1d4ed8; text-decoration: none; border-bottom: 1px dotted; }

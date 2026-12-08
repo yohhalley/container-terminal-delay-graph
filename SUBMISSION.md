@@ -8,9 +8,9 @@ First draft of the Devpost entry, kept in the repository so it can be reviewed l
 |---|---|
 | Project title and description of what it does and why it is useful | Drafted below |
 | Link to the public GitHub repository, tagged with the topic `relate` | **TODO (owner)**: the repository is still private and has no topics. Make it public (Settings → General → Danger zone → Change visibility) and add the topic `relate` (About ⚙ → Topics). Also set the About description and website (the Pages link). |
-| Setup instructions that let a judge install and run it | Done in the README (*Try it*), checked from a clean clone on Node 22: `npm install`, `npm run dev`, `npm test`, `npm run build` all pass |
+| Setup instructions that let a judge install and run it | Done in the README (*Try it*), checked again from a clean clone on Node 22 on 8 Dec: `npm ci`, `npm test` (about 3 min) and `npm run build` pass |
 | Demo: video of up to 2 minutes or a link to a working demo, plus screenshots | Script and shot list below. **TODO (owner)**: record and upload the video (YouTube unlisted or Vimeo, viewable without login). **TODO (owner)**: enable GitHub Pages (Settings → Pages → Source: GitHub Actions) so the hosted demo link in the README works |
-| Statement of Product capabilities, third-party tools and AI tools used | Drafted below |
+| Statement of Product capabilities, third-party tools and AI tools used | Below, and in the README under [Built with](README.md#built-with) |
 | Persistent Relate store judges can inspect, and the storage mode in the README (overview page checklist, not the rules) | Done: `stores/` holds one directory store per scenario; README *Where the data lives* states the modes (in memory in the app, directory stores committed, single file for agent memory) |
 
 ---
@@ -18,6 +18,10 @@ First draft of the Devpost entry, kept in the repository so it can be reviewed l
 ## Title
 
 **Terminal Delay Graph: why is my vessel late?**
+
+Short description (1–2 sentences, for the Devpost summary and the GitHub About box):
+
+> Terminal Delay Graph simulates a container transshipment terminal and writes every wait between quay cranes, trucks and yard cranes into relate, so a duty manager can click any alarm and see the chain of cause and effect back to the breakdown, missing crew or late vessel that started it. An AI agent reads the same graph through relate's MCP server, recalls similar past incidents and recommends what to do next.
 
 Tagline (Devpost "elevator pitch", 200 characters): *A live transshipment terminal simulator that writes every wait into an in-browser relate graph, so any alarm can be traced back to the breakdown, refuel or late vessel that started it.*
 
@@ -63,14 +67,17 @@ The model is TIC 4.0 flavoured (equipment, carrier visits, job orders, tasks) so
 
 **relate (the Product)**
 - `@relate/relate-wasm` 1.5.0: the embedded graph engine in the browser, in a Web Worker, holding the whole terminal graph in memory and synced incrementally from the simulation.
-- `@relate/relate` 1.5.0: the same engine on Node.js for the agent sidecar and the tests, so the browser and the agent query identical graphs; also a single-file store (`data/agent-memory.rl`) for the agent's memory, a directory store for the MCP mode, and three committed directory stores (`stores/grounded`, `stores/overlap`, `stores/heavy`: the graph after three days of each scenario) that judges can open read-only.
+- `@relate/relate` 1.5.0: the same engine on Node.js for the agent sidecar and the tests, so the browser and the agent query identical graphs; also a single-file store (`data/agent-memory.rl`) for the agent's memory, a directory store for the MCP mode, and four committed directory stores (`stores/grounded`, `stores/overlap`, `stores/heavy`: the graph after three days of each scenario; `stores/demo-day`: the day the app opens on) that judges can open read-only.
+- **relate CLI** 1.5.0: `relate serve --mcp stdio` for the agent, and for judges to open any committed store from an MCP client.
 - **Graph**: parameterised Cypher for the sync; quantified path patterns with inline predicates and `allReduce()` for the delay trace and impact; `EXISTS` subqueries, `OPTIONAL MATCH`, aggregation, `EXPLAIN`/`PROFILE` for the 23 example queries. Observed wait facts (`WAITED_ON` / `WAITING_ON` to the work order or place) and causal `WAITED_FOR` / `WAITING_FOR` edges inferred from them by Cypher rules, including a two-hop rule through the boxes to the inbound vessel; `LEG` edges for each step of a work order.
 - **Retrieval**: `CREATE VECTOR INDEX` (cosine, 12 dimensions) over incident signatures and `CREATE FULLTEXT INDEX` over incidents, alarms and explanations, queried with the `SEARCH` clause, alone and combined with graph patterns in one statement (hybrid retrieval).
-- **Agent**: the agent reads the graph schema and runs read-only Cypher, checked by relate's plan-time query type; it writes `Explanation` nodes (`EXPLAINS`, `BLAMES`) as its memory. Optionally it connects to relate's own MCP server (`relate serve --mcp stdio --read-only`) on the sidecar's store.
+- **Agent**: the agent reads the graph schema and runs read-only Cypher, checked by relate's plan-time query type; it writes `Explanation` nodes (`EXPLAINS`, `BLAMES`) as its memory. With `RELATE_MCP=1` (how we run it) it reads the graph through relate's own MCP server (`relate serve --mcp stdio --read-only`) on the sidecar's store, and the Agent tab shows which path answered; without the relate CLI it falls back to the built-in read tools on the same graph.
 
 **Third-party tools**: TypeScript, Vite, Node.js, Zod, Canvas 2D; Google Fonts (Righteous, Josefin Sans); GitHub Actions and GitHub Pages for the hosted demo. Terminal vocabulary follows TIC 4.0 public concept definitions. No third-party data: all vessels, services and containers are simulated.
 
-**AI tools**: the in-app agent uses the **Claude Agent SDK** (`@anthropic-ai/claude-agent-sdk`) with Anthropic's Claude models, using the user's own API key. The code was written with **Claude Code** (Anthropic) as a pair programmer; commits it co-authored are marked in the git history.
+**AI tools**: the in-app agent uses the **Claude Agent SDK** (`@anthropic-ai/claude-agent-sdk`) with Anthropic's Claude models, using the user's own API key. The code, tests and documentation were written with **Claude Code** (Anthropic) as a pair programmer; commits it co-authored are marked `Co-Authored-By: Claude` in the git history. Claude also helped draft the pitch decks and the demo script. The scenario, the delay causes and the design decisions came from the author.
+
+The same statement is in the README under [Built with](README.md#built-with).
 
 ## Setup instructions (for the Devpost field)
 
@@ -85,7 +92,7 @@ npm install
 npm run dev   # http://localhost:5173
 ```
 
-For the Agent tab: `cp .env.example .env`, set `ANTHROPIC_API_KEY`, restart `npm run dev`. `npm test` runs a headless two-week simulation, writes it into relate on Node and runs the example queries and traces. Full details and a three-minute tour are in the README.
+For the Agent tab: `cp .env.example .env`, set `ANTHROPIC_API_KEY`, restart `npm run dev`. For the agent through relate's MCP server, install the relate CLI 1.5.0+ (`curl -sSfL https://relatedb.ai/install.sh | bash`) and add `RELATE_MCP=1` to `.env`. `npm test` (about three minutes) runs a headless two-week simulation, writes it into relate on Node and runs the example queries and traces. Full details and a three-minute tour are in the README.
 
 ## Challenges
 
@@ -106,19 +113,11 @@ For the Agent tab: `cp .env.example .env`, set `ANTHROPIC_API_KEY`, restart `npm
 
 ---
 
-## Demo video script (target 1:50, hard limit 2:00)
+## Demo video (target 1:55, hard limit 2:00)
 
-Record at 1920×1080, browser full screen, Seed 7, 2 blocks per RTG. Pre-run to about Day 2 before recording so the yard is busy. Voice-over is written to be read at a normal pace; trim if it runs long. No music, or only music you have rights to (the rules require permission for third-party material).
+The storyboard and the read-aloud script live in a shared doc (owner's link), built on one moment of the demo day that was checked against the simulator: on Grounded, seed 7, RTG18 breaks down at Day 2 10:55, a yard hotspot fires at 11:27, and the impact view follows it to four trucks, three quay cranes (QC02, QC06, QC08) and three vessels. Nine shots: the terminal, into relate, trace, impact, like this before, try the fix, plain Cypher, the agent through relate's MCP server, close.
 
-| Time | Screen | Voice-over |
-|---|---|---|
-| 0:00–0:12 | Map running at 300×, trucks moving, a few red alarms appearing in the right panel | "A container terminal is a chain of machines handing boxes to each other. When one stops, the delay spreads, and the alarm fires somewhere else." |
-| 0:12–0:27 | Zoom on a queue of trucks at an RTG; turn on Waiting links so red arrows show | "This is a live simulation of a transshipment hub: nine quay cranes, forty-five trucks, twelve yard cranes, twelve weekly services. Every wait, and what it waited for, is written into relate, running right here in the browser." |
-| 0:27–0:50 | Alarm panel on **Vessels**; click **Trace** on a *vessel at risk* alarm. Clock freezes, chain lights up on the map, Delay trace tab shows root causes with minutes | "This vessel is now forecast to overrun its berth window. One click traces it through the graph: its slowest crane waited for trucks, the trucks waited for an RTG, and that RTG broke down fifty minutes ago. It's one Cypher path query that keeps only waits that overlap in time." |
-| 0:50–1:05 | Scroll to **Like this before**; then click the breakdown to open **Impact** | "Vector search over past incidents finds the same kind of breakdown last week, and what we advised then. Turn it around, and the impact view shows everyone this breakdown is holding up right now." |
-| 1:05–1:15 | Open *Cypher run on relate*, open the path query in **Graph query** and run it | "Every step is plain Cypher on relate, and you can open and rerun it." |
-| 1:15–1:45 | **Agent** tab: ask a suggested question about the vessel. Show queries streaming, the recommendations, and "Saved to the graph as EX…" | "For the shift manager, an agent reads the same graph, checks whether this happened before, explains the delay with numbers, and recommends what to do now: cover the broken RTG, load from other blocks. Its answer is saved back into the graph, so the next trace can find it." |
-| 1:45–1:55 | Back to the map, wide shot, title card with repo URL | "Terminal Delay Graph. Why is my vessel late, answered by a graph, built on relate." |
+Rules that apply: our own recording and voice, no third-party music, viewable without a login (YouTube public or unlisted), and no dollar figures read out.
 
 ## Screenshots to upload
 
