@@ -7,10 +7,13 @@ A transshipment hub simulator with a live terminal map, built for the [Relate by
 
 **Why this mode.** The app keeps relate in memory because the graph is rebuilt from a deterministic simulation as the clock runs, so nothing has to outlive the tab. So judges can inspect the graph without running anything, the repo also commits relate directory stores in `stores/`, one per scenario plus the demo day the app opens on (`stores/demo-day`).
 
+# Demo Video
+
 <video width="560" height="315" src="https://www.youtube.com/embed/9B37Gs2Rva0?si=YzTJpcEbLvBefdFn" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></video>
 [![Terminal Delay Graph: 2-minute demo video](https://img.youtube.com/vi/zp2MfNh-fds/maxresdefault.jpg)](https://youtu.be/zp2MfNh-fds)
 
-+**[Watch the 2-minute demo on YouTube](https://youtu.be/zp2MfNh-fds)**
+
+**[Watch the 2-minute demo on YouTube](https://youtu.be/zp2MfNh-fds)**
 
 ### Who it is for and what it changes
 
