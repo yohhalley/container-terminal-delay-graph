@@ -3,9 +3,9 @@
 A transshipment hub simulator with a live terminal map, built for the [Relate by Neo4j hackathon](https://relate.devpost.com/). Vessels arrive and leave, quay cranes (QCs), terminal trucks and RTGs move boxes between ships and the yard, and every piece of equipment can break down, run out of fuel or stop for a shift handover. Delays spread from machine to machine. The goal is to trace an alarm back to the disruption that started the chain, and forward to what it will hold up next.
 
 ### How it uses Relate and why
-**Why this mode.** The app keeps relate in memory because the graph is rebuilt from a deterministic simulation as the clock runs, so nothing has to outlive the tab. So judges can inspect the graph without running anything, the repo also commits relate directory stores in `stores/`, one per scenario plus the demo day the app opens on (`stores/demo-day`).
-
 **Mode.** In the app, relate runs **in memory** (WebAssembly, in a worker), because the graph is rebuilt from a deterministic simulation as the clock runs and nothing has to outlive the tab. The agent sidecar does the same on Node.
+
+**Why this mode.** The app keeps relate in memory because the graph is rebuilt from a deterministic simulation as the clock runs, so nothing has to outlive the tab. So judges can inspect the graph without running anything, the repo also commits relate directory stores in `stores/`, one per scenario plus the demo day the app opens on (`stores/demo-day`).
 
 <video width="560" height="315" src="https://www.youtube.com/embed/9B37Gs2Rva0?si=YzTJpcEbLvBefdFn" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></video>
 [![Terminal Delay Graph: 2-minute demo video](https://img.youtube.com/vi/zp2MfNh-fds/maxresdefault.jpg)](https://youtu.be/zp2MfNh-fds)
