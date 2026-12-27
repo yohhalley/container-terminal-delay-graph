@@ -20,6 +20,8 @@ import { GRAPH_MODEL } from '../src/graph/model-doc.ts';
 import { COST_RATES, COST_SOURCES } from '../src/graph/cost.ts';
 import { checkExplanation, explanationStatements, traceCheckOf, type TraceCheck, type ExplanationRecord } from '../src/graph/memory.ts';
 import { buildTrace, type TraceTarget } from '../src/graph/trace.ts';
+import { PARAMS, paramDef, paramError, type ParamChange, type ParamKey, type Params, type PolicyConfig } from '../src/sim/params.ts';
+import { holds, runHere, score, tryParams } from '../src/sim/tuning.ts';
 import { breakdownOngoing, tryClosure, tryFix, tryFixNow } from '../src/sim/whatif.ts';
 
 const require = createRequire(import.meta.url);
@@ -34,12 +36,29 @@ export interface AskInput {
   scenario?: string;
   seed: number;
   blocksPerRtg: number;
+  /** Which yard and dispatch rules the app runs on, and the parameter changes made so far. */
+  rules?: PolicyConfig['rules'];
+  changes?: ParamChange[];
   selected?: string | null;
   sessionId?: string | null;
   signal?: AbortSignal;
 }
 
 export type AgentEvent = Record<string, unknown> & { type: string };
+
+/** Why the parameter changes sent with a question cannot be used, or null. */
+export function checkChanges(changes: unknown): string | null {
+  if (changes === undefined) return null;
+  if (!Array.isArray(changes)) return 'changes must be a list';
+  let last = 0;
+  for (const c of changes) {
+    if (!c || typeof c.at !== 'number' || c.at < last) return 'changes must have times in order';
+    const bad = paramError(c.key, c.to);
+    if (bad) return bad;
+    last = c.at;
+  }
+  return null;
+}
 
 /** Where the sidecar keeps what must outlive it: the agent's memory, and the graph store for relate's MCP server. */
 const DATA = resolve(process.cwd(), 'data');
@@ -159,12 +178,17 @@ export class AgentSidecar {
   }
 
   /** Bring the copy to time `t` of the run with these settings. Starts over for other settings or an earlier time. */
-  syncTo(scenario: string, seed: number, blocksPerRtg: number, t: number): { ms: number; rebuilt: boolean } {
+  syncTo(scenario: string, seed: number, blocksPerRtg: number, t: number, rules: PolicyConfig['rules'] = 'today', changes: ParamChange[] = []): { ms: number; rebuilt: boolean } {
     const t0 = Date.now();
-    const key = runKey(scenario, seed, blocksPerRtg);
+    const key = runKey(scenario, seed, blocksPerRtg, rules);
+    // The copy can follow only if its past is the app's: same changes so far, and new ones not before its clock.
+    const log = this.sim?.paramLog() ?? [];
+    const same = log.every((c, i) => changes[i] && c.key === changes[i].key && c.to === changes[i].to && c.at === changes[i].at);
+    const fresh = changes.slice(log.length);
+    const follows = same && fresh.every((c) => c.at >= (this.sim?.now ?? 0));
     let rebuilt = false;
-    if (!this.sim || key !== this.key || t < this.sim.now) {
-      this.sim = new Terminal(scenarioConfig(scenario, seed, blocksPerRtg));
+    if (!this.sim || key !== this.key || t < this.sim.now || !follows) {
+      this.sim = new Terminal(scenarioConfig(scenario, seed, blocksPerRtg, rules, changes));
       this.exporter = new GraphExporter(this.sim);
       this.db?.close?.();
       if (this.mcpCommand) {
@@ -178,8 +202,8 @@ export class AgentSidecar {
       this.applied.clear();
       this.run(this.exporter.init());
       rebuilt = true;
-    }
-    if (t > this.sim.now || rebuilt) {
+    } else this.sim.cfg.policy.changes.push(...fresh);
+    if (t > this.sim.now || rebuilt || fresh.length) {
       this.sim.advanceTo(t);
       this.run(this.exporter!.delta());
     }
@@ -238,6 +262,20 @@ export class AgentSidecar {
 
   // ------------------------------------------------------------ the agent
 
+  /** Replay the run so far with one parameter changed. */
+  private async testParam(key: string, value: number) {
+    const sim = this.sim!;
+    if (!sim.policy) return { error: "This run uses today's rules, which have no parameters." };
+    const bad = paramError(key, value);
+    if (bad) return { error: bad };
+    const from = sim.policy.params[key as ParamKey];
+    if (from === value) return { error: `${paramDef(key)!.label} is already ${value}` };
+    if (sim.now < 24 * 3600) return { error: 'Replays need at least 24 h of history.' };
+    const { policy: _policy, ...cfg } = sim.cfg;
+    const evidence = await tryParams(runHere, cfg, sim.policy.params, { [key]: value } as Partial<Params>, sim.now);
+    return { suggestion: { key: key as ParamKey, from, to: value, evidence }, holdsUp: holds(evidence) };
+  }
+
   private mcpServers() {
     const asText = (obj: object) => ({ content: [{ type: 'text' as const, text: JSON.stringify(obj) }], isError: !!(obj as { error?: unknown }).error });
     const emit = (ev: AgentEvent) => this.listener?.(ev);
@@ -246,6 +284,31 @@ export class AgentSidecar {
       name: 'memory',
       version: '1.0.0',
       tools: [
+        tool(
+          'try_parameters',
+          'Replay the run so far with one yard or dispatch parameter set to another value and compare it with the current values, on the same vessels, breakdowns and crews, over 3 replays. Returns the change in moves per hour per QC (average, worst and best replay), the change in boxes left behind, and whether it holds up (better in every replay by enough). Looks back only: nothing after now is used.',
+          { parameter: z.enum(PARAMS.map((p) => p.key) as [string, ...string[]]), value: z.number() },
+          async ({ parameter, value }) => {
+            const t = performance.now();
+            const r = await this.testParam(parameter, value);
+            emit({ type: 'tool_result', name: 'try_parameters', env: 'error' in r ? r : { rows: [r], rowCount: 1, elapsed_ms: performance.now() - t } });
+            return asText(r);
+          },
+          { annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true } },
+        ),
+        tool(
+          'suggest_parameter',
+          'Propose one parameter change to the user, after try_parameters showed it holds up. It is replayed again and shown in the Parameters tab with the evidence, to apply or dismiss (applied at once if the user switched automatic mode on). Refused when it does not hold up.',
+          { parameter: z.enum(PARAMS.map((p) => p.key) as [string, ...string[]]), value: z.number(), why: z.string().max(300).describe('Why, in one or two plain sentences, naming what you saw in the graph') },
+          async ({ parameter, value, why }) => {
+            const t = performance.now();
+            const r = await this.testParam(parameter, value);
+            const out = 'error' in r ? r : r.holdsUp ? { sent: true, ...r.suggestion } : { error: 'Not sent: it does not beat the current values in every replay.' };
+            emit({ type: 'tool_result', name: 'suggest_parameter', env: 'error' in out ? out : { rows: [out], rowCount: 1, elapsed_ms: performance.now() - t } });
+            if (!('error' in r) && r.holdsUp) emit({ type: 'suggestion', suggestion: r.suggestion, why });
+            return asText(out);
+          },
+        ),
         tool(
           'record_explanation',
           'Save your conclusion as an (:Explanation) node in the graph, linked to what it explains and to the root causes it blames, so it can be found again by full-text search and through similar incidents. Call it once per question, after you have reached the answer.',
@@ -366,6 +429,22 @@ export class AgentSidecar {
     };
   }
 
+  /** The parameters of the scored rules, for the system prompt. Empty on today's rules. */
+  private paramsPrompt(): string {
+    const sim = this.sim!;
+    if (!sim.policy) return '';
+    const pc = (x: number) => `${Math.round(x * 100)}%`;
+    const rows = PARAMS.map((d) => {
+      const i = sim.policy!.influence(d.key);
+      return `  - ${d.key} (${d.rule}: ${d.label}, ${d.unit}): now ${sim.policy!.params[d.key]}, started at ${d.start}, range ${d.min} to ${d.max}. ${d.help} Steers ${pc(i.steers)} of its last 24 h decisions; ${pc(i.sensitive)} would change if it were halved or doubled.`;
+    });
+    const s = score(sim, Math.max(0, sim.now - 86400));
+    return `- Parameters: this run plans the yard and dispatches trucks and RTGs by scoring rules with seven parameters:
+${rows.join('\n')}
+  Last 24 h: ${s.mph.toFixed(1)} moves per hour per QC alongside. Changes so far are the ParameterChange nodes. When asked to tune, or when delays point at the rules rather than at a breakdown: form one hypothesis from the graph, test it with try_parameters (one parameter at a time; each call replays the run several times and takes a while, so at most four calls), and call suggest_parameter only when its result says it holds up. The person, or the automatic mode they switched on, applies it. A yard change needs about a week to show and a dispatch change two shifts, so do not judge a recent change by what happened just after it, and do not stack a new one on top. Say when nothing beats the current values.
+`;
+  }
+
   systemPrompt(): string {
     const sim = this.sim!;
     const c = sim.cfg;
@@ -383,7 +462,7 @@ Rules of the terminal:
 - Scenario: ${scenarioById(c.scenario).name}. ${scenarioById(c.scenario).description}
 - Terminal: ${TERMINAL_DESCRIPTION} QCs only move between berths of the same quay.
 - Discharge: QC lifts the box off the vessel, sets it on a truck, the truck drives to a yard block, an RTG stacks it. Load is the reverse: a truck is sent to the box's block, the RTG picks the box onto it, the truck drives to the QC, the QC puts it on the vessel.
-- Each QC has ${c.trucksPerQc} trucks of its own. Each RTG serves ${c.blocksPerRtg} block(s); moving between blocks takes ${Math.round(c.rtgBlockChangeS / 60)} min.
+- ${sim.policy ? 'Trucks are one shared pool: each free truck goes to the QC that needs it most.' : `Each QC has ${c.trucksPerQc} trucks of its own.`} Each RTG serves ${c.blocksPerRtg} block(s); moving between blocks takes ${Math.round(c.rtgBlockChangeS / 60)} min.
 - Alarms (Alarm.kind): vessel_at_risk when a berthed vessel's forecast finish (moves left at its gross rate over the last hour) passes its planned stay, counted from berthing, by ${c.alarms.vesselRiskMin} min, and again at each further ${c.alarms.vesselRiskMin} min; qc_starved when a working QC makes under ${Math.round(c.alarms.qcStarvedShare * 100)}% of the planned ${c.plannedQcMovesPerHour} moves/h over ${c.alarms.qcStarvedWindowMin} min without being stopped itself; equipment_idle when a QC with work completes nothing for ${c.alarms.qcIdleMin} min; yard_hotspot when ${c.alarms.hotspotTrucks}+ trucks have queued at one RTG for ${c.alarms.hotspotMin}+ min; yard_productivity (raised on a Shift, once a shift) when, an hour into the shift with vessels working, the RTGs with a gang average under ${c.alarms.yardMovesPerRtgHour} moves/h: too many gangs for the work reaching the yard (plan is ${c.plannedRtgMovesPerHour} moves/h per RTG); order_overdue when a move is slower than ${Math.round(c.alarms.orderPercentile * 100)}% of the same kind of move over the last ${c.alarms.orderWindowH} h (never under ${c.alarms.orderFloorMin} min). Vessel at risk is the one that matters most; trace it to the QC and then to the root cause.
 - Equipment breaks down, refuels (trucks and RTGs) and hands over at each shift change (${c.handoverMin} min). QCs stop in storms (wind over their limit; about ${c.weather.stormsPerWeek} a week). A wrong stowage plan makes a QC restow (move boxes stowed on top away and back) and jam twistlocks; these are the vessel's fault, not the crane's: blame the vessel visit (ON_VISIT) and say so.
 - A vessel leaves at its cut-off (planned departure + ${c.cutoffGraceH} h) when the only boxes left to load have not reached the yard, usually because the vessel bringing them is late. Those boxes roll to the service's next call.
@@ -406,7 +485,7 @@ How to work:
   - Late feeder vessel: say which boxes and connecting vessels are at risk of rolling, by the cut-off.
   - Broken QC: move its trucks to the other QCs on the vessel and say what that does to the planned departure.
   The simulation does not carry out these actions; say so if asked, and say they are advice.
-- Planned maintenance: when asked when to close a yard block (or what closing it costs), call try_closure and quote its verdict: a start costs something only when its whole range over the replays is above zero; otherwise say it is within the noise.
+${this.paramsPrompt()}- Planned maintenance: when asked when to close a yard block (or what closing it costs), call try_closure and quote its verdict: a start costs something only when its whole range over the replays is above zero; otherwise say it is within the noise.
 - Try the fix: for a QC or RTG breakdown that matters, call try_fix with its id before recommending cover. It re-runs the terminal with and without the cover and gives moves, waiting and cost both ways; quote its verdict, operational effects first (QC waiting, vessel time), money last and as an estimate. For a breakdown still under way it answers "should we act now?" over several likely repair times: say in how many of them acting helps and give the range, not one number. For one that is over it is a look back, a lesson for next time. If the fix did not help (it can, e.g. a QC pulled from the next berth slows that vessel), say so and recommend something else.
 - Cost: put a dollar figure on each root cause and on each recommendation (what it would save), with these rates (US$; some sourced, some assumptions, say so if asked): labour $${COST_RATES.labourPerHour} per person-hour, ${COST_RATES.crew.QC} people per QC and 1 per RTG or truck, paid while the machine waits or stands (not for a machine without a crew); fuel/power while waiting: RTG ${COST_RATES.idleDieselPerHour.RTG} L/h and truck ${COST_RATES.idleDieselPerHour.Truck} L/h of diesel at $${COST_RATES.dieselPerLitre}/L, QC ${COST_RATES.idlePowerKWhPerHour.QC} kWh/h at $${COST_RATES.powerPerKWh}/kWh, none for a broken machine; lost productivity: a QC with work that waits or stands loses ${COST_RATES.qcMovesPerHour} moves an hour, each valued at the operator's cost per move of $${COST_RATES.costPerMove}. Count lost moves on QCs only (a yard or truck delay costs moves only through the QC it holds up), so a root cause costs the QC minutes it explains at about $${Math.round(COST_RATES.crew.QC * COST_RATES.labourPerHour + COST_RATES.qcMovesPerHour * COST_RATES.costPerMove)}/h plus the truck and RTG minutes at about $${Math.round(COST_RATES.labourPerHour)}/h. Give the total and the split (labour, fuel/power, moves lost). Basis of the rates: ${COST_SOURCES.map((c) => `${c.rate} ${c.value} (${c.basis})`).join('; ')}.
 - Answer in plain English for a terminal operations manager, short. Name equipment, vessels and boxes by id, give the chain as A → B → root cause, say which data supports each claim and how sure you are.`;
@@ -419,9 +498,9 @@ How to work:
     return job;
   }
 
-  private async doAsk({ prompt, t, scenario, seed, blocksPerRtg, selected, sessionId, signal }: AskInput, onEvent: (ev: AgentEvent) => void) {
+  private async doAsk({ prompt, t, scenario, seed, blocksPerRtg, rules, changes, selected, sessionId, signal }: AskInput, onEvent: (ev: AgentEvent) => void) {
     onEvent({ type: 'syncing', t });
-    const { ms, rebuilt } = this.syncTo(scenario ?? 'grounded', seed, blocksPerRtg, t);
+    const { ms, rebuilt } = this.syncTo(scenario ?? 'grounded', seed, blocksPerRtg, t, rules, changes);
     // relate's MCP server: check it starts and answers on this store before handing it to the agent. If it
     // does not, answer with the built-in read tools on the same graph rather than an agent with no graph.
     this.viaMcp = false;
@@ -448,13 +527,14 @@ How to work:
     const sel = selected ? ` The user has ${selected} selected.` : '';
     const context = `[App state: ${simClock(t)}, shift ${this.sim!.shift + 1}.${sel}]\n\n`;
     let session = sessionId;
+    const paramTools = this.sim!.policy ? ['mcp__memory__try_parameters', 'mcp__memory__suggest_parameter'] : [];
     try {
       for await (const m of query({
         prompt: context + prompt,
         options: {
           mcpServers: this.mcpServers(),
           tools: [],
-          allowedTools: this.viaMcp ? ['mcp__relate', 'mcp__memory__record_explanation', 'mcp__memory__try_fix', 'mcp__memory__try_closure'] : ['mcp__relate__get_schema', 'mcp__relate__read_cypher', 'mcp__memory__record_explanation', 'mcp__memory__try_fix', 'mcp__memory__try_closure'],
+          allowedTools: this.viaMcp ? ['mcp__relate', 'mcp__memory__record_explanation', 'mcp__memory__try_fix', 'mcp__memory__try_closure', ...paramTools] : ['mcp__relate__get_schema', 'mcp__relate__read_cypher', 'mcp__memory__record_explanation', 'mcp__memory__try_fix', 'mcp__memory__try_closure', ...paramTools],
           permissionMode: 'dontAsk',
           strictMcpConfig: true,
           settingSources: [],

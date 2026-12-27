@@ -2,6 +2,7 @@
 // app on top of them.
 
 import { DEFAULT_CONFIG, type SimConfig } from './config.ts';
+import { startParams, type ParamChange, type PolicyConfig } from './params.ts';
 
 export interface Scenario {
   id: string;
@@ -58,14 +59,14 @@ export function scenarioById(id: string | null | undefined): Scenario {
   return SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0];
 }
 
-/** The configuration for a scenario, seed and blocks per RTG. */
-export function scenarioConfig(id: string, seed: number, blocksPerRtg: number): Partial<SimConfig> {
+/** The configuration for a scenario, seed and blocks per RTG, on today's rules or the scored ones. */
+export function scenarioConfig(id: string, seed: number, blocksPerRtg: number, rules: PolicyConfig['rules'] = 'today', changes: ParamChange[] = []): Partial<SimConfig> {
   const s = scenarioById(id);
-  return { ...s.overrides, scenario: s.id, seed, blocksPerRtg };
+  return { ...s.overrides, scenario: s.id, seed, blocksPerRtg, policy: { rules, stacks: rules === 'scored', start: startParams(), changes } };
 }
 
 /** The key of a run, used to keep the agent's memory per run. */
-export function runKey(id: string, seed: number, blocksPerRtg: number): string {
+export function runKey(id: string, seed: number, blocksPerRtg: number, rules: PolicyConfig['rules'] = 'today'): string {
   const s = scenarioById(id).id;
-  return s === 'grounded' ? `${seed}/${blocksPerRtg}` : `${s}/${seed}/${blocksPerRtg}`;
+  return `${s === 'grounded' ? '' : `${s}/`}${seed}/${blocksPerRtg}${rules === 'scored' ? '/scored' : ''}`;
 }

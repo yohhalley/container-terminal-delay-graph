@@ -281,6 +281,8 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/sim/model.ts` | types: equipment, blocks, containers, visits, work orders, tasks, waits, alarms (TIC 4.0 names where they exist) |
 | `src/sim/terminal.ts` | the simulation |
 | `src/sim/scenarios.ts` | the three scenarios and the two terminal layouts |
+| `src/sim/policy.ts`, `params.ts`, `cargo.ts`, `stacks.ts` | the new yard and dispatch rules (Rules: New), their seven parameters, the cargo split by port and weight, and real stacks |
+| `src/sim/tuning.ts`, `src/params-ui.ts` | the search for better parameter values by replay, and the Parameters tab |
 | `src/sim/whatif.ts` | "Try the fix": the same run with and without a fix for one breakdown (or for a shift), and the act-or-wait verdict |
 | `src/graph/commercial.ts`, `reports.ts`, `reports-ui.ts` | revenue and penalties; the shift and vessel reports |
 | `src/render/map.ts` | canvas map |
@@ -299,6 +301,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `test/graph.test.ts` | graph export into relate (Node), inferred waits against the simulator's ground truth, example queries and traces |
 | `scripts/score.ts` | scoring the delay trace against the simulator's answer key (`npm run score`, [docs/scoring.md](docs/scoring.md)) |
 | `test/knockon.test.ts`, `test/fixes.test.ts`, `test/reports.test.ts` | cross-vessel knock-on; fixes on every scenario and "Try the fix"; reports and the verdict |
+| `test/policy.test.ts` | the new rules: cargo mix, replayed parameter changes, stacks, the search and the graph export |
 | `test/stores.test.ts`, `scripts/build-stores.ts` | the committed relate stores: built by `npm run stores`, opened and queried by the test |
 
 The simulation runs on the main thread: two simulated weeks take well under a second in Node.

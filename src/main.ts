@@ -5,18 +5,20 @@ import { scenarioConfig } from './sim/scenarios.ts';
 import { MapRenderer, STATE_COLORS } from './render/map.ts';
 import { Timeline, type TimelineMode } from './render/timeline.ts';
 import { historyHtml } from './render/history.ts';
-import { matrixTable, scheduleSvg, serviceTable, type MatrixMode } from './render/schedule.ts';
+import { cargoTables, matrixTable, scheduleSvg, serviceTable, type MatrixMode } from './render/schedule.ts';
 import { STOPPED_STATES, type Alarm, type EqKind, type EqState, type Equipment, type QC, type RTG, type Truck } from './sim/model.ts';
 import { GraphSync } from './graph/client.ts';
 import { simClock } from './graph/export.ts';
 import { initAgent, initConsole, initTrace, type GraphUiContext } from './graph/ui.ts';
 import { initReports } from './graph/reports-ui.ts';
+import { initParams } from './params-ui.ts';
+import { WEIGHT_LABEL } from './sim/cargo.ts';
 import { initTour } from './tour.ts';
 
-// ?scenario= and ?seed= preselect the run, so a link opens the run it names.
+// ?scenario=, ?seed= and ?rules= preselect the run, so a link opens the run it names.
 {
   const q = new URLSearchParams(location.search);
-  for (const id of ['scenario', 'seed']) {
+  for (const id of ['scenario', 'seed', 'rules']) {
     const v = q.get(id);
     const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
     if (v && el) el.value = v;
@@ -79,7 +81,19 @@ const uiCtx: GraphUiContext = {
 };
 const queryConsole = initConsole(uiCtx);
 const trace = initTrace(uiCtx, queryConsole.open);
-const agent = initAgent(uiCtx, queryConsole.open);
+const params = initParams({
+  sim: () => sim,
+  useScored: () => {
+    $<HTMLSelectElement>('rules').value = 'scored';
+    $('restart').click();
+  },
+  askAgent: (q) => {
+    showPane('agent');
+    agent.ask(q);
+  },
+  changed: () => void graph.sync(),
+});
+const agent = initAgent(uiCtx, queryConsole.open, params.suggest);
 initReports(uiCtx, (c, p) => {
   $('reports').hidden = true;
   queryConsole.open(c, p);
@@ -116,7 +130,8 @@ setInterval(() => graph.sync(), 1500);
 function makeSim(): Terminal {
   const seed = Number($<HTMLInputElement>('seed').value) || 7;
   const blocksPerRtg = Number($<HTMLSelectElement>('bpr').value) || 2;
-  return new Terminal(scenarioConfig($<HTMLSelectElement>('scenario').value, seed, blocksPerRtg));
+  const rules = $<HTMLSelectElement>('rules').value === 'scored' ? 'scored' : 'today';
+  return new Terminal(scenarioConfig($<HTMLSelectElement>('scenario').value, seed, blocksPerRtg, rules));
 }
 
 // ------------------------------------------------------------ time
@@ -164,6 +179,7 @@ function updatePanels(): void {
   renderEquipment();
   renderAlarms();
   renderSelected();
+  if (!building) params.tick(pane === 'params');
   if (schedOpen) renderSchedule();
 }
 
@@ -171,6 +187,7 @@ function renderSchedule(): void {
   $('gantt').innerHTML = scheduleSvg(sim);
   $('services').innerHTML = serviceTable(sim);
   $('matrix').innerHTML = matrixTable(sim, matrixMode);
+  $('cargo-split').innerHTML = cargoTables(sim);
 }
 
 function renderVessels(): void {
@@ -296,7 +313,7 @@ function renderSelected(): void {
   ];
   if (eq.waitingFor) rows.push(['Waiting for', eqById(eq.waitingFor) ? `<a href="#" data-select="${eq.waitingFor}">${eq.waitingFor}</a>` : eq.waitingFor]);
   if (eq.kind !== 'QC') rows.push(['Fuel', `${Math.round(eq.fuel * 100)}%`]);
-  if (eq.carrying) rows.push(['Box', `${eq.carrying.id} → ${eq.carrying.to ?? 'later vessel'}`]);
+  if (eq.carrying) rows.push(['Box', `${eq.carrying.id} → ${eq.carrying.to ?? 'later vessel'}${sim.stacks ? `, ${eq.carrying.pod}, ${eq.carrying.weightT} t (${WEIGHT_LABEL[eq.carrying.weightClass]})` : ''}`]);
   if (eq.kind === 'TRUCK') rows.push(['Pool', `works for ${(eq as Truck).qc.id}`]);
   if (eq.kind === 'QC') {
     const qc = eq as QC;
@@ -369,6 +386,7 @@ const tour = initTour({
 $('tour-btn').addEventListener('click', () => tour.start());
 function startOver(): void {
   sim = makeSim();
+  params.reset();
   trace.reset();
   agent.reset();
   select(null);
@@ -594,6 +612,7 @@ window.addEventListener('mousemove', (e) => {
   graph,
   trace,
   agent,
+  params,
   queryConsole,
   showPane,
   setTimelineMode,

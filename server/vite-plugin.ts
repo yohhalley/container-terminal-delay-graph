@@ -1,12 +1,12 @@
 // Vite plugin: mounts the agent sidecar on the dev and preview servers, so `npm run dev` is all you start.
 //   GET  /api/agent/status  -> {hasKey, model, syncedTo}
-//   GET  /api/agent/memory?scenario=&seed=&bpr=&t=  -> the explanations the agent saved for that run, up to t
-//   POST /api/agent/ask     {prompt, t, scenario, seed, blocksPerRtg, selected, sessionId} -> text/event-stream
+//   GET  /api/agent/memory?scenario=&seed=&bpr=&rules=&t=  -> the explanations the agent saved for that run, up to t
+//   POST /api/agent/ask     {prompt, t, scenario, seed, blocksPerRtg, rules, changes, selected, sessionId} -> text/event-stream
 import { loadEnv, type Plugin, type ViteDevServer, type PreviewServer } from 'vite';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AgentSidecar } from './agent.ts';
+import { AgentSidecar, checkChanges } from './agent.ts';
 import { runKey } from '../src/sim/scenarios.ts';
 
 export default function agentPlugin(): Plugin {
@@ -41,7 +41,7 @@ export default function agentPlugin(): Plugin {
       if (req.url.startsWith('/api/agent/memory')) {
         const q = new URL(req.url, 'http://x').searchParams;
         try {
-          return json(res, 200, sc.savedExplanations(runKey(q.get('scenario') ?? 'grounded', Number(q.get('seed')), Number(q.get('bpr'))), Number(q.get('t'))));
+          return json(res, 200, sc.savedExplanations(runKey(q.get('scenario') ?? 'grounded', Number(q.get('seed')), Number(q.get('bpr')), q.get('rules') === 'scored' ? 'scored' : 'today'), Number(q.get('t'))));
         } catch (e) {
           return json(res, 500, { error: (e as Error).message });
         }
@@ -54,6 +54,8 @@ export default function agentPlugin(): Plugin {
           return json(res, 400, { error: 'bad JSON' });
         }
         if (!a.prompt || typeof a.t !== 'number' || !Number.isInteger(a.seed) || !Number.isInteger(a.blocksPerRtg)) return json(res, 400, { error: 'prompt, t, seed and blocksPerRtg are required' });
+        const bad = checkChanges(a.changes);
+        if (bad) return json(res, 400, { error: bad });
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
         const send = (ev: unknown) => {
           if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);

@@ -1,6 +1,9 @@
 // Every parameter of the simulation in one place. Times are in seconds unless the name says otherwise,
 // distances in metres, speeds in metres per second.
 
+import { TODAY_POLICY, type PolicyConfig } from './params.ts';
+import type { WeightClass } from './cargo.ts';
+
 export interface AlarmConfig {
   /** Vessel at risk: forecast finish beyond its planned berth stay by this much, then each further step of it. */
   vesselRiskMin: number;
@@ -154,6 +157,14 @@ export interface SimConfig {
     twistlockMin: [number, number];
   };
 
+  /** Yard and dispatch rules, their parameters and the changes made to them (params.ts, policy.ts). */
+  policy: PolicyConfig;
+  /**
+   * Cargo mix by weight class (shares, an assumption) and the RTG time to move one box out of the way.
+   * Only used with policy.stacks.
+   */
+  cargo: { mix: Record<WeightClass, number>; rehandleS: number };
+
   // Breakdowns and fuel
   breakdown: { qc: BreakdownSpec; truck: BreakdownSpec; rtg: BreakdownSpec };
   truckFuelKm: number;
@@ -230,6 +241,9 @@ export const DEFAULT_CONFIG: SimConfig = {
 
   weather: { stormsPerWeek: 1.5, durationH: [1.5, 5], windKph: [55, 80] },
   vesselPlan: { badShare: 0.2, restow: [0.004, 0.06], twistlock: [0.002, 0.012], twistlockMin: [5, 20] },
+
+  policy: TODAY_POLICY,
+  cargo: { mix: { E: 0.2, L: 0.2, M: 0.35, H: 0.25 }, rehandleS: 90 },
 
   breakdown: {
     qc: { mtbfH: 60, mttrMin: [30, 120] },

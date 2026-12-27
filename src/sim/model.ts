@@ -3,6 +3,7 @@
 
 import type { BlockGeom, Motion } from './layout.ts';
 import type { Rng } from './config.ts';
+import type { WeightClass } from './cargo.ts';
 
 export type EqKind = 'QC' | 'TRUCK' | 'RTG';
 
@@ -120,6 +121,10 @@ export interface Container {
   block: Block | null;
   bay: number;
   vesselBay: number;
+  /** Port of discharge on the outbound service, and gross weight. Used only with policy.stacks. */
+  pod: string;
+  weightClass: WeightClass;
+  weightT: number;
   reserved: boolean;
   /** Bad stowage: boxes on top to move away and back before this one can be lifted (0 for most boxes). */
   restow: number;

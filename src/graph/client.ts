@@ -156,7 +156,7 @@ export class GraphSync {
    * one by one with no transaction, so writing on top would leave facts missing for good. Rebuild instead.
    */
   async sync(): Promise<void> {
-    if (!this.ready || this.busy || this.error || !this.exporter || !this.sim || this.exporter.synced === this.sim.now) return;
+    if (!this.ready || this.busy || this.error || !this.exporter || !this.sim || this.exporter.current) return;
     const gen = this.generation;
     this.busy = true;
     try {

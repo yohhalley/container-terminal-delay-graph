@@ -1,5 +1,6 @@
 // The weekly schedule (planned berth windows against actual stays) and the service-to-service matrix.
 
+import { SERVICE_PORTS, WEIGHT_CLASSES, WEIGHT_LABEL } from '../sim/cargo.ts';
 import type { Terminal } from '../sim/terminal.ts';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -99,4 +100,21 @@ export function matrixTable(sim: Terminal, mode: MatrixMode): string {
     .join('');
   const foot = `<tr><th>Total</th>${colTot.map((n) => `<td class="tot">${n}</td>`).join('')}<td class="tot">${colTot.reduce((a, b) => a + b, 0)}</td></tr>`;
   return `<table class="matrix">${head}${body}${foot}</table>`;
+}
+
+/** With the cargo split on: what each vessel alongside or due next loads, by port of discharge and weight class. */
+export function cargoTables(sim: Terminal): string {
+  if (!sim.stacks) return '';
+  const visits = [...sim.visits.filter((v) => v.state === 'berthed'), ...sim.visits.filter((v) => v.state === 'planned' || v.state === 'anchorage' || v.state === 'approaching').slice(0, 2)].filter((v) => v.outbound.length);
+  const one = (v: (typeof visits)[number]) => {
+    const boxes = v.outbound.filter((b) => b.to === v.id);
+    const count = (pod: string | null, k: string | null) => {
+      const xs = boxes.filter((b) => (pod === null || b.pod === pod) && (k === null || b.weightClass === k));
+      return `${xs.filter((b) => b.loc === 'loaded').length}/${xs.length}`;
+    };
+    const ports = SERVICE_PORTS[v.service.id] ?? [];
+    const line = (name: string, pod: string | null) => `<tr><th>${name}</th>${WEIGHT_CLASSES.map((k) => `<td>${count(pod, k)}</td>`).join('')}<td class="tot">${count(pod, null)}</td></tr>`;
+    return `<table class="matrix"><tr><th style="border-bottom:3px solid ${v.color}">${v.id}</th>${WEIGHT_CLASSES.map((k) => `<th>${WEIGHT_LABEL[k]}</th>`).join('')}<th>Total</th></tr>${ports.map((p) => line(p, p)).join('')}${line('Total', null)}</table>`;
+  };
+  return `<div class="overlay-head"><h2>Load by port and weight</h2></div><p class="note">Vessels alongside, then the next two due. Loaded so far / planned.</p><div class="cargo-split">${visits.map(one).join('')}</div>`;
 }

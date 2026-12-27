@@ -39,6 +39,12 @@
             <option value="3">3</option>
           </select>
         </label>
+        <label title="Today's fixed rules, or the new yard planning and dispatch algorithms with their seven parameters">Rules
+          <select id="rules">
+            <option value="today" selected>Today's</option>
+            <option value="scored">New</option>
+          </select>
+        </label>
         <button id="restart">Restart</button>
         <button id="demo-day" title="Grounded, seed 7: simulate Day 1 and build its graph, so shift and vessel reports, alarms and history are there from the start. The app opens this way; add ?fresh to the address to start at Day 1 00:00 instead.">Demo day</button>
         <label class="check"><input id="links" type="checkbox" checked /> Waiting links</label>
@@ -62,6 +68,7 @@
           <button data-pane="timeline" class="on">Quay timeline</button>
           <button data-pane="trace">Delay trace</button>
           <button data-pane="console">Graph query</button>
+          <button data-pane="params">Parameters</button>
           <button data-pane="agent">Agent</button>
           <span class="graph-status" id="graph-status">Starting relate…</span>
         </div>
@@ -135,6 +142,7 @@
             </div>
           </div>
         </div>
+        <div class="pane" id="pane-params" hidden><div id="params"></div></div>
         <div class="pane" id="pane-agent" hidden>
           <div class="agentbar"><span id="agent-status" class="tl-note">Checking the agent sidecar…</span><button id="agent-new">New conversation</button></div>
           <div id="agent-msgs" class="agent-msgs"></div>
@@ -173,6 +181,7 @@
           </div>
           <p class="note">Rows are the service a box arrives on (discharged from), columns the service it leaves on (loaded onto). Row totals are a call's discharge, column totals its load.</p>
           <div id="matrix"></div>
+          <div id="cargo-split"></div>
         </div>
       </section>
       <aside>

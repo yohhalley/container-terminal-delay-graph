@@ -1,5 +1,6 @@
 // The Delay trace, Graph query and Agent tabs.
 
+import type { Suggestion } from '../sim/tuning.ts';
 import type { Terminal } from '../sim/terminal.ts';
 import { errorText, type GraphSync } from './client.ts';
 import { simClock } from './export.ts';
@@ -38,7 +39,7 @@ async function writeExplanations(ctx: GraphUiContext, recs: ExplanationRecord[])
 export async function replayMemory(ctx: GraphUiContext) {
   const sim = ctx.sim();
   try {
-    const r = await fetch(`/api/agent/memory?scenario=${sim.cfg.scenario}&seed=${sim.cfg.seed}&bpr=${sim.cfg.blocksPerRtg}&t=${sim.now}`);
+    const r = await fetch(`/api/agent/memory?scenario=${sim.cfg.scenario}&seed=${sim.cfg.seed}&bpr=${sim.cfg.blocksPerRtg}&rules=${sim.cfg.policy.rules}&t=${sim.now}`);
     if (!r.ok) return;
     await writeExplanations(ctx, (await r.json()) as ExplanationRecord[]);
   } catch {
@@ -432,7 +433,7 @@ function md(src: string): string {
   return blocks.join('');
 }
 
-export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Record<string, unknown>) => void) {
+export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Record<string, unknown>) => void, onSuggestion: (s: Suggestion, why: string) => void) {
   const box = $('agent-msgs');
   const input = $<HTMLTextAreaElement>('agent-input');
   const askBtn = $<HTMLButtonElement>('agent-ask');
@@ -548,7 +549,7 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         const q: string = ev.input?.statement || '';
         t._stmt = q;
         t._params = ev.input?.parameters || {};
-        t.innerHTML = `<summary><span class="badge">${esc(ev.name)}</span> ${esc(q.replace(/\s+/g, ' ').slice(0, 140) || (ev.input?.stoppage ? `re-run the terminal with and without the fix for ${ev.input.stoppage}` : 'graph schema'))} <span class="meta">running…</span></summary>
+        t.innerHTML = `<summary><span class="badge">${esc(ev.name)}</span> ${esc(q.replace(/\s+/g, ' ').slice(0, 140) || (ev.input?.stoppage ? `re-run the terminal with and without the fix for ${ev.input.stoppage}` : ev.input?.parameter ? `replay with ${ev.input.parameter} = ${ev.input.value}` : 'graph schema'))} <span class="meta">running…</span></summary>
           ${q ? `<pre>${esc(q)}</pre>${ev.input?.parameters ? `<pre>${esc(JSON.stringify(ev.input.parameters))}</pre>` : ''}<button class="toconsole">Open in query console</button>` : ''}`;
         turn.insertBefore(t, status);
         tools.push({ el: t, name: ev.name, id: ev.id });
@@ -583,6 +584,9 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
       } else if (ev.type === 'explanation') {
         writeExplanations(ctx, [ev.record]);
         turn.insertAdjacentHTML('beforeend', `<div class="sub">Saved to the graph as <b>${esc(ev.record.id)}</b> (Explanation), linked to ${esc(ev.record.about)}${ev.record.blames?.length ? ` and ${ev.record.blames.length} root cause${ev.record.blames.length > 1 ? 's' : ''}` : ''}. Find it again under Graph query → Retrieval and memory.</div>`);
+      } else if (ev.type === 'suggestion') {
+        onSuggestion(ev.suggestion, ev.why);
+        turn.insertAdjacentHTML('beforeend', '<div class="sub">Sent to the Parameters tab, where the change can be applied.</div>');
       } else if (ev.type === 'notice') {
         turn.insertBefore(Object.assign(document.createElement('div'), { className: 'sub', textContent: ev.message }), status);
       } else if (ev.type === 'error') {
@@ -597,7 +601,7 @@ export function initAgent(ctx: GraphUiContext, openInConsole: (c: string, p: Rec
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         signal: running.signal,
-        body: JSON.stringify({ prompt, t: sim.now, scenario: sim.cfg.scenario, seed: sim.cfg.seed, blocksPerRtg: sim.cfg.blocksPerRtg, selected: ctx.selected(), sessionId }),
+        body: JSON.stringify({ prompt, t: sim.now, scenario: sim.cfg.scenario, seed: sim.cfg.seed, blocksPerRtg: sim.cfg.blocksPerRtg, rules: sim.cfg.policy.rules, changes: sim.paramLog(), selected: ctx.selected(), sessionId }),
       });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();

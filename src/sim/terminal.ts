@@ -4,6 +4,10 @@
 import { DEFAULT_CONFIG, Rng, avgQcsPerBerth, type SimConfig, type BreakdownSpec } from './config.ts';
 import { EventQueue } from './engine.ts';
 import { stream } from './streams.ts';
+import { WEIGHT_RANK, drawCargo } from './cargo.ts';
+import { paramError, type Evidence, type ParamChange, type ParamKey } from './params.ts';
+import { Policy } from './policy.ts';
+import { StackYard } from './stacks.ts';
 import { GEOM, bayX, buildLayout, makeMotion, motionAt, pathLength, route, type Layout, type Point } from './layout.ts';
 import type {
   ActivityRecord,
@@ -124,17 +128,33 @@ export class Terminal {
   yardWait = new Map<string, number[]>();
   readonly yardBucketS = 900;
 
+  /** The scored rules, when the run uses them, and the real stacks, when it models them. */
+  policy: Policy | null = null;
+  stacks: StackYard | null = null;
+  /** Every pick from a real stack: when, and how many boxes had to be moved first. */
+  picks: { at: number; dug: number }[] = [];
+  /** Changes in cfg.policy.changes applied so far. */
+  private changeCur = 0;
+
   shift = 0;
   shiftStart = 0;
   private ids = 0;
 
   constructor(cfg: Partial<SimConfig> = {}) {
     this.cfg = { ...DEFAULT_CONFIG, ...cfg };
+    // Its own copy: changes made during this run must not reach the config it was built from.
+    this.cfg.policy = { ...this.cfg.policy, changes: [...this.cfg.policy.changes] };
     this.rng = new Rng(this.cfg.seed);
     this.layout = buildLayout(this.cfg);
     this.buildYard();
     this.buildEquipment();
     this.buildBerthPlan();
+    const pol = this.cfg.policy;
+    if (pol.stacks || pol.rules === 'scored') {
+      const rng = (name: string) => stream(this.cfg.seed, name, `r${this.cfg.opsSeed}`);
+      this.stacks = new StackYard(this.blocks, this.containers, this.callById, this.cfg.blockRows, this.cfg.blockTiers, rng('stacks'), pol.rules === 'scored');
+      if (pol.rules === 'scored') this.policy = new Policy(this, this.stacks, pol.start, rng('policy'));
+    }
     this.buildWeather();
     this.buildSpares();
     this.scheduleClock();
@@ -160,7 +180,7 @@ export class Terminal {
   }
 
   /** Closed for maintenance right now (a what-if: SimConfig.closures). */
-  private isClosed(b: Block | null): boolean {
+  isClosed(b: Block | null): boolean {
     return !!b && this.cfg.closures.some((c) => c.block === b.id && this.now >= c.from && this.now < c.to);
   }
 
@@ -380,7 +400,34 @@ export class Terminal {
   }
 
   advanceTo(t: number): void {
+    // Parameter changes of a re-run take effect exactly where they did in the run they come from.
+    const changes = this.cfg.policy.changes;
+    while (this.changeCur < changes.length && changes[this.changeCur].at <= t) {
+      const c = changes[this.changeCur++];
+      this.ev.advanceTo(c.at);
+      if (this.policy) this.policy.params[c.key] = c.to;
+    }
     this.ev.advanceTo(t);
+  }
+
+  /** Change a parameter of the scored rules now, and log it. */
+  setParam(key: ParamKey, value: number, by: ParamChange['by'], why: string, evidence?: Evidence): ParamChange {
+    if (!this.policy) throw new Error("today's rules have no parameters");
+    const bad = paramError(key, value);
+    if (bad) throw new Error(bad);
+    const changes = this.cfg.policy.changes;
+    // A re-run's later changes no longer apply once this run takes another course.
+    changes.length = this.changeCur;
+    const c: ParamChange = { id: `PC${changes.length + 1}`, at: this.now, key, from: this.policy.params[key], to: value, by, why, ...(evidence ? { evidence } : {}) };
+    changes.push(c);
+    this.changeCur = changes.length;
+    this.policy.params[key] = value;
+    return c;
+  }
+
+  /** The changes made so far, oldest first. */
+  paramLog(): ParamChange[] {
+    return this.cfg.policy.changes.slice(0, this.changeCur);
   }
 
   private nextId(prefix: string): string {
@@ -592,9 +639,11 @@ export class Terminal {
             ? (this.services[j].calls.find((x) => x.week >= 0 && x.scheduledArrival < from.scheduledArrival && x.scheduledDeparture >= from.scheduledArrival + c.hotTransship.minH * 3600) ?? null)
             : null;
         const hotRng = stream(c.seed, 'hot', from.id, this.services[j].id);
+        const cargoRng = stream(c.seed, 'cargo', from.id, this.services[j].id);
+        const cargo = () => drawCargo(this.services[j].id, c.cargo.mix, cargoRng);
         for (let k = 0; k < n; k++) {
           if (hot && hotRng.next() < c.hotTransship.share) {
-            const box = this.newContainer(from.id, hot.id, 'vessel');
+            const box = this.newContainer(from.id, hot.id, 'vessel', cargo());
             from.inbound.push(box);
             hot.outbound.push(box);
             continue;
@@ -603,12 +652,12 @@ export class Terminal {
             if (!to || to.week < 0) continue;
             const slot = this.allocSlot(this.layout.width / 2, true);
             if (!slot) break;
-            const box = this.newContainer(from.id, to.id, 'yard');
+            const box = this.newContainer(from.id, to.id, 'yard', cargo());
             box.block = slot.block;
             box.bay = slot.bay;
             to.outbound.push(box);
           } else {
-            const box = this.newContainer(from.id, to && to.week >= 0 ? to.id : null, 'vessel');
+            const box = this.newContainer(from.id, to && to.week >= 0 ? to.id : null, 'vessel', cargo());
             from.inbound.push(box);
             if (to && to.week >= 0) to.outbound.push(box);
           }
@@ -621,10 +670,41 @@ export class Terminal {
       v.bays = Math.max(6, Math.floor(v.length / GEOM.vesselBay) - 1);
       for (const b of v.inbound) b.vesselBay = this.rng.int(0, v.bays - 1);
       for (const b of v.outbound) b.vesselBay = this.rng.int(0, v.bays - 1);
+      if (c.policy.stacks) this.stowByPort(v);
       this.drawStowage(v);
       this.ev.schedule(v.eta, () => this.vesselArrives(v));
     }
   }
+
+  /**
+   * With the cargo split, the load plan gives each vessel bay one port of discharge, in proportion to the
+   * boxes for each port and mixed along the vessel, so every QC loads for several ports.
+   */
+  private stowByPort(v: Visit): void {
+    const byPort = new Map<string, Container[]>();
+    for (const b of v.outbound) {
+      const list = byPort.get(b.pod);
+      if (list) list.push(b);
+      else byPort.set(b.pod, [b]);
+    }
+    const ports = [...byPort].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
+    const bays = new Map<string, number[]>(ports.map(([p]) => [p, []]));
+    for (let bay = 0; bay < v.bays && ports.length; bay++) {
+      const short = ([p, boxes]: [string, Container[]]) => (boxes.length / v.outbound.length) * (bay + 1) - bays.get(p)!.length;
+      const next = ports.reduce((a, b) => (short(b) > short(a) ? b : a));
+      bays.get(next[0])!.push(bay);
+    }
+    const rng = stream(this.cfg.seed, 'stow', v.id);
+    for (const [p, boxes] of ports) {
+      const own = bays.get(p)!;
+      for (const b of boxes) b.vesselBay = own.length ? rng.pick(own) : rng.int(0, v.bays - 1);
+    }
+  }
+
+  /** Order boxes are worked along the vessel: by bay, and with the cargo split heavy boxes first within a bay. */
+  private byBay = (a: WorkOrder, b: WorkOrder): number =>
+    a.container.vesselBay - b.container.vesselBay ||
+    (this.cfg.policy.stacks && a.kind === 'load' ? WEIGHT_RANK[b.container.weightClass] - WEIGHT_RANK[a.container.weightClass] : 0);
 
   /** Boxes moved so far between services: discharged[i][j] left service i for j, loaded[i][j] went on board j. */
   matrixActual(): { discharged: number[][]; loaded: number[][] } {
@@ -645,9 +725,9 @@ export class Terminal {
     return { discharged, loaded };
   }
 
-  private newContainer(from: string, to: string | null, loc: Container['loc']): Container {
+  private newContainer(from: string, to: string | null, loc: Container['loc'], cargo: Pick<Container, 'pod' | 'weightClass' | 'weightT'>): Container {
     const n = this.containers.length + 1;
-    const box: Container = { id: `TCLU${String(n).padStart(7, '0')}`, from, to, loc, block: null, bay: 0, vesselBay: 0, reserved: false, restow: 0, twistlockMin: 0 };
+    const box: Container = { id: `TCLU${String(n).padStart(7, '0')}`, from, to, loc, block: null, bay: 0, vesselBay: 0, ...cargo, reserved: false, restow: 0, twistlockMin: 0 };
     this.containers.push(box);
     return box;
   }
@@ -960,11 +1040,13 @@ export class Terminal {
     }
     for (const qc of qcs) {
       qc.dischargeQueue.sort((a, b) => a.container.vesselBay - b.container.vesselBay);
-      qc.loadPending.sort((a, b) => a.container.vesselBay - b.container.vesselBay);
+      qc.loadPending.sort(this.byBay);
       qc.loadOpen = qc.loadPending.length;
       this.qcNext(qc);
       for (const t of qc.trucks) this.wakeTruck(t);
     }
+    // One shared pool: parked trucks of other quay cranes can come and help.
+    if (this.policy) for (const t of this.trucks) if (t.parked && t.state === 'idle') this.wakeTruck(t);
   }
 
   private checkVesselDone(v: Visit): void {
@@ -1064,7 +1146,7 @@ export class Terminal {
     const cranes = all.filter((q) => !off(q)).sort((a, b) => this.posOf(a).x - this.posOf(b).x);
     if (!cranes.length) return;
     const split = (orders: WorkOrder[]) => {
-      orders.sort((a, b) => a.container.vesselBay - b.container.vesselBay);
+      orders.sort(this.byBay);
       const out: WorkOrder[][] = cranes.map(() => []);
       orders.forEach((o, i) => out[Math.min(cranes.length - 1, Math.floor((i * cranes.length) / orders.length))].push(o));
       return out;
@@ -1353,6 +1435,7 @@ export class Terminal {
         short.trucks.push(t);
       }
     }
+    this.policy?.assignTruck(t);
     this.checkpoint(t, () => {
       const qc = t.qc;
       const v = qc.visit;
@@ -1392,7 +1475,7 @@ export class Terminal {
   }
 
   /** Discharge work left at this QC that still needs an empty truck. */
-  private needsEmptyTrucks(qc: QC): boolean {
+  needsEmptyTrucks(qc: QC): boolean {
     return !qc.done && (qc.dischargeQueue.length > 0 || qc.holding !== null || qc.hoisting);
   }
 
@@ -1419,7 +1502,7 @@ export class Terminal {
   }
 
   private truckToYard(t: Truck, o: WorkOrder): void {
-    const slot = this.allocSlot(this.posOf(t).x, false);
+    const slot = this.policy ? this.policy.chooseSlot(t, o) : this.allocSlot(this.posOf(t).x, false);
     if (!slot) {
       this.setState(t, 'waiting', 'yard full', null, { on: 'Yard', order: o.id });
       this.ev.after(120, () => this.truckToYard(t, o));
@@ -1488,7 +1571,7 @@ export class Terminal {
         return;
       }
       // Serve the current block first, then the oldest request.
-      let i = rtg.queue.findIndex((r) => r.block === rtg.block);
+      let i = this.policy ? this.policy.chooseTruck(rtg) : rtg.queue.findIndex((r) => r.block === rtg.block);
       if (i < 0) i = 0;
       const req = rtg.queue.splice(i, 1)[0];
       rtg.serving = req;
@@ -1524,13 +1607,21 @@ export class Terminal {
     const task = this.startTask(o, req.kind === 'stack' ? 'rtg_stack' : 'rtg_pick', rtg, req.block.id);
     this.setState(rtg, 'working', req.kind === 'stack' ? 'stacking' : 'picking');
     this.setState(t, 'working', `under ${rtg.id}`);
-    this.ev.after(this.ops(rtg).range(...this.cfg.rtgHandleS), () => {
+    // Boxes on top of the one to pick are moved to other stacks in the bay first.
+    let digS = 0;
+    if (this.stacks && req.kind === 'pick') {
+      const dug = this.stacks.take(req.block, req.bay, o.container);
+      this.picks.push({ at: this.now, dug });
+      digS = dug * this.cfg.cargo.rehandleS;
+    }
+    this.ev.after(digS + this.ops(rtg).range(...this.cfg.rtgHandleS), () => {
       this.endTask(task);
       rtg.fuel = Math.max(0, rtg.fuel - 1 / this.cfg.rtgFuelMoves);
       const truckTask = o.tasks.find((k) => k.eq === t && k.end === null);
       if (req.kind === 'stack') {
         if (truckTask) this.endTask(truckTask);
         o.container.loc = 'yard';
+        this.stacks?.put(req.block, req.bay, o.container);
         t.carrying = null;
         t.order = null;
         this.completeOrder(o);

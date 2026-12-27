@@ -26,6 +26,8 @@
 //   (:Incident {summary, sig})-[:OF]->(:Stoppage), -[:ON]->(:Equipment), -[:AT_BLOCK]->(:YardBlock), -[:DELAYED]->(:VesselVisit)   see memory.ts
 //   (:Explanation {text, recommendations})-[:EXPLAINS]->(...), -[:BLAMES {minutes}]->(...)   written by the agent, see memory.ts
 //   (:Alarm)-[:RAISED_ON]->(:Equipment|:VesselVisit|:WorkOrder|:Shift)   what fired; the simulator's own chain stays out (answer key)
+//   With the scored rules (policy.ts) also Container.pod, weightClass and weightT, WORKS_FOR replaced as trucks move between QCs, and
+//   (:ParameterChange {id, at, time, oldValue, newValue, by, why, expectedGain})-[:CHANGED]->(:Parameter {id, name, group, unit, value})
 //   (:Clock {id: 'sim', t, shift, day, time})
 
 import type { Terminal } from '../sim/terminal.ts';
@@ -41,6 +43,7 @@ export const STOPPAGE: Record<EquipmentEventKind, { label: string; title: string
   twistlock: { label: 'Twistlock', title: 'Jammed twistlock' },
   nocrew: { label: 'NoCrew', title: 'No crew' },
 };
+import { PARAMS } from '../sim/params.ts';
 import { incidentStatement, memoryIndexes, stoppageCause } from './memory.ts';
 import { inferByOrder, inferLive, inferOrderless } from './infer.ts';
 
@@ -79,10 +82,18 @@ export class GraphExporter {
   private openEvents = new Set<string>();
   private stormsSeen = new Set<string>();
   private stormsEnded = new Set<string>();
+  private paramCur = 0;
+  /** The QC each truck works for in the graph. */
+  private truckQc = new Map<string, string>();
   private eqIds: Set<string>;
   synced = -1;
 
   readonly sim: Terminal;
+
+  /** Nothing new to write: the clock has not moved and no parameter was changed while it stood still. */
+  get current(): boolean {
+    return this.synced === this.sim.now && this.paramCur === this.sim.paramLog().length;
+  }
 
   constructor(sim: Terminal) {
     this.sim = sim;
@@ -187,6 +198,21 @@ FOREACH (_ IN CASE WHEN b IS NULL THEN [] ELSE [1] END | CREATE (c)-[:IN_BLOCK]-
         params: { rows },
       });
     }
+    if (sim.stacks) {
+      const cargo = sim.containers.map((c) => ({ id: c.id, pod: c.pod, k: c.weightClass, t: c.weightT }));
+      for (let i = 0; i < cargo.length; i += CHUNK)
+        out.push({ label: 'cargo by port and weight', cypher: 'UNWIND $rows AS r MATCH (c:Container {id: r.id}) SET c.pod = r.pod, c.weightClass = r.k, c.weightT = r.t', params: { rows: cargo.slice(i, i + CHUNK) } });
+    }
+    if (sim.policy) {
+      const start = sim.cfg.policy.start;
+      out.push({ label: 'index Parameter.id', cypher: 'CREATE INDEX parameter_id IF NOT EXISTS FOR (n:Parameter) ON (n.id)', params: {} });
+      out.push({
+        label: 'parameters',
+        cypher: 'UNWIND $rows AS r CREATE (:Parameter {id: r.id, name: r.name, group: r.g, rule: r.rule, unit: r.unit, startValue: r.v, value: r.v})',
+        params: { rows: PARAMS.map((p) => ({ id: p.key, name: p.label, g: p.group, rule: p.rule, unit: p.unit, v: start[p.key] })) },
+      });
+      for (const t of sim.trucks) this.truckQc.set(t.id, t.qc.id);
+    }
     out.push({ label: 'causes', cypher: "CREATE (:Cause {id: 'yard full'})", params: {} });
     out.push({ label: 'clock', cypher: "CREATE (:Clock {id: 'sim', t: 0, shift: 0, time: $time, seed: $seed, blocksPerRtg: $bpr})", params: { time: simClock(0), seed: sim.cfg.seed, bpr: sim.cfg.blocksPerRtg } });
     return out;
@@ -201,6 +227,25 @@ FOREACH (_ IN CASE WHEN b IS NULL THEN [] ELSE [1] END | CREATE (c)-[:IN_BLOCK]-
     const push = (label: string, cypher: string, rows: unknown[]) => {
       for (let i = 0; i < rows.length; i += CHUNK) out.push({ label: rows.length > CHUNK ? `${label} (${i / CHUNK + 1})` : label, cypher, params: { rows: rows.slice(i, i + CHUNK) } });
     };
+
+    if (sim.policy) {
+      const log = sim.paramLog();
+      push(
+        'parameter changes',
+        `UNWIND $rows AS r MATCH (p:Parameter {id: r.key})
+CREATE (c:ParameterChange {id: r.id, at: r.at, time: r.time, shift: r.shift, oldValue: r.old, newValue: r.new, by: r.by, why: r.why, expectedGain: r.gain})-[:CHANGED]->(p)
+SET p.value = r.new`,
+        log.slice(this.paramCur).map((c) => ({ id: c.id, key: c.key, at: c.at, time: simClock(c.at), shift: Math.floor(c.at / shiftS), old: c.from, new: c.to, by: c.by, why: c.why, gain: c.evidence ? Math.round(c.evidence.gain * 100) / 100 : null })),
+      );
+      this.paramCur = log.length;
+      const moved = sim.trucks.filter((t) => this.truckQc.get(t.id) !== t.qc.id);
+      for (const t of moved) this.truckQc.set(t.id, t.qc.id);
+      push(
+        'trucks that changed QC',
+        'UNWIND $rows AS r MATCH (t:Truck {id: r.id})-[w:WORKS_FOR]->() DELETE w WITH t, r MATCH (q:QC {id: r.qc}) CREATE (t)-[:WORKS_FOR]->(q)',
+        moved.map((t) => ({ id: t.id, qc: t.qc.id })),
+      );
+    }
 
     // New work orders (created in bulk when a vessel starts work).
     const newOrders = sim.orders.slice(this.orderCur);
