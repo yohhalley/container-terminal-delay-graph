@@ -97,6 +97,12 @@ export class StackYard {
     this.place(this.bays.get(this.key(b, bay))!, c);
   }
 
+  /** How many boxes would have to move to take this one out. */
+  digs(b: Block, bay: number, c: Container): number {
+    const s = this.bays.get(this.key(b, bay))!.find((x) => x.includes(c));
+    return s ? s.slice(s.indexOf(c) + 1).filter((x) => !x || !sameGroup(x, c)).length : 0;
+  }
+
   /** Take a box out: the boxes above it that are not of its group move to other stacks in the bay. Returns how many. */
   take(b: Block, bay: number, c: Container): number {
     const stacks = this.bays.get(this.key(b, bay))!;

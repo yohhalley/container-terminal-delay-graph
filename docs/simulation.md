@@ -138,7 +138,7 @@ One changed decision still reshuffles the rest of the day a little, so each comp
 
 ## The new yard and dispatch rules
 
-**Rules: New** in the header (or `?rules=scored`) replaces the fixed rules above with four scoring rules (`src/sim/policy.ts`). Each lists its options, gives each a cost in minutes and takes the cheapest. Today's rules stay the default, and a run on them is unchanged to the second.
+**Rules: New** in the header (or `?rules=scored`) replaces the fixed rules above with five scoring rules (`src/sim/policy.ts`). Each lists its options, gives each a cost in minutes and takes the cheapest. Today's rules stay the default, and a run on them is unchanged to the second.
 
 | Rule | Runs when | Cost |
 |---|---|---|
@@ -146,8 +146,11 @@ One changed decision still reshuffles the rest of the day a little, so each comp
 | Slot choice | a QC sets a box on a truck | drive + *RTG load weight* × RTG wait + *scatter penalty* if not a home block + fill penalty over 85% |
 | RTG next job | an RTG finishes a move | travel − *wait weight* × minutes waited − *QC urgency* if its QC stands still (double for a load) |
 | Truck next job | a truck is free | *empty drive weight* × drive + 1.5 × trucks the QC has, counting those on their way; never more than *target trucks per QC* + 3 |
+| Box to fetch | a truck goes for a load box | RTG wait + boxes on top + drive, among the boxes that fit the next slot of the load plan |
 
 The seven values in italics are the parameters (`src/sim/params.ts`). Limits that are not tuned: a truck that has waited 25 min goes first, and a block takes no boxes over 97% full.
+
+**Box to fetch.** Today's rules fetch the next box on the QC's list, even from under others or behind a queue. The new rule may take another box only if it is interchangeable there: same vessel, port and weight class. The two boxes trade places in the load plan, so the slots are filled in the same sequence. Two simplifications favour it: real plans also separate boxes by size, type and exact weight, and here a QC loads whichever truck arrives first instead of waiting for the planned one.
 
 **Cargo split** (`src/sim/cargo.ts`). Every box has a port of discharge on its outbound service and a weight class: empty, under 10 t, 10 to under 20 t, or 20 t and over (20%, 20%, 35% and 25% of boxes, an assumption). Each bay of a load plan is for one port, and heavy boxes load first within a bay. Boxes of the same call, port and class are interchangeable.
 

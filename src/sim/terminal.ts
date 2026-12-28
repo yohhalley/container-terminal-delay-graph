@@ -1482,6 +1482,15 @@ export class Terminal {
   private takeLoadOrder(qc: QC): WorkOrder | null {
     const i = qc.loadPending.findIndex((o) => o.container.loc === 'yard' && !o.container.reserved && !this.isClosed(o.container.block));
     if (i < 0) return null;
+    const k = this.policy ? this.policy.chooseBox(qc, i) : i;
+    if (k !== i) {
+      // The two boxes trade places in the load plan, so the slots are still filled in the planned sequence.
+      const [a, b] = [qc.loadPending[i], qc.loadPending[k]];
+      [a.container.vesselBay, b.container.vesselBay] = [b.container.vesselBay, a.container.vesselBay];
+      [a.container.restow, b.container.restow] = [b.container.restow, a.container.restow];
+      qc.loadPending[i] = b;
+      qc.loadPending[k] = a;
+    }
     return qc.loadPending.splice(i, 1)[0];
   }
 

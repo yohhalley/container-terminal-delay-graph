@@ -1,9 +1,10 @@
-// The scored yard and dispatch rules. Four decisions, each scoring its options in minutes and taking the
+// The scored yard and dispatch rules. Five decisions, each scoring its options in minutes and taking the
 // cheapest: which blocks a vessel call gets (yard template), which slot a discharged box goes to, which
-// truck an RTG serves next, and which quay crane a free truck works for next. The seven parameters
-// (params.ts) are the only things to tune; the limits below are safety rules and stay fixed.
+// truck an RTG serves next, which quay crane a free truck works for next, and which of the boxes that fit the
+// next slot of the load plan it fetches. The seven parameters (params.ts) are the only things to tune; the
+// limits below are safety rules and stay fixed.
 //
-// Every decision is also re-scored with each of its parameters switched off, halved and doubled, to
+// Every decision that uses parameters is also re-scored with each of its parameters switched off, halved and doubled, to
 // measure how much each one steers what happens (influence()).
 
 import { bayX, pathLength, route } from './layout.ts';
@@ -242,5 +243,49 @@ export class Policy {
     t.qc = to;
     t.slot = to.trucks.length;
     to.trucks.push(t);
+  }
+
+  // ---------------------------------------------------------------- 5. box to fetch
+
+  /** Whether a load box can be fetched now. */
+  private ready(o: WorkOrder): boolean {
+    const c = o.container;
+    return c.loc === 'yard' && !c.reserved && !this.sim.isClosed(c.block);
+  }
+
+  /**
+   * Which load order to fetch for the next slot of the load plan, `next` in the QC's list. Only boxes that are
+   * interchangeable there count: same vessel (all of the list), port and weight class. The cheapest wins, by
+   * the wait at its RTG, the boxes on top of it and the drive to the QC. A tie keeps the planned box.
+   */
+  chooseBox(qc: QC, next: number): number {
+    const sim = this.sim;
+    const plan = qc.loadPending[next].container;
+    const coming = new Map<RTG, number>();
+    for (const t of sim.trucks) {
+      if (t.state !== 'driving') continue;
+      const b = t.carrying ? t.carrying.block : t.order?.kind === 'load' ? t.order.container.block : null;
+      if (b?.rtg) coming.set(b.rtg, (coming.get(b.rtg) ?? 0) + 1);
+    }
+    const x = sim.posOf(qc).x;
+    const cost = (o: WorkOrder) => {
+      const c = o.container;
+      const b = c.block!;
+      const r = b.rtg!;
+      const ahead = r.queue.length + (r.busy ? 1 : 0) + (coming.get(r) ?? 0) + (r.state === 'broken' ? 4 : 0);
+      const dig = (this.stacks.digs(b, c.bay, c) * sim.cfg.cargo.rehandleS) / 60;
+      return ahead * RTG_JOB_MIN + (r.block !== b ? RTG_AWAY_MIN : 0) + dig + Math.abs(bayX(b.geom, c.bay) - x) / sim.cfg.truckSpeed / 60;
+    };
+    let best = next;
+    let least = cost(qc.loadPending[next]);
+    qc.loadPending.forEach((o, i) => {
+      if (i === next || o.container.pod !== plan.pod || o.container.weightClass !== plan.weightClass || !this.ready(o)) return;
+      const v = cost(o);
+      if (v < least) {
+        least = v;
+        best = i;
+      }
+    });
+    return best;
   }
 }

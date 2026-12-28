@@ -66,7 +66,7 @@ export interface ParamChange {
 }
 
 export interface PolicyConfig {
-  /** 'today': the simulator's original fixed rules. 'scored': the four scoring rules in policy.ts. */
+  /** 'today': the simulator's original fixed rules. 'scored': the scoring rules in policy.ts. */
   rules: 'today' | 'scored';
   /** Cargo split by port and weight, real stacks and rehandles. Always on with the scored rules. */
   stacks: boolean;

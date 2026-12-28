@@ -62,6 +62,24 @@ const b = score(plain, 2 * D);
 assert.ok(b.digsPerPick < a.digsPerPick * 0.8, `rehandles per pick ${b.digsPerPick} vs ${a.digsPerPick}`);
 assert.ok(b.mph > a.mph, `moves/h ${b.mph} vs ${a.mph}`);
 
+// Box to fetch: only an interchangeable box replaces the planned one and the load plan keeps its order.
+{
+  const s = scored();
+  s.advanceTo(1 * D);
+  let swaps = 0;
+  const choose = s.policy!.chooseBox.bind(s.policy!);
+  s.policy!.chooseBox = (qc, next) => {
+    const i = choose(qc, next);
+    const [a, b] = [qc.loadPending[next].container, qc.loadPending[i].container];
+    assert.deepEqual([b.to, b.pod, b.weightClass, b.loc, b.reserved], [a.to, a.pod, a.weightClass, 'yard', false]);
+    if (i !== next) swaps++;
+    return i;
+  };
+  s.advanceTo(1.5 * D);
+  assert.ok(swaps > 50, `${swaps} boxes swapped`);
+  for (const q of s.qcs) for (let i = 1; i < q.loadPending.length; i++) assert.ok(q.loadPending[i - 1].container.vesselBay <= q.loadPending[i].container.vesselBay, 'the load plan keeps its order');
+}
+
 // Influence: shares between 0 and 1, and none for a weight that is already off.
 for (const p of PARAMS) {
   const i = plain.policy!.influence(p.key);
