@@ -1,0 +1,154 @@
+// Tunes the settings of the scored rules with SPSA, from random settings on random simulated terminals.
+//
+//   node --experimental-strip-types scripts/spsa.ts [--out docs/spsa.json] [--workers 4] [--starts 5] [--steps 20]
+//
+// Each start draws a terminal (seed) and a value for every setting that may be tuned, then takes SPSA steps on
+// that terminal alone: 4 mirrored pairs of 16-day runs per step, every pair with its own operational luck. The
+// score is quay crane moves per hour over days 8 to 16, less 1 for every 100 boxes left behind. Stowage limits keep
+// their start values, because the score does not see what loosening them costs. Results are written after every
+// step, so a stopped run picks up where it was. Checks use luck and terminals that tuning never saw.
+
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { isMainThread, parentPort, Worker } from 'node:worker_threads';
+import { PARAMS, startParams, type Params } from '../src/sim/params.ts';
+import { scenarioConfig } from '../src/sim/scenarios.ts';
+import { Terminal } from '../src/sim/terminal.ts';
+import { score } from '../src/sim/tuning.ts';
+
+const DAY = 86400;
+interface Job { p: Params; seed: number; ops: number }
+interface Result { mph: number; rolled: number; digs: number; inv: number }
+
+/** Settings are tuned as dials from 0 to 1 over the range the search tries. */
+const DIALS = PARAMS.filter((p) => !p.limit).map((p) => {
+  const [a, b] = [Math.min(...p.ladder), Math.max(...p.ladder)];
+  const scale = p.unit === 'trucks' ? 'linear' : a > 0 ? 'log' : 'square';
+  return { key: p.key, a, b, scale };
+});
+const toValue = (d: (typeof DIALS)[number], u: number) => (d.scale === 'log' ? d.a * (d.b / d.a) ** u : d.scale === 'square' ? d.b * u * u : d.a + (d.b - d.a) * u);
+const toDial = (d: (typeof DIALS)[number], x: number) => (d.scale === 'log' ? Math.log(x / d.a) / Math.log(d.b / d.a) : d.scale === 'square' ? Math.sqrt(x / d.b) : (x - d.a) / (d.b - d.a));
+const toParams = (u: number[]): Params => ({ ...startParams(), ...Object.fromEntries(DIALS.map((d, i) => [d.key, toValue(d, u[i])])) });
+
+function simulate({ p, seed, ops }: Job): Result {
+  const sim = new Terminal({ ...scenarioConfig('grounded', seed, 2), opsSeed: ops, policy: { rules: 'scored', stacks: true, start: p, changes: [] } });
+  // Neither the influence counts nor the slow-order alarms change what happens; without them a run is a quarter faster.
+  Object.assign(sim.policy!, { count: () => {} });
+  Object.assign(sim, { scheduleOrderAlarm: () => {} });
+  sim.advanceTo(16 * DAY);
+  const s = score(sim, 8 * DAY);
+  const r = (x: number) => Math.round(x * 1e4) / 1e4;
+  return { mph: r(s.mph), rolled: s.rolled, digs: r(s.digsPerPick), inv: r(s.inversions) };
+}
+
+function random(s: number): () => number {
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const clamp = (x: number) => Math.min(1, Math.max(0, x));
+const goal = (r: Result) => r.mph - r.rolled / 100;
+
+async function main(): Promise<void> {
+  const arg = (name: string, or: string) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : or);
+  const file = arg('out', 'docs/spsa.json');
+  const STARTS = Number(arg('starts', '5'));
+  const STEPS = Number(arg('steps', '20'));
+  const PAIRS = 4;
+  const workers = Array.from({ length: Number(arg('workers', String(Math.max(1, availableParallelism() - 2)))) }, () => new Worker(new URL(import.meta.url)));
+  const run = async (jobs: Job[]): Promise<Result[]> => {
+    const out: Result[] = [];
+    let next = 0;
+    await Promise.all(
+      workers.map(async (w) => {
+        while (next < jobs.length) {
+          const i = next++;
+          out[i] = await new Promise((resolve, reject) => {
+            w.once('error', reject);
+            w.once('message', (r) => (w.removeListener('error', reject), resolve(r)));
+            w.postMessage(jobs[i]);
+          });
+        }
+      }),
+    );
+    return out;
+  };
+
+  const HELD_OUT = [61, 73, 88, 97];
+  const LUCK = [901, 902, 903, 904];
+  const draw = random(29122026);
+  const starts = Array.from({ length: STARTS }, () => ({ seed: 1000 + Math.floor(draw() * 9000), u: DIALS.map(() => draw()) }));
+  interface Run { seed: number; path: number[][]; steps: { signs: number[][]; results: Result[] }[]; final?: number[]; at?: number[]; own?: Result[][]; other?: Result[][] }
+  const data: { dials: typeof DIALS; heldOut: number[]; luck: number[]; runs: Run[]; start?: { u: number[]; own: Result[][]; other: Result[] }; cross?: Result[][][] } = existsSync(file)
+    ? JSON.parse(readFileSync(file, 'utf8'))
+    : { dials: DIALS, heldOut: HELD_OUT, luck: LUCK, runs: [] };
+  const save = () => {
+    writeFileSync(`${file}.tmp`, JSON.stringify(data));
+    renameSync(`${file}.tmp`, file);
+  };
+  const ownJobs = (u: number[], seed: number): Job[] => LUCK.map((ops) => ({ p: toParams(u), seed, ops }));
+  const otherJobs = (u: number[]): Job[] => HELD_OUT.map((seed) => ({ p: toParams(u), seed, ops: seed }));
+  const t0 = performance.now();
+  const say = (s: string) => console.log(`${((performance.now() - t0) / 60000).toFixed(1)} min  ${s}`);
+
+  if (!data.start) {
+    const u = DIALS.map((d) => toDial(d, startParams()[d.key]));
+    const r = await run([...starts.flatMap((s) => ownJobs(u, s.seed)), ...otherJobs(u)]);
+    data.start = { u, own: starts.map((_, i) => r.slice(i * 4, i * 4 + 4)), other: r.slice(STARTS * 4) };
+    save();
+    say(`start values: ${data.start.own.map((x) => mean(x.map(goal)).toFixed(1)).join(' ')}, held out ${mean(data.start.other.map(goal)).toFixed(1)}`);
+  }
+  for (let s = 0; s < STARTS; s++) {
+    const { seed, u: first } = starts[s];
+    const r = (data.runs[s] ??= { seed, path: [first], steps: [] });
+    const rnd = random(7000 + s);
+    for (let k = 0; k < STEPS; k++) {
+      const u = r.path[k];
+      const c = 0.15 / (k + 1) ** 0.101;
+      const a = 0.1 * (4 / (k + 4)) ** 0.602;
+      const signs = Array.from({ length: PAIRS }, () => DIALS.map(() => (rnd() < 0.5 ? -1 : 1)));
+      if (k < r.steps.length) continue;
+      const at = signs.flatMap((d) => [1, -1].map((g) => u.map((x, i) => clamp(x + g * c * d[i]))));
+      const results = await run(at.map((x, i) => ({ p: toParams(x), seed, ops: 10_000 + s * 1000 + k * PAIRS + (i >> 1) })));
+      const slope = DIALS.map((_, i) =>
+        mean(
+          signs.map((_, j) => {
+            const span = at[2 * j][i] - at[2 * j + 1][i];
+            return Math.abs(span) < 1e-6 ? 0 : (goal(results[2 * j]) - goal(results[2 * j + 1])) / span;
+          }),
+        ),
+      );
+      r.path.push(u.map((x, i) => Math.round(clamp(x + a * slope[i]) * 1e5) / 1e5));
+      r.steps.push({ signs, results });
+      save();
+      say(`start ${s + 1} (terminal ${seed}) step ${k + 1}: ${mean(results.map((x) => x.mph)).toFixed(2)} moves/h, ${mean(results.map((x) => x.rolled)).toFixed(0)} left behind`);
+    }
+    if (!r.other) {
+      // The end point is the average of the last five steps, which evens out the last jumps.
+      r.final = DIALS.map((_, i) => mean(r.path.slice(-5).map((p) => p[i])));
+      r.at = [0, 0.1, 0.25, 0.5, 0.75, 1].map((x) => Math.round(x * STEPS));
+      const points = [...r.at.map((k) => r.path[k]), r.final];
+      const out = await run(points.flatMap((u) => [...ownJobs(u, seed), ...otherJobs(u)]));
+      r.own = points.map((_, i) => out.slice(i * 8, i * 8 + 4));
+      r.other = points.map((_, i) => out.slice(i * 8 + 4, i * 8 + 8));
+      save();
+      say(`start ${s + 1} own terminal ${r.own.map((x) => mean(x.map(goal)).toFixed(1)).join(' ')} | held out ${r.other.map((x) => mean(x.map(goal)).toFixed(1)).join(' ')}`);
+    }
+  }
+  if (!data.cross) {
+    // Each start's end point on the other starts' terminals.
+    const out = await run(data.runs.flatMap((r) => starts.flatMap((s) => ownJobs(r.final!, s.seed).slice(0, 2))));
+    data.cross = data.runs.map((_, i) => starts.map((_, j) => out.slice((i * STARTS + j) * 2, (i * STARTS + j) * 2 + 2)));
+    save();
+    for (const row of data.cross) say(row.map((x) => mean(x.map(goal)).toFixed(1)).join(' '));
+  }
+  for (const w of workers) void w.terminate();
+  say('DONE');
+}
+
+if (isMainThread) await main();
+else parentPort!.on('message', (job: Job) => parentPort!.postMessage(simulate(job)));

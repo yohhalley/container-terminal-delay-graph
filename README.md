@@ -302,6 +302,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `scripts/score.ts` | scoring the delay trace against the simulator's answer key (`npm run score`, [docs/scoring.md](docs/scoring.md)) |
 | `test/knockon.test.ts`, `test/fixes.test.ts`, `test/reports.test.ts` | cross-vessel knock-on; fixes on every scenario and "Try the fix"; reports and the verdict |
 | `test/policy.test.ts` | the new rules: cargo mix, replayed parameter changes, stacks, the search and the graph export |
+| `scripts/spsa.ts` | tuning the settings of the new rules with SPSA from random starts (`npm run spsa`) |
 | `test/stores.test.ts`, `scripts/build-stores.ts` | the committed relate stores: built by `npm run stores`, opened and queried by the test |
 
 The simulation runs on the main thread: two simulated weeks take well under a second in Node.

@@ -34,7 +34,10 @@ export interface Offer {
 const sameGroup = (a: Container, b: Container) => a.to !== null && a.to === b.to && a.pod === b.pod && a.weightClass === b.weightClass;
 
 export class StackYard {
-  private bays = new Map<string, Stack[]>();
+  /** The stacks of every bay, block after block (see first). */
+  private bays: Stack[][] = [];
+  /** One object per kind of stack. */
+  private kinds: StackFit[] = [];
   /** Counts the changes to each bay; a block's bays start at first. */
   private version: Int32Array;
   private first = new Map<Block, number>();
@@ -71,7 +74,7 @@ export class StackYard {
         const stacks: Stack[] = Array.from({ length: rows }, () => []);
         const all: Slot[] = rng.shuffle([...new Array<Slot>(Math.max(0, n - real.length)).fill(null), ...real]);
         for (const c of all) rng.pick(stacks.filter((s) => s.length < tiers)).push(c);
-        this.bays.set(this.key(b, bay), stacks);
+        this.bays.push(stacks);
       });
   }
 
@@ -84,20 +87,22 @@ export class StackYard {
   }
 
   /** What putting box c on this stack would mean, for the stack penalties. All zero on its own group. */
-  private fit(stack: Stack, c: Container): StackFit {
-    const f: StackFit = { kind: 0, empty: 0, weight: 0, mixed: 0, rehandle: 0 };
-    if (!stack.length) f.empty = 1;
+  private fit(stack: Stack, c: Container, leaves = this.leaves(c)): StackFit {
+    let weight = 0;
+    let mixed = 0;
+    let rehandle = 0;
     for (const x of stack) {
-      if (x && sameGroup(x, c)) continue;
       if (x && c.to && x.to === c.to && x.pod === c.pod) {
+        if (x.weightClass === c.weightClass) continue;
         // Within a port the heavy boxes load first, so a lighter box on top is in the way.
         const d = WEIGHT_RANK[x.weightClass] - WEIGHT_RANK[c.weightClass];
-        f.weight = Math.max(f.weight, d > 0 ? d : -d / 2);
-      } else if (this.leaves(x) < this.leaves(c)) f.rehandle++;
-      else f.mixed = 1;
+        weight = Math.max(weight, d > 0 ? d : -d / 2);
+      } else if (this.leaves(x) < leaves) rehandle++;
+      else mixed = 1;
     }
-    f.kind = f.empty + 2 * f.mixed + 4 * (2 * f.weight) + 32 * f.rehandle;
-    return f;
+    const empty = stack.length ? 0 : 1;
+    const kind = empty + 2 * mixed + 4 * (2 * weight) + 32 * rehandle;
+    return (this.kinds[kind] ??= { kind, empty, weight, mixed, rehandle });
   }
 
   private cost(f: StackFit): number {
@@ -119,19 +124,20 @@ export class StackYard {
     } else this.known.delete(group);
     this.known.set(group, known);
     const { blocks, version, fits } = known;
-    const fitsOf = (b: Block, bay: number): StackFit[] => {
-      const i = this.first.get(b)! + bay;
+    const leaves = this.leaves(c);
+    const fitsOf = (i: number): StackFit[] => {
       if (version[i] === this.version[i]) return fits[i];
       const out: StackFit[] = [];
-      for (const s of this.bays.get(this.key(b, bay))!) {
+      for (const s of this.bays[i]) {
         if (s.length >= this.tiers) continue;
-        const f = this.fit(s, c);
-        if (!out.some((x) => x.kind === f.kind)) out.push(f);
+        const f = this.fit(s, c, leaves);
+        if (!out.includes(f)) out.push(f);
       }
       // Few combinations exist, so every bay with the same one shares its list.
-      const kinds = out.map((f) => f.kind).join();
-      let list = this.lists.get(kinds);
-      if (!list) this.lists.set(kinds, (list = out));
+      let key = '';
+      for (const f of out) key += `${f.kind},`;
+      let list = this.lists.get(key);
+      if (!list) this.lists.set(key, (list = out));
       version[i] = this.version[i];
       return (fits[i] = list);
     };
@@ -139,17 +145,24 @@ export class StackYard {
       const now = this.blockVersion.get(b) ?? 0;
       const last = blocks.get(b);
       if (last?.version === now) return last.offers;
-      const best = new Map<number, Offer>();
-      b.bayCount.forEach((n, bay) => {
-        if (n >= b.capacityPerBay) return;
+      const first = this.first.get(b)!;
+      const offers: Offer[] = [];
+      const best: Offer[] = [];
+      const { bayCount, capacityPerBay } = b;
+      for (let bay = 0; bay < bayCount.length; bay++) {
+        const n = bayCount[bay];
+        if (n >= capacityPerBay) continue;
         // A fixed offset per bay, so boxes do not all go to the first of equal bays.
         const tie = n + ((bay * 7 + now) % 10);
-        for (const fit of fitsOf(b, bay)) {
-          const other = best.get(fit.kind);
-          if (!other || tie < other.tie) best.set(fit.kind, { bay, tie, fit });
+        for (const fit of fitsOf(first + bay)) {
+          const other = best[fit.kind];
+          if (!other) offers.push((best[fit.kind] = { bay, tie, fit }));
+          else if (tie < other.tie) {
+            other.bay = bay;
+            other.tie = tie;
+          }
         }
-      });
-      const offers = [...best.values()];
+      }
       blocks.set(b, { version: now, offers });
       return offers;
     };
@@ -177,18 +190,18 @@ export class StackYard {
   put(b: Block, bay: number, c: Container): void {
     this.version[this.first.get(b)! + bay]++;
     this.touch(b);
-    this.place(this.bays.get(this.key(b, bay))!, c);
+    this.place(this.bays[this.first.get(b)! + bay], c);
   }
 
   /** How many boxes would have to move to take this one out. */
   digs(b: Block, bay: number, c: Container): number {
-    const s = this.bays.get(this.key(b, bay))!.find((x) => x.includes(c));
+    const s = this.bays[this.first.get(b)! + bay].find((x) => x.includes(c));
     return s ? s.slice(s.indexOf(c) + 1).filter((x) => !x || !sameGroup(x, c)).length : 0;
   }
 
   /** Take a box out: the boxes above it that are not of its group move to other stacks in the bay. Returns how many. */
   take(b: Block, bay: number, c: Container): number {
-    const stacks = this.bays.get(this.key(b, bay))!;
+    const stacks = this.bays[this.first.get(b)! + bay];
     const s = stacks.find((x) => x.includes(c));
     if (!s) return 0;
     this.version[this.first.get(b)! + bay]++;
