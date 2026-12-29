@@ -32,8 +32,8 @@ const toParams = (u: number[]): Params => ({ ...startParams(), ...Object.fromEnt
 
 function simulate({ p, seed, ops }: Job): Result {
   const sim = new Terminal({ ...scenarioConfig('grounded', seed, 2), opsSeed: ops, policy: { rules: 'scored', stacks: true, start: p, changes: [] } });
-  // Neither the influence counts nor the slow-order alarms change what happens; without them a run is a quarter faster.
-  Object.assign(sim.policy!, { count: () => {} });
+  // Neither what steers decisions nor the slow-order alarms change what happens, and a run is faster without them.
+  sim.policy!.measure = false;
   Object.assign(sim, { scheduleOrderAlarm: () => {} });
   sim.advanceTo(16 * DAY);
   const s = score(sim, 8 * DAY);

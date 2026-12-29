@@ -62,6 +62,7 @@ export interface Replay {
 /** Re-run the history up to `now` with these values from the start, and score the last week of it. */
 export function replay({ cfg, params, now, opsSeed }: Replay): Score {
   const sim = new Terminal({ ...cfg, opsSeed, policy: { rules: 'scored', stacks: true, start: params, changes: [] } });
+  sim.policy!.measure = false;
   sim.advanceTo(now);
   return score(sim, Math.max(0, now - WINDOW_S));
 }

@@ -10,7 +10,7 @@ import { WEIGHT_RANK } from './cargo.ts';
 import { bayX, pathLength, route } from './layout.ts';
 import { PARAMS, type ParamKey, type Params } from './params.ts';
 import type { Rng } from './config.ts';
-import type { StackFit, StackYard } from './stacks.ts';
+import type { Offer, StackYard } from './stacks.ts';
 import type { Terminal } from './terminal.ts';
 import type { Block, Container, QC, RTG, Truck, Visit, WorkOrder } from './model.ts';
 
@@ -73,6 +73,8 @@ export class Policy {
   private stacks: StackYard;
   private rng: Rng;
   private slotCount = 0;
+  /** Off in replays, which only need the outcome: whether decisions are re-scored to see what steers them. */
+  measure = true;
   /** Boxes given a slot on board, and whether each sits on one lighter by more than the tolerance in force. */
   readonly stowed: { at: number; inverted: boolean }[] = [];
   /** Weight in each slot of the load plan, by vessel call and bay. */
@@ -97,6 +99,7 @@ export class Policy {
 
   /** Count one decision: `pick` gives the option chosen under a set of values. */
   private count(keys: ParamKey[], chosen: number, pick: (p: Params) => number): void {
+    if (!this.measure) return;
     const h = Math.floor(this.sim.now / 3600);
     let row = this.hours.get(h);
     if (!row) this.hours.set(h, (row = Object.fromEntries(PARAMS.map((p) => [p.key, { n: 0, off: 0, vary: 0 }])) as Record<ParamKey, Count>));
@@ -179,42 +182,48 @@ export class Policy {
       if (r) coming.set(r, (coming.get(r) ?? 0) + 1);
     }
     const offers = this.stacks.offers(box);
-    const opts: { block: Block; bay: number; tie: number; fit: StackFit; jobs: number; change: number; full: number; hm: number; rank: number }[] = [];
+    interface Place { block: Block; jobs: number; change: number; full: number; hm: number; rank: number }
+    const places: Place[] = [];
     for (const b of sim.blocks) {
       const f = this.fill(b);
       if (f >= FILL_MAX || !b.rtg || sim.isClosed(b)) continue;
-      const block = {
+      places.push({
         block: b,
         jobs: b.rtg.queue.length + (coming.get(b.rtg) ?? 0) + (b.rtg.state === 'broken' ? BROKEN_JOBS : 0),
         change: b.rtg.block !== b ? 1 : 0,
         full: fullness(f),
         hm: pathLength(route(sim.layout, p, { x: b.geom.x0 + b.geom.length / 2, y: b.geom.laneY })) / 100,
         rank: ranked.indexOf(b) < 0 ? Infinity : ranked.indexOf(b),
-      };
-      for (const x of offers(b)) opts.push({ ...block, ...x });
+      });
     }
+    const homesUnder = (v: Params) => (call ? this.homeCount(call, v.boxesPerBlock) : Infinity);
+    const blockCost = (v: Params, homes: number, x: Place) =>
+      (homes < Infinity && x.rank >= homes ? v.outsideAllocation : 0) + v.rtgBusy * x.jobs + v.rtgChange * x.change + v.blockFull * x.full + v.yardDistance * x.hm;
+    const stackCost = (v: Params, x: Offer) => x.tie + v.emptyStack * x.fit.empty + v.weightStack * x.fit.weight + v.mixedStack * x.fit.mixed + v.rehandleStack * x.fit.rehandle;
+
+    const measuring = this.measure && this.slotCount++ % SLOT_SAMPLE === 0;
+    let open = places;
+    if (!measuring) {
+      // Stack penalties only add, so a block that alone costs more than the best place found so far needs no look at its stacks.
+      const homes = homesUnder(this.params);
+      let best = Infinity;
+      const near = new Set<Place>();
+      for (const [cost, x] of places.map((x): [number, Place] => [blockCost(this.params, homes, x), x]).sort((a, b) => a[0] - b[0])) {
+        if (cost > best) break;
+        near.add(x);
+        for (const y of offers(x.block)) best = Math.min(best, cost + stackCost(this.params, y));
+      }
+      open = places.filter((x) => near.has(x));
+    }
+    const opts = open.flatMap((place) => offers(place.block).map((offer) => ({ ...offer, place })));
     if (!opts.length) return null;
     const pick = (v: Params) => {
-      const homes = call ? this.homeCount(call, v.boxesPerBlock) : Infinity;
-      return argmin(opts.length, (i) => {
-        const x = opts[i];
-        return (
-          x.tie +
-          (call && homes < Infinity && x.rank >= homes ? v.outsideAllocation : 0) +
-          v.emptyStack * x.fit.empty +
-          v.weightStack * x.fit.weight +
-          v.mixedStack * x.fit.mixed +
-          v.rehandleStack * x.fit.rehandle +
-          v.rtgBusy * x.jobs +
-          v.rtgChange * x.change +
-          v.blockFull * x.full +
-          v.yardDistance * x.hm
-        );
-      });
+      const homes = homesUnder(v);
+      return argmin(opts.length, (i) => blockCost(v, homes, opts[i].place) + stackCost(v, opts[i]));
     };
     const i = pick(this.params);
-    if (opts.length > 1 && this.slotCount++ % SLOT_SAMPLE === 0) this.count(YARD_KEYS, i, pick);
-    const { block, bay } = opts[i];
+    if (measuring && opts.length > 1) this.count(YARD_KEYS, i, pick);
+    const { bay, place: { block } } = opts[i];
     block.bayCount[bay]++;
     this.stacks.touch(block);
     return { block, bay };
