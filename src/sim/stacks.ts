@@ -12,7 +12,7 @@ type Slot = Container | null;
 type Stack = Slot[];
 
 /** Kinds of box whose stack options are kept. */
-const KNOWN_MAX = 80;
+const KNOWN_MAX = 800;
 
 /** Whether a stack is empty, weight classes of difference, whether it holds other cargo, and how many of its boxes leave earlier. */
 export interface StackFit {
@@ -24,6 +24,13 @@ export interface StackFit {
   rehandle: number;
 }
 
+export interface Offer {
+  bay: number;
+  /** Breaks ties: about the number of boxes in the bay. */
+  tie: number;
+  fit: StackFit;
+}
+
 const sameGroup = (a: Container, b: Container) => a.to !== null && a.to === b.to && a.pod === b.pod && a.weightClass === b.weightClass;
 
 export class StackYard {
@@ -31,7 +38,9 @@ export class StackYard {
   /** Counts the changes to each bay; a block's bays start at first. */
   private version: Int32Array;
   private first = new Map<Block, number>();
-  private known = new Map<string, { version: Int32Array; fits: StackFit[][] }>();
+  private known = new Map<string, { version: Int32Array; fits: StackFit[][]; blocks: Map<Block, { version: number; offers: Offer[] }> }>();
+  private lists = new Map<string, StackFit[]>();
+  private blockVersion = new Map<Block, number>();
   private calls: Map<string, Visit>;
   private tiers: number;
   private rng: Rng;
@@ -97,20 +106,20 @@ export class StackYard {
   }
 
   /**
-   * The kinds of stack with room each bay offers this box, by block and bay. Kept per kind of box until the bay
-   * changes, since most bays don't between two boxes: this is asked for every bay of the yard on every box.
+   * What a block offers this box: every kind of stack with room, each at the emptiest bay that has it, give or
+   * take. Kept per kind of box until the block or bay changes: this is asked for the whole yard on every box.
    */
-  fits(c: Container): (b: Block, bay: number) => StackFit[] {
+  offers(c: Container): (b: Block) => Offer[] {
     const group = `${c.to}/${c.pod}/${c.weightClass}`;
     let known = this.known.get(group);
     if (!known) {
-      known = { version: new Int32Array(this.version.length).fill(-1), fits: [] };
+      known = { blocks: new Map(), version: new Int32Array(this.version.length).fill(-1), fits: [] };
       // The kind of box not asked for the longest goes: vessels leave, and this must not grow with the run.
       if (this.known.size >= KNOWN_MAX) this.known.delete(this.known.keys().next().value!);
     } else this.known.delete(group);
     this.known.set(group, known);
-    const { version, fits } = known;
-    return (b, bay) => {
+    const { blocks, version, fits } = known;
+    const fitsOf = (b: Block, bay: number): StackFit[] => {
       const i = this.first.get(b)! + bay;
       if (version[i] === this.version[i]) return fits[i];
       const out: StackFit[] = [];
@@ -119,9 +128,36 @@ export class StackYard {
         const f = this.fit(s, c);
         if (!out.some((x) => x.kind === f.kind)) out.push(f);
       }
+      // Few combinations exist, so every bay with the same one shares its list.
+      const kinds = out.map((f) => f.kind).join();
+      let list = this.lists.get(kinds);
+      if (!list) this.lists.set(kinds, (list = out));
       version[i] = this.version[i];
-      return (fits[i] = out);
+      return (fits[i] = list);
     };
+    return (b) => {
+      const now = this.blockVersion.get(b) ?? 0;
+      const last = blocks.get(b);
+      if (last?.version === now) return last.offers;
+      const best = new Map<number, Offer>();
+      b.bayCount.forEach((n, bay) => {
+        if (n >= b.capacityPerBay) return;
+        // A fixed offset per bay, so boxes do not all go to the first of equal bays.
+        const tie = n + ((bay * 7 + now) % 10);
+        for (const fit of fitsOf(b, bay)) {
+          const other = best.get(fit.kind);
+          if (!other || tie < other.tie) best.set(fit.kind, { bay, tie, fit });
+        }
+      });
+      const offers = [...best.values()];
+      blocks.set(b, { version: now, offers });
+      return offers;
+    };
+  }
+
+  /** The number of boxes in or on their way to one of the block's bays changed. */
+  touch(b: Block): void {
+    this.blockVersion.set(b, (this.blockVersion.get(b) ?? 0) + 1);
   }
 
   private place(stacks: Stack[], c: Slot, not?: Stack): void {
@@ -140,6 +176,7 @@ export class StackYard {
 
   put(b: Block, bay: number, c: Container): void {
     this.version[this.first.get(b)! + bay]++;
+    this.touch(b);
     this.place(this.bays.get(this.key(b, bay))!, c);
   }
 
@@ -155,6 +192,7 @@ export class StackYard {
     const s = stacks.find((x) => x.includes(c));
     if (!s) return 0;
     this.version[this.first.get(b)! + bay]++;
+    this.touch(b);
     const above = s.splice(s.indexOf(c));
     above.shift();
     const moved = above.filter((x) => !x || !sameGroup(x, c));

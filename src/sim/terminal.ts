@@ -1659,6 +1659,7 @@ export class Terminal {
         this.truckNext(t);
       } else {
         req.block.bayCount[req.bay] = Math.max(0, req.block.bayCount[req.bay] - 1);
+        this.stacks?.touch(req.block);
         o.container.loc = 'truck';
         o.container.block = null;
         t.carrying = o.container;

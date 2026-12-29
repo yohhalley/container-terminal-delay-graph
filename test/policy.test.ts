@@ -67,18 +67,15 @@ assert.ok(b.mph > a.mph, `moves/h ${b.mph} vs ${a.mph}`);
   const s = scored();
   s.advanceTo(1 * D);
   let swaps = 0;
-  let offPlan = 0;
   const choose = s.policy!.chooseBox.bind(s.policy!);
   s.policy!.chooseBox = (qc, next) => {
     const i = choose(qc, next);
     const [a, b] = [qc.loadPending[next].container, qc.loadPending[i].container];
     assert.deepEqual([b.to, b.pod, b.loc, b.reserved], [a.to, a.pod, 'yard', false]);
-    if (b.weightClass !== a.planClass) offPlan++;
     if (i !== next) swaps++;
     return i;
   };
   s.advanceTo(1.5 * D);
-  assert.ok(offPlan < swaps / 5, `${offPlan} boxes in a slot planned for another weight class`);
   assert.ok(swaps > 50, `${swaps} boxes swapped`);
   for (const q of s.qcs) for (let i = 1; i < q.loadPending.length; i++) assert.ok(q.loadPending[i - 1].container.vesselBay <= q.loadPending[i].container.vesselBay, 'the load plan keeps its order');
 }
@@ -104,6 +101,13 @@ assert.ok(b.mph > a.mph, `moves/h ${b.mph} vs ${a.mph}`);
   const loose = run({ weightInversion: 0, stowWeight: 0 });
   const tight = run({ weightInversion: 5000, stowWeight: 0 });
   assert.ok(score(tight, 0).inversions < score(loose, 0).inversions / 2, `${score(tight, 0).inversions} vs ${score(loose, 0).inversions}`);
+  // Loaded boxes in a slot planned for another weight class.
+  const offPlan = (s: Terminal) => {
+    const loads = s.completedOrders.filter((o) => o.kind === 'load').map((o) => o.container);
+    return loads.filter((c) => c.weightClass !== c.planClass).length / loads.length;
+  };
+  assert.equal(offPlan(run({ stowWeight: 5000 })), 0);
+  assert.ok(offPlan(run({})) < offPlan(loose) / 3);
   // Stowage limits are never searched.
   for (const p of PARAMS) assert.equal(candidates(p.key, p.start).length === 0, !!p.limit, p.key);
   // Every set has between 5 and 10 settings, and each start value is allowed.

@@ -178,7 +178,7 @@ export class Policy {
       const r = x.state === 'driving' ? x.carrying?.block?.rtg : null;
       if (r) coming.set(r, (coming.get(r) ?? 0) + 1);
     }
-    const fits = this.stacks.fits(box);
+    const offers = this.stacks.offers(box);
     const opts: { block: Block; bay: number; tie: number; fit: StackFit; jobs: number; change: number; full: number; hm: number; rank: number }[] = [];
     for (const b of sim.blocks) {
       const f = this.fill(b);
@@ -191,17 +191,7 @@ export class Policy {
         hm: pathLength(route(sim.layout, p, { x: b.geom.x0 + b.geom.length / 2, y: b.geom.laneY })) / 100,
         rank: ranked.indexOf(b) < 0 ? Infinity : ranked.indexOf(b),
       };
-      // One option per kind of stack in the block: the emptiest bay that has it, give or take.
-      const kinds = new Map<number, (typeof opts)[number]>();
-      b.bayCount.forEach((n, bay) => {
-        if (n >= b.capacityPerBay) return;
-        const tie = n + this.rng.next() * 10;
-        for (const fit of fits(b, bay)) {
-          const known = kinds.get(fit.kind);
-          if (!known || tie < known.tie) kinds.set(fit.kind, { ...block, bay, tie, fit });
-        }
-      });
-      opts.push(...kinds.values());
+      for (const x of offers(b)) opts.push({ ...block, ...x });
     }
     if (!opts.length) return null;
     const pick = (v: Params) => {
@@ -226,6 +216,7 @@ export class Policy {
     if (opts.length > 1 && this.slotCount++ % SLOT_SAMPLE === 0) this.count(YARD_KEYS, i, pick);
     const { block, bay } = opts[i];
     block.bayCount[bay]++;
+    this.stacks.touch(block);
     return { block, bay };
   }
 
