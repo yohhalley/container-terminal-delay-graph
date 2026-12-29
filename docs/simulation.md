@@ -148,16 +148,16 @@ Picks the block and stack for every box coming off a vessel. A stack of the same
 
 | Setting | Used in | Start | What it does |
 |---|---|---|---|
-| Boxes per allocated block | Allocation | 80 boxes | Load boxes of one vessel call planned in each block. Lower spreads the call over more blocks and RTGs. |
-| Outside allocation | Allocation | 180 points | Penalty for a block that is not allocated to the box's vessel call. |
-| Empty stack | Stack | 30 points | Penalty for starting a new stack. Higher fills matching stacks first. |
-| Weight mismatch | Stack | 40 points / class | Penalty per weight class lighter than the box below, which loads first. A heavier box on top counts half. |
-| Mixed stack | Stack | 80 points | Penalty for a stack with boxes of another port or vessel that leave no earlier. |
-| Likely rehandle | Stack | 200 points / box | Penalty per box in the stack that leaves before this one, which would then be in its way. |
-| RTG busy | RTG | 150 points / job | Penalty per job already waiting at, or on its way to, the block's RTG. |
-| RTG in another block | RTG | 180 points | Penalty when the RTG would have to change block to stack the box. |
-| Block fullness | Block | 100 points | Penalty for a block over 75% full. Doubles over 85% and triples over 95%. |
-| Distance to block | Block | 15 points / 100 m | Penalty for the drive from the quay crane to the block. |
+| Boxes per allocated block | Allocation | 55 boxes | Load boxes of one vessel call planned in each block. Lower spreads the call over more blocks and RTGs. |
+| Outside allocation | Allocation | 120 points | Penalty for a block that is not allocated to the box's vessel call. |
+| Empty stack | Stack | 120 points | Penalty for starting a new stack. Higher fills matching stacks first. |
+| Weight mismatch | Stack | 65 points / class | Penalty per weight class lighter than the box below, which loads first. A heavier box on top counts half. |
+| Mixed stack | Stack | 40 points | Penalty for a stack with boxes of another port or vessel that leave no earlier. |
+| Likely rehandle | Stack | 300 points / box | Penalty per box in the stack that leaves before this one, which would then be in its way. |
+| RTG busy | RTG | 370 points / job | Penalty per job already waiting at, or on its way to, the block's RTG. |
+| RTG in another block | RTG | 530 points | Penalty when the RTG would have to change block to stack the box. |
+| Block fullness | Block | 200 points | Penalty for a block over 75% full. Doubles over 85% and triples over 95%. |
+| Distance to block | Block | 18 points / 100 m | Penalty for the drive from the quay crane to the block. |
 
 ### Equipment control
 
@@ -166,13 +166,13 @@ Sends free trucks, all in one pool, to a quay crane, and picks the next truck ea
 | Setting | Used in | Start | What it does |
 |---|---|---|---|
 | QC push rate | Truck dispatch | 35 moves/h | Rate trucks are sent to feed. Higher asks for the next truck sooner, so distance counts for less. |
-| Min trucks per QC | Truck dispatch | 3 trucks | A quay crane with fewer trucks than this, counting those on their way, is served first. |
-| Max trucks per QC | Truck dispatch | 7 trucks | A quay crane never gets more trucks than this, counting those on their way. |
-| Empty travel | Truck dispatch | 60 points / min | Penalty per minute a truck drives empty to a quay crane. |
-| Load priority | Trucks and RTGs | 60 points | Bonus for load jobs over discharge jobs, both when sending trucks and in the RTG's job list. |
-| Truck waiting | RTG job list | 10 points / min | Bonus per minute a truck has waited at the RTG. |
-| QC waiting | RTG job list | 90 points | Bonus for a truck whose quay crane is standing still for it. |
-| RTG block change | RTG job list | 240 points | Penalty for a job in another block. Higher makes the RTG finish its block first. |
+| Min trucks per QC | Truck dispatch | 4 trucks | A quay crane with fewer trucks than this, counting those on their way, is served first. |
+| Max trucks per QC | Truck dispatch | 9 trucks | A quay crane never gets more trucks than this, counting those on their way. |
+| Empty travel | Truck dispatch | 35 points / min | Penalty per minute a truck drives empty to a quay crane. |
+| Load priority | Trucks and RTGs | 85 points | Bonus for load jobs over discharge jobs, both when sending trucks and in the RTG's job list. |
+| Truck waiting | RTG job list | 6 points / min | Bonus per minute a truck has waited at the RTG. |
+| QC waiting | RTG job list | 240 points | Bonus for a truck whose quay crane is standing still for it. |
+| RTG block change | RTG job list | 730 points | Penalty for a job in another block. Higher makes the RTG finish its block first. |
 
 ### Vessel planning
 
@@ -180,11 +180,11 @@ Picks which box from the yard fills the next slot of the load plan, among boxes 
 
 | Setting | Used in | Start | What it does |
 |---|---|---|---|
-| Yard rehandle | Box for the slot | 90 points / box | Penalty per box to move out of the way in the yard. |
-| RTG delay to QC | Box for the slot | 100 % | How much of the wait expected at the box's RTG counts. 100% counts it in full. |
-| RTG in another block | Box for the slot | 180 points | Penalty when the RTG would have to change block to fetch the box. |
-| Same block in a row | Box for the slot | 30 points | Penalty for taking a box from the block the quay crane's last box came from. Higher alternates between blocks. |
-| Distance to QC | Box for the slot | 15 points / 100 m | Penalty for the drive along the quay from the block to the quay crane. |
+| Yard rehandle | Box for the slot | 40 points / box | Penalty per box to move out of the way in the yard. |
+| RTG delay to QC | Box for the slot | 40 % | How much of the wait expected at the box's RTG counts. 100% counts it in full. |
+| RTG in another block | Box for the slot | 160 points | Penalty when the RTG would have to change block to fetch the box. |
+| Same block in a row | Box for the slot | 140 points | Penalty for taking a box from the block the quay crane's last box came from. Higher alternates between blocks. |
+| Distance to QC | Box for the slot | 2 points / 100 m | Penalty for the drive along the quay from the block to the quay crane. |
 | Weight class mismatch (limit) | Stowage limits | 600 points / class | Penalty per weight class between the box and the one planned in the slot. High keeps to the plan. |
 | Weight inversion (limit) | Stowage limits | 300 points | Penalty for a box heavier than the one below it on board, by more than the tolerance. |
 | Weight tolerance (limit) | Stowage limits | 3 t | How much heavier than the box below a box may be before it counts as an inversion. |

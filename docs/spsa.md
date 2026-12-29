@@ -1,8 +1,55 @@
 # SPSA from random starts
 
-`npm run spsa` tunes the 23 settings that may be tuned (`src/sim/params.ts`; the four stowage limits stay fixed) from five random starts, each on its own terminal seed. Raw results: `spsa.json`.
+## First round: moves per hour and boxes left behind
+
+`npm run spsa -- --inversions 0` tunes the 23 settings that may be tuned (`src/sim/params.ts`; the four stowage limits stay fixed) from five random starts, each on its own terminal seed. Raw results: `spsa.json`.
 
 - Score: quay crane moves per hour over days 8 to 16, less 1 per 100 boxes left behind.
 - On eight terminals not used for tuning, the five end points scored 0.3 to 0.7 moves per hour above the start values (23.9). The average of the five scored 0.6 above.
 - The score does not see weight inversions. Boxes loaded onto a lighter one: 3.5% with the start values, 5.6% with the average, 2.4% to 9.9% with single end points.
-- The start values in the app are unchanged.
+- These results were not adopted, because the share of boxes on lighter ones rose.
+
+## Second round: also counting boxes loaded onto a lighter one
+
+`npm run spsa` uses the same five starts, and the score also loses 1 for every 2.5% of boxes loaded onto one that is lighter by more than the tolerance. Raw results: `spsa-weight.json`. The average of the five end points, rounded, is now the start value of each setting in `src/sim/params.ts`.
+
+Checked on eight more terminals (seeds 701 to 708), none used before, days 8 to 16:
+
+| | Previous start values | New start values | Average of the first round |
+|---|---|---|---|
+| QC moves per hour, default | 23.8 | 24.3 | 24.5 |
+| QC moves per hour, berth overlap | 23.2 | 23.6 | 24.1 |
+| Loaded onto a lighter box, default | 3.4% | 1.9% | 5.4% |
+| Loaded onto a lighter box, berth overlap | 3.2% | 1.8% | 5.4% |
+| Boxes left behind, default | 39 | 37 | 37 |
+| Boxes left behind, berth overlap | 254 | 251 | 264 |
+
+The gain in the default scenario is 0.5 ± 0.1 (standard error), and with berth overlap 0.4 ± 0.2.
+
+To go back, set `start` in `src/sim/params.ts` to the previous values:
+
+| Setting | Previous | New | Unit |
+|---|---|---|---|
+| Boxes per allocated block (yard) | 80 | 55 | boxes |
+| Outside allocation (yard) | 180 | 120 | points |
+| Empty stack (yard) | 30 | 120 | points |
+| Weight mismatch (yard) | 40 | 65 | points / class |
+| Mixed stack (yard) | 80 | 40 | points |
+| Likely rehandle (yard) | 200 | 300 | points / box |
+| RTG busy (yard) | 150 | 370 | points / job |
+| RTG in another block (yard) | 180 | 530 | points |
+| Block fullness (yard) | 100 | 200 | points |
+| Distance to block (yard) | 15 | 18 | points / 100 m |
+| QC push rate (equipment) | 35 | 35 | moves/h |
+| Min trucks per QC (equipment) | 3 | 4 | trucks |
+| Max trucks per QC (equipment) | 7 | 9 | trucks |
+| Empty travel (equipment) | 60 | 35 | points / min |
+| Load priority (equipment) | 60 | 85 | points |
+| Truck waiting (equipment) | 10 | 6 | points / min |
+| QC waiting (equipment) | 90 | 240 | points |
+| RTG block change (equipment) | 240 | 730 | points |
+| Yard rehandle (vessel) | 90 | 40 | points / box |
+| RTG delay to QC (vessel) | 100 | 40 | % |
+| RTG in another block (vessel) | 180 | 160 | points |
+| Same block in a row (vessel) | 30 | 140 | points |
+| Distance to QC (vessel) | 15 | 2 | points / 100 m |

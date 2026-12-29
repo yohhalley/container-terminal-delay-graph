@@ -34,7 +34,7 @@ assert.throws(() => sim.setParam('maxTrucks', 99, 'user', 'test'), /between/);
 sim.advanceTo(1.4 * D);
 sim.setParam('outsideAllocation', 600, 'agent', 'test');
 sim.advanceTo(3 * D);
-assert.deepEqual(sim.paramLog().map((c) => [c.key, c.from, c.to, c.by]), [['maxTrucks', 7, 10, 'user'], ['outsideAllocation', 180, 600, 'agent']]);
+assert.deepEqual(sim.paramLog().map((c) => [c.key, c.from, c.to, c.by]), [['maxTrucks', startParams().maxTrucks, 10, 'user'], ['outsideAllocation', startParams().outsideAllocation, 600, 'agent']]);
 const again = scored(sim.paramLog());
 again.advanceTo(3 * D);
 assert.equal(trail(again), trail(sim), 'a re-run with the same changes is the same run');
@@ -129,7 +129,7 @@ assert.equal(off.policy!.influence('qcWaiting').steers, 0);
 
 // The search, on made-up scores: it finds the step that helps in every replay, and drops one that only won its screening.
 const fake = (gain: (r: Replay) => number) => async (jobs: Replay[]): Promise<Score[]> => jobs.map((j) => ({ mph: 20 + gain(j), moves: 0, rolled: 0, digsPerPick: 0, inversions: 0 }));
-const start = startParams();
+const start = { ...startParams(), maxTrucks: 7 };
 const found = await findBetter(fake((r) => (r.params.maxTrucks > 7 ? 1 : 0)), {}, start, 4 * D, ['yard', 'equipment']);
 assert.deepEqual([found?.key, found?.from], ['maxTrucks', 7]);
 assert.ok(found!.to > 7);
@@ -160,7 +160,7 @@ const rows = (q: string) => db.query(q).rows as Record<string, unknown>[];
 assert.equal(Number(rows('MATCH (c:Container) WHERE c.pod IS NULL OR c.weightClass IS NULL RETURN count(c) AS n')[0].n), 0);
 assert.deepEqual(
   rows('MATCH (c:ParameterChange)-[:CHANGED]->(p:Parameter) RETURN p.id AS id, c.oldValue AS o, c.newValue AS n, p.value AS v, c.by AS by ORDER BY c.at').map((r) => [r.id, Number(r.o), Number(r.n), Number(r.v), r.by]),
-  [['maxTrucks', 7, 10, 10, 'user'], ['outsideAllocation', 180, 600, 600, 'agent']],
+  [['maxTrucks', startParams().maxTrucks, 10, 10, 'user'], ['outsideAllocation', startParams().outsideAllocation, 600, 600, 'agent']],
 );
 const pools = rows('MATCH (t:Truck)-[:WORKS_FOR]->(q:QC) RETURN t.id AS t, q.id AS q');
 assert.equal(pools.length, live.trucks.length);

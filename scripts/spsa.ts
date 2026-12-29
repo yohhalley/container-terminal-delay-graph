@@ -1,10 +1,11 @@
 // Tunes the settings of the scored rules with SPSA, from random settings on random simulated terminals.
 //
-//   node --experimental-strip-types scripts/spsa.ts [--out docs/spsa.json] [--workers 4] [--starts 5] [--steps 20]
+//   node --experimental-strip-types scripts/spsa.ts [--out docs/spsa.json] [--workers 4] [--starts 5] [--steps 20] [--inversions 40]
 //
 // Each start draws a terminal (seed) and a value for every setting that may be tuned, then takes SPSA steps on
 // that terminal alone: 4 mirrored pairs of 16-day runs per step, every pair with its own operational luck. The
-// score is quay crane moves per hour over days 8 to 16, less 1 for every 100 boxes left behind. Stowage limits keep
+// score is quay crane moves per hour over days 8 to 16, less 1 for every 100 boxes left behind and
+// less 1 for every 2.5% of boxes loaded onto a lighter one (docs/spsa.json was made with --inversions 0). Stowage limits keep
 // their start values, because the score does not see what loosening them costs. Results are written after every
 // step, so a stopped run picks up where it was. Checks use luck and terminals that tuning never saw.
 
@@ -51,7 +52,9 @@ function random(s: number): () => number {
 }
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
-const goal = (r: Result) => r.mph - r.rolled / 100;
+/** Moves per hour lost for a full share of boxes loaded onto a lighter one: 40 makes every 2.5% cost 1. 0 leaves them out. */
+const INVERSIONS = process.argv.includes('--inversions') ? Number(process.argv[process.argv.indexOf('--inversions') + 1]) : 40;
+const goal = (r: Result) => r.mph - r.rolled / 100 - INVERSIONS * r.inv;
 
 async function main(): Promise<void> {
   const arg = (name: string, or: string) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : or);
