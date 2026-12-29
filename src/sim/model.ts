@@ -125,6 +125,9 @@ export interface Container {
   pod: string;
   weightClass: WeightClass;
   weightT: number;
+  /** Place in its vessel bay's load plan, counted from the bottom, and the weight class planned there. */
+  slot: number;
+  planClass: WeightClass;
   reserved: boolean;
   /** Bad stowage: boxes on top to move away and back before this one can be lifted (0 for most boxes). */
   restow: number;
@@ -195,6 +198,8 @@ export interface WorkOrder {
   alarmed: boolean;
   /** Left behind at the cut-off because the box had not reached the yard in time. */
   rolled: boolean;
+  /** Place in the load sequence of the whole run; 0 until a truck is sent for the box. Scored rules only. */
+  seq: number;
   tasks: TaskRecord[];
 }
 

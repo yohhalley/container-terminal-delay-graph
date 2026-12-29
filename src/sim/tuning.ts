@@ -9,7 +9,7 @@ import { PARAMS, SETTLE_S, paramDef, type Evidence, type ParamChange, type Param
 import type { SimConfig } from './config.ts';
 
 /** History needed before a group of parameters can be judged: boxes must be stacked and then loaded. */
-export const MIN_HISTORY_S: Record<ParamGroup, number> = { dispatch: 24 * 3600, yard: 72 * 3600 };
+export const MIN_HISTORY_S: Record<ParamGroup, number> = { equipment: 24 * 3600, vessel: 24 * 3600, yard: 72 * 3600 };
 /** The replays compare at most this much history, up to now. */
 const WINDOW_S = 7 * 86400;
 /** Smallest average gain worth a change, in quay crane moves per hour. */
@@ -26,6 +26,8 @@ export interface Score {
   rolled: number;
   /** Boxes moved out of the way per box picked (0 without real stacks). */
   digsPerPick: number;
+  /** Share of boxes loaded onto one lighter by more than the weight tolerance (0 on today's rules). */
+  inversions: number;
 }
 
 /** How the terminal did between two moments of a run. */
@@ -40,11 +42,13 @@ export function score(sim: Terminal, from: number, to = sim.now): Score {
     for (const o of v.orders) if (o.completed !== null && o.completed > from && o.completed <= to) moves++;
   }
   const picks = sim.picks.filter((p) => p.at > from && p.at <= to);
+  const stowed = (sim.policy?.stowed ?? []).filter((x) => x.at > from && x.at <= to);
   return {
     mph: hours > 0 ? moves / hours : 0,
     moves,
     rolled: sim.rolledOrders.filter((r) => r.at > from && r.at <= to).length,
     digsPerPick: picks.length ? picks.reduce((n, p) => n + p.dug, 0) / picks.length : 0,
+    inversions: stowed.length ? stowed.filter((x) => x.inverted).length / stowed.length : 0,
   };
 }
 
@@ -93,7 +97,7 @@ export async function tryParams(run: RunReplays, cfg: Partial<SimConfig>, params
 
 /** Groups that can be judged now: enough history, and the last change to the group has had time to show. */
 export function readyGroups(now: number, log: ParamChange[], ignoreSettling = false): ParamGroup[] {
-  return (['yard', 'dispatch'] as const).filter((g) => {
+  return (['yard', 'equipment', 'vessel'] as const).filter((g) => {
     if (now < MIN_HISTORY_S[g]) return false;
     const last = log.filter((c) => paramDef(c.key)!.group === g).pop();
     return ignoreSettling || !last || now >= last.at + SETTLE_S[g];
@@ -107,7 +111,7 @@ export interface Suggestion {
   evidence: Evidence;
 }
 
-/** The other ladder values. All of them, not only the next one: some gains show only after a bigger step. */
+/** The other ladder values; none for the stowage limits. All of them, not only the next one: some gains show only after a bigger step. */
 export function candidates(key: ParamKey, value: number): number[] {
   return paramDef(key)!.ladder.filter((x) => x !== value);
 }

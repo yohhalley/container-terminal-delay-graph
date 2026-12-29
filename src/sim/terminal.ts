@@ -152,7 +152,7 @@ export class Terminal {
     const pol = this.cfg.policy;
     if (pol.stacks || pol.rules === 'scored') {
       const rng = (name: string) => stream(this.cfg.seed, name, `r${this.cfg.opsSeed}`);
-      this.stacks = new StackYard(this.blocks, this.containers, this.callById, this.cfg.blockRows, this.cfg.blockTiers, rng('stacks'), pol.rules === 'scored');
+      this.stacks = new StackYard(this.blocks, this.containers, this.callById, this.cfg.blockRows, this.cfg.blockTiers, rng('stacks'));
       if (pol.rules === 'scored') this.policy = new Policy(this, this.stacks, pol.start, rng('policy'));
     }
     this.buildWeather();
@@ -704,6 +704,7 @@ export class Terminal {
   /** Order boxes are worked along the vessel: by bay, and with the cargo split heavy boxes first within a bay. */
   private byBay = (a: WorkOrder, b: WorkOrder): number =>
     a.container.vesselBay - b.container.vesselBay ||
+    a.container.slot - b.container.slot ||
     (this.cfg.policy.stacks && a.kind === 'load' ? WEIGHT_RANK[b.container.weightClass] - WEIGHT_RANK[a.container.weightClass] : 0);
 
   /** Boxes moved so far between services: discharged[i][j] left service i for j, loaded[i][j] went on board j. */
@@ -727,7 +728,7 @@ export class Terminal {
 
   private newContainer(from: string, to: string | null, loc: Container['loc'], cargo: Pick<Container, 'pod' | 'weightClass' | 'weightT'>): Container {
     const n = this.containers.length + 1;
-    const box: Container = { id: `TCLU${String(n).padStart(7, '0')}`, from, to, loc, block: null, bay: 0, vesselBay: 0, ...cargo, reserved: false, restow: 0, twistlockMin: 0 };
+    const box: Container = { id: `TCLU${String(n).padStart(7, '0')}`, from, to, loc, block: null, bay: 0, vesselBay: 0, slot: 0, planClass: cargo.weightClass, ...cargo, reserved: false, restow: 0, twistlockMin: 0 };
     this.containers.push(box);
     return box;
   }
@@ -1011,6 +1012,7 @@ export class Terminal {
         holder: null,
         alarmed: false,
         rolled: false,
+        seq: 0,
         tasks: [],
       };
       this.orders.push(o);
@@ -1035,18 +1037,30 @@ export class Terminal {
       o.qc.dischargeQueue.push(o);
     }
     for (const box of v.outbound) {
+      box.slot = 0;
       const o = mk('load', box);
       o.qc.loadPending.push(o);
     }
     for (const qc of qcs) {
       qc.dischargeQueue.sort((a, b) => a.container.vesselBay - b.container.vesselBay);
       qc.loadPending.sort(this.byBay);
+      if (this.policy) this.numberSlots(qc);
       qc.loadOpen = qc.loadPending.length;
       this.qcNext(qc);
       for (const t of qc.trucks) this.wakeTruck(t);
     }
     // One shared pool: parked trucks of other quay cranes can come and help.
     if (this.policy) for (const t of this.trucks) if (t.parked && t.state === 'idle') this.wakeTruck(t);
+  }
+
+  /** Fix the load plan of a QC's bays: each box's slot and the weight class planned there. */
+  private numberSlots(qc: QC): void {
+    const next = new Map<number, number>();
+    for (const { container: c } of qc.loadPending) {
+      c.slot = next.get(c.vesselBay) ?? 0;
+      c.planClass = c.weightClass;
+      next.set(c.vesselBay, c.slot + 1);
+    }
   }
 
   private checkVesselDone(v: Visit): void {
@@ -1318,9 +1332,10 @@ export class Terminal {
       return;
     }
     // needLoadedTruck
-    const t = qc.truckQueue.find((x) => x.carrying);
+    const next = this.policy?.nextLoad(qc);
+    const t = next ? next.take : qc.truckQueue.find((x) => x.carrying);
     if (!t) {
-      this.setState(qc, 'waiting', 'waiting for a truck with a box', this.expectedTruck(qc, true), { on: 'Truck', place: qc.id });
+      this.setState(qc, 'waiting', 'waiting for a truck with a box', next?.waitFor?.id ?? this.expectedTruck(qc, true), { on: 'Truck', place: qc.id });
       return;
     }
     const o = t.order!;
@@ -1479,6 +1494,8 @@ export class Terminal {
     return !qc.done && (qc.dischargeQueue.length > 0 || qc.holding !== null || qc.hoisting);
   }
 
+  private loadSeq = 0;
+
   private takeLoadOrder(qc: QC): WorkOrder | null {
     const i = qc.loadPending.findIndex((o) => o.container.loc === 'yard' && !o.container.reserved && !this.isClosed(o.container.block));
     if (i < 0) return null;
@@ -1488,10 +1505,14 @@ export class Terminal {
       const [a, b] = [qc.loadPending[i], qc.loadPending[k]];
       [a.container.vesselBay, b.container.vesselBay] = [b.container.vesselBay, a.container.vesselBay];
       [a.container.restow, b.container.restow] = [b.container.restow, a.container.restow];
+      [a.container.slot, b.container.slot] = [b.container.slot, a.container.slot];
+      [a.container.planClass, b.container.planClass] = [b.container.planClass, a.container.planClass];
       qc.loadPending[i] = b;
       qc.loadPending[k] = a;
     }
-    return qc.loadPending.splice(i, 1)[0];
+    const o = qc.loadPending.splice(i, 1)[0];
+    o.seq = ++this.loadSeq;
+    return o;
   }
 
   private arriveAtQc(t: Truck): void {

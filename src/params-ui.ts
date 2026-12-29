@@ -1,9 +1,9 @@
-// The Parameters tab: the seven values of the scored rules, how much each one steers decisions, what was
+// The Parameters tab: the settings of the scored rules in three sets (yard planning, equipment control, vessel planning), how much each one steers decisions, what was
 // changed when, by whom and what came of it, and suggestions. Three modes: manual (only the user changes values), suggest
 // (the search proposes, the user decides) and automatic (a change that holds up in the replays is made).
 
 import { simClock } from './graph/export.ts';
-import { PARAMS, SETTLE_S, paramDef, paramError, type Evidence, type ParamChange, type ParamKey } from './sim/params.ts';
+import { GROUPS, PARAMS, SETTLE_S, paramDef, paramError, type Evidence, type ParamChange, type ParamGroup, type ParamKey } from './sim/params.ts';
 import { MIN_HISTORY_S, findBetter, holds, readyGroups, score, type Replay, type RunReplays, type Score, type Suggestion } from './sim/tuning.ts';
 import type { Terminal } from './sim/terminal.ts';
 
@@ -18,6 +18,7 @@ const SEARCH_EVERY_S = 6 * 3600;
 const BY: Record<ParamChange['by'], string> = { user: 'you', agent: 'agent', auto: 'automatic' };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const label = (g: ParamGroup) => GROUPS.find((x) => x.id === g)!.label.toLowerCase();
 const signed = (x: number, digits = 1) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(digits)}`;
 const pct = (x: number) => (x > 0 && x < 0.01 ? '< 1%' : `${Math.round(x * 100)}%`);
 
@@ -76,6 +77,9 @@ export function initParams(ctx: { sim: () => Terminal; useScored: () => void; as
   const root = $('params');
   const pool = new ReplayPool();
   let mode: Mode = 'manual';
+  let set: ParamGroup = 'yard';
+  /** The set searched last: automatic searches take the sets in turn. */
+  let searched: ParamGroup | null = null;
   let pending: Pending[] = [];
   let searching: { done: number } | null = null;
   let lastSearch = -Infinity;
@@ -102,11 +106,16 @@ export function initParams(ctx: { sim: () => Terminal; useScored: () => void; as
   async function search(asked: boolean): Promise<void> {
     const sim = ctx.sim();
     if (searching || !sim.policy) return;
-    const groups = readyGroups(sim.now, sim.paramLog(), asked);
-    if (!groups.length) {
-      if (asked) note = `The search needs ${MIN_HISTORY_S.dispatch / 3600} h of history. Let the terminal run a little longer.`;
+    const ready = readyGroups(sim.now, sim.paramLog(), asked);
+    // A search by hand looks at the set on screen.
+    const turn = GROUPS.map((g) => g.id);
+    const next = [...turn.slice(turn.indexOf(searched!) + 1), ...turn].find((g) => ready.includes(g));
+    const group = asked ? (ready.includes(set) ? set : null) : next;
+    if (!group) {
+      if (asked) note = `Searching ${label(set)} needs ${MIN_HISTORY_S[set] / 3600} h of history. Let the terminal run a little longer.`;
       return render(true);
     }
+    searched = group;
     const id = run;
     const from = { ...sim.policy.params };
     const now = sim.now;
@@ -116,11 +125,11 @@ export function initParams(ctx: { sim: () => Terminal; useScored: () => void; as
     render(true);
     try {
       const { policy: _policy, ...cfg } = sim.cfg;
-      const s = await findBetter(pool.run(() => searching && searching.done++), cfg, from, now, groups);
+      const s = await findBetter(pool.run(() => searching && searching.done++), cfg, from, now, [group]);
       if (id !== run) return;
       const cur = ctx.sim().policy!.params;
       if (PARAMS.some((p) => cur[p.key] !== from[p.key])) note = 'The values changed while the search ran, so its result was dropped.';
-      else if (!s) note = `${simClock(now)}: no single change beat the current values in every replay${groups.includes('yard') ? '' : ' (dispatch only; yard changes need 72 h of history and a week since the last one)'}.`;
+      else if (!s) note = `${simClock(now)}: no single ${label(group)} change beat the current values in every replay.`;
       else offer({ ...s, by: 'auto', why: 'Best of the single changes tried' });
     } catch (e) {
       if (id === run) note = `The search stopped: ${(e as Error).message}.`;
@@ -152,14 +161,14 @@ export function initParams(ctx: { sim: () => Terminal; useScored: () => void; as
     if (!sim.policy) {
       if (last === 'today') return;
       last = 'today';
-      root.innerHTML = `<div class="pm-off"><p>This run uses today's fixed rules, which have no parameters: a box goes to a near block with room, an RTG finishes its block before the next, and every quay crane keeps its own trucks.</p>
-        <p>The new algorithms plan the yard and dispatch trucks and RTGs by score, with seven parameters. They also split cargo by port and weight and model real stacks.</p>
+      root.innerHTML = `<div class="pm-off"><p>This run uses today's fixed rules, which have no parameters: a box goes to a near block with room, an RTG finishes its block before the next, every quay crane keeps its own trucks, and boxes are loaded as planned.</p>
+        <p>The new algorithms score every choice in penalty points and take the lowest, with ${PARAMS.length} settings in three sets: yard planning, equipment control and vessel planning. They also split cargo by port and weight and model real stacks.</p>
         <button class="primary" data-pm="scored">Restart on the new algorithms</button></div>`;
       return;
     }
     // Leave the table alone while someone types a value.
     if (!force && root.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return;
-    const key = `${Math.floor(sim.now / 300)}|${searching?.done}|${pending.length}|${sim.paramLog().length}|${mode}|${note}`;
+    const key = `${Math.floor(sim.now / 300)}|${searching?.done}|${pending.length}|${sim.paramLog().length}|${mode}|${set}|${note}`;
     if (!force && key === last) return;
     last = key;
     const log = sim.paramLog();
@@ -169,11 +178,12 @@ export function initParams(ctx: { sim: () => Terminal; useScored: () => void; as
       const v = sim.policy!.params[k];
       const inf = sim.policy!.influence(k);
       const steer = inf.decisions ? `<div class="pm-bar" title="${inf.decisions.toLocaleString()} decisions with a choice in the last 24 h"><i style="width:${Math.round(inf.steers * 100)}%"></i></div><span>${pct(inf.steers)}</span>` : '<span class="muted">no decisions yet</span>';
-      return `<tr><td class="pm-name"><b>${d.label}</b><small>${d.rule}</small></td><td class="pm-help">${d.help}</td>
+      return `<tr><td class="pm-name"><b>${d.label}</b><small>${d.rule}${d.limit ? ' · set by people only' : ''}</small></td><td class="pm-help">${d.help}</td>
         <td class="pm-val"><form data-key="${k}"><input type="number" step="any" min="${d.min}" max="${d.max}" value="${v}" aria-label="${d.label}" title="${d.min} to ${d.max}, started at ${d.start}" /> <span>${d.unit}</span> <button>Set</button></form></td>
         <td class="pm-steer">${steer}</td><td class="pm-num">${inf.decisions ? pct(inf.sensitive) : ''}</td></tr>`;
     };
-    const table = PARAMS.map((p) => row(p.key)).join('');
+    const table = PARAMS.filter((p) => p.group === set).map((p) => row(p.key)).join('');
+    const about = GROUPS.find((g) => g.id === set)!.about;
     const cards = pending
       .map(
         (p, i) => `<div class="pm-card"><b>${paramDef(p.key)!.label}: ${p.from} → ${p.to}</b><span class="pm-by">${p.by === 'agent' ? 'from the agent' : 'from the search'}</span>
@@ -190,7 +200,7 @@ export function initParams(ctx: { sim: () => Terminal; useScored: () => void; as
       .join('');
     const modes: [Mode, string, string][] = [
       ['manual', 'Manual', 'Only you change values'],
-      ['suggest', 'Suggest', 'Every 6 simulated hours, look for a better value and propose it'],
+      ['suggest', 'Suggest', 'Every 6 simulated hours, look for a better value in one of the three sets and propose it'],
       ['auto', 'Automatic', 'The same, and make the change when every replay agrees'],
     ];
     const side = root.querySelector('.pm-side');
@@ -199,9 +209,9 @@ export function initParams(ctx: { sim: () => Terminal; useScored: () => void; as
     root.innerHTML = `<div class="pm-head"><div class="tabs">${modes.map(([m, l, t]) => `<button data-mode="${m}" class="${m === mode ? 'on' : ''}" title="${t}">${l}</button>`).join('')}</div>
         <button data-pm="search" ${searching ? 'disabled' : ''}>${searching ? `Replaying… ${searching.done} done` : 'Find a better value'}</button>
         <button data-pm="ask">Ask the agent</button>
-        <span class="tl-note">Last 24 h: <b>${day.mph.toFixed(1)}</b> moves/h per QC · <b>${day.digsPerPick.toFixed(2)}</b> rehandles per box picked</span></div>
-      <div class="pm-body"><div class="pm-main"><table class="pm-table"><thead><tr><th>Parameter</th><th>What it does</th><th>Value</th><th title="Share of the last 24 h's decisions that would have gone another way with this parameter switched off">Steers</th><th title="Share of decisions that would change if the value were halved or doubled">If halved or doubled</th></tr></thead><tbody>${table}</tbody></table>
-        <p class="tl-note">Steers: share of the last 24 h's decisions that would have gone another way without the parameter. Boxes per block and scatter penalty only work together, so they show the same share.</p></div>
+        <span class="tl-note">Last 24 h: <b>${day.mph.toFixed(1)}</b> moves/h per QC · <b>${day.digsPerPick.toFixed(2)}</b> rehandles per box picked · <b>${pct(day.inversions)}</b> loaded onto a lighter box</span></div>
+      <div class="pm-body"><div class="pm-main"><div class="tabs pm-sets">${GROUPS.map((g) => `<button data-set="${g.id}" class="${g.id === set ? 'on' : ''}">${g.label}</button>`).join('')}</div><p class="pm-about">${about} The lowest total wins; one point is worth one second.</p><table class="pm-table"><thead><tr><th>Setting</th><th>What it does</th><th>Value</th><th title="Share of the last 24 h's decisions that would have gone another way with this setting switched off">Steers</th><th title="Share of decisions that would change if the value were halved or doubled">If halved or doubled</th></tr></thead><tbody>${table}</tbody></table>
+        <p class="tl-note">Steers: share of the last 24 h's decisions that would have gone another way without the setting.</p></div>
         <div class="pm-side"><div id="pm-msg" class="pm-msg" ${note ? '' : 'hidden'}>${esc(note)}</div>${cards ? `<h2>Suggestions</h2>${cards}` : ''}<h2>History</h2>${history ? `<ol class="pm-hist">${history}</ol><p class="tl-note">Measured before and after also reflects which vessels were in port. The replays compare like with like.</p>` : '<p class="muted">No changes yet. Every change is listed here with who made it and what came of it.</p>'}</div></div>`;
     root.querySelector('.pm-main')!.scrollTop = at[0];
     root.querySelector('.pm-side')!.scrollTop = at[1];
@@ -228,6 +238,10 @@ export function initParams(ctx: { sim: () => Terminal; useScored: () => void; as
   root.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (!b) return;
+    if (b.dataset.set) {
+      set = b.dataset.set as ParamGroup;
+      return render(true);
+    }
     if (b.dataset.mode) {
       mode = b.dataset.mode as Mode;
       // A search result already waiting is applied when it holds; the agent's proposals wait for a click.
@@ -242,7 +256,7 @@ export function initParams(ctx: { sim: () => Terminal; useScored: () => void; as
       case 'search':
         return void search(true);
       case 'ask':
-        return ctx.askAgent('Look at the yard and dispatch parameters and how the terminal has been running. Which one change would help most? Test it in replays, and suggest it only if it holds up.');
+        return ctx.askAgent('Look at the yard planning, equipment control and vessel planning settings and how the terminal has been running. Which one change would help most? Test it in replays, and suggest it only if it holds up.');
       case 'accept':
         if (p) apply(p.key, p.to, p.by === 'agent' ? 'agent' : 'user', p.by === 'agent' ? p.why : 'Accepted from the search', p.evidence);
         return;
@@ -263,6 +277,7 @@ export function initParams(ctx: { sim: () => Terminal; useScored: () => void; as
       pool.stop();
       pending = [];
       searching = null;
+      searched = null;
       lastSearch = -Infinity;
       note = '';
       last = '';

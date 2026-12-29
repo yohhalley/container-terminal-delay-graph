@@ -265,7 +265,7 @@ export class AgentSidecar {
   /** Replay the run so far with one parameter changed. */
   private async testParam(key: string, value: number) {
     const sim = this.sim!;
-    if (!sim.policy) return { error: "This run uses today's rules, which have no parameters." };
+    if (!sim.policy) return { error: "This run uses today's rules, which have no settings." };
     const bad = paramError(key, value);
     if (bad) return { error: bad };
     const from = sim.policy.params[key as ParamKey];
@@ -286,7 +286,7 @@ export class AgentSidecar {
       tools: [
         tool(
           'try_parameters',
-          'Replay the run so far with one yard or dispatch parameter set to another value and compare it with the current values, on the same vessels, breakdowns and crews, over 3 replays. Returns the change in moves per hour per QC (average, worst and best replay), the change in boxes left behind, and whether it holds up (better in every replay by enough). Looks back only: nothing after now is used.',
+          'Replay the run so far with one yard planning, equipment control or vessel planning setting changed to another value and compare it with the current values, on the same vessels, breakdowns and crews, over 3 replays. Returns the change in moves per hour per QC (average, worst and best replay), the change in boxes left behind, and whether it holds up (better in every replay by enough). Looks back only: nothing after now is used.',
           { parameter: z.enum(PARAMS.map((p) => p.key) as [string, ...string[]]), value: z.number() },
           async ({ parameter, value }) => {
             const t = performance.now();
@@ -303,9 +303,9 @@ export class AgentSidecar {
           async ({ parameter, value, why }) => {
             const t = performance.now();
             const r = await this.testParam(parameter, value);
-            const out = 'error' in r ? r : r.holdsUp ? { sent: true, ...r.suggestion } : { error: 'Not sent: it does not beat the current values in every replay.' };
+            const out = 'error' in r ? r : paramDef(parameter)!.limit ? { error: 'Not sent: this is a stowage limit, which only people set.' } : r.holdsUp ? { sent: true, ...r.suggestion } : { error: 'Not sent: it does not beat the current values in every replay.' };
             emit({ type: 'tool_result', name: 'suggest_parameter', env: 'error' in out ? out : { rows: [out], rowCount: 1, elapsed_ms: performance.now() - t } });
-            if (!('error' in r) && r.holdsUp) emit({ type: 'suggestion', suggestion: r.suggestion, why });
+            if (!('error' in r) && 'sent' in out) emit({ type: 'suggestion', suggestion: r.suggestion, why });
             return asText(out);
           },
         ),
@@ -436,12 +436,12 @@ export class AgentSidecar {
     const pc = (x: number) => `${Math.round(x * 100)}%`;
     const rows = PARAMS.map((d) => {
       const i = sim.policy!.influence(d.key);
-      return `  - ${d.key} (${d.rule}: ${d.label}, ${d.unit}): now ${sim.policy!.params[d.key]}, started at ${d.start}, range ${d.min} to ${d.max}. ${d.help} Steers ${pc(i.steers)} of its last 24 h decisions; ${pc(i.sensitive)} would change if it were halved or doubled.`;
+      return `  - ${d.key} (${d.group}, ${d.rule}: ${d.label}, ${d.unit}${d.limit ? '; a stowage limit only people set, never suggest it' : ''}): now ${sim.policy!.params[d.key]}, started at ${d.start}, range ${d.min} to ${d.max}. ${d.help} Steers ${pc(i.steers)} of its last 24 h decisions; ${pc(i.sensitive)} would change if it were halved or doubled.`;
     });
     const s = score(sim, Math.max(0, sim.now - 86400));
-    return `- Parameters: this run plans the yard and dispatches trucks and RTGs by scoring rules with seven parameters:
+    return `- Parameters: this run decides yard planning, equipment control and vessel planning by penalty points (one point is worth one second, the lowest total wins), with these settings:
 ${rows.join('\n')}
-  Last 24 h: ${s.mph.toFixed(1)} moves per hour per QC alongside. Changes so far are the ParameterChange nodes. When asked to tune, or when delays point at the rules rather than at a breakdown: form one hypothesis from the graph, test it with try_parameters (one parameter at a time; each call replays the run several times and takes a while, so at most four calls), and call suggest_parameter only when its result says it holds up. The person, or the automatic mode they switched on, applies it. A yard change needs about a week to show and a dispatch change two shifts, so do not judge a recent change by what happened just after it, and do not stack a new one on top. Say when nothing beats the current values.
+  Last 24 h: ${s.mph.toFixed(1)} moves per hour per QC alongside. Changes so far are the ParameterChange nodes. When asked to tune, or when delays point at the rules rather than at a breakdown: form one hypothesis from the graph, test it with try_parameters (one parameter at a time; each call replays the run several times and takes a while, so at most four calls), and call suggest_parameter only when its result says it holds up. The person, or the automatic mode they switched on, applies it. A yard change needs about a week to show and an equipment or vessel planning change two shifts, so do not judge a recent change by what happened just after it, and do not stack a new one on top. Say when nothing beats the current values.
 `;
   }
 

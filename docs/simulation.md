@@ -136,31 +136,75 @@ Breakdowns, handovers, refuels, weather stops and no-crew stops only start at a 
 
 One changed decision still reshuffles the rest of the day a little, so each comparison is run four times with different operational luck (`opsSeed`) and the same disruptions, and the report keeps the range. A start counts as costly only when every replay agrees; otherwise it is *within the noise*. A single block for 4–6 h is usually within the noise (the yard absorbs it); a whole row is not. On grounded, seed 7, closing row B (BB1–BB6) for 6 h on Tuesday costs nothing measurable from 06:00, but about $31k ($27k to $33k) from 09:00, $18k from 12:00 and $25k from 15:00. Late-departure penalties are left out of that cost and vessel time is shown apart, because it swings much more between replays. Twenty runs take 3 to 5 s on Day 2. The agent has the same tool (`try_closure`).
 
-## The new yard and dispatch rules
+## The new planning and dispatch rules
 
-**Rules: New** in the header (or `?rules=scored`) replaces the fixed rules above with five scoring rules (`src/sim/policy.ts`). Each lists its options, gives each a cost in minutes and takes the cheapest. Today's rules stay the default, and a run on them is unchanged to the second.
+**Rules: New** in the header (or `?rules=scored`) replaces the fixed rules above with scoring rules (`src/sim/policy.ts`), set up the way terminal operating systems do it: three sets of penalties, one each for yard planning, equipment control and vessel planning. Every decision lists its options, adds up their penalty points and takes the lowest total. One point is worth one second of delay, so penalties compare across sets. Today's rules stay the default, and a run on them is unchanged to the second.
 
-| Rule | Runs when | Cost |
-|---|---|---|
-| Yard template | the first box for an outbound call is due | reserves home blocks: load boxes / *boxes per block*, at least 3, each on a different RTG, with room and away from calls close in time |
-| Slot choice | a QC sets a box on a truck | drive + *RTG load weight* × RTG wait + *scatter penalty* if not a home block + fill penalty over 85% |
-| RTG next job | an RTG finishes a move | travel − *wait weight* × minutes waited − *QC urgency* if its QC stands still (double for a load) |
-| Truck next job | a truck is free | *empty drive weight* × drive + 1.5 × trucks the QC has, counting those on their way; never more than *target trucks per QC* + 3 |
-| Box to fetch | a truck goes for a load box | RTG wait + boxes on top + drive, among the boxes that fit the next slot of the load plan |
+All trucks are one pool. Every load box has three stow factors: outbound vessel call, port of discharge and weight class.
 
-The seven values in italics are the parameters (`src/sim/params.ts`). Limits that are not tuned: a truck that has waited 25 min goes first, and a block takes no boxes over 97% full.
+### Yard planning
 
-**Box to fetch.** Today's rules fetch the next box on the QC's list, even from under others or behind a queue. The new rule may take another box only if it is interchangeable there: same vessel, port and weight class. The two boxes trade places in the load plan, so the slots are filled in the same sequence. Two simplifications favour it: real plans also separate boxes by size, type and exact weight, and here a QC loads whichever truck arrives first instead of waiting for the planned one.
+Picks the block and stack for every box coming off a vessel. A stack of the same vessel, port and weight class costs nothing; everything else adds penalties.
+
+| Setting | Used in | Start | What it does |
+|---|---|---|---|
+| Boxes per allocated block | Allocation | 80 boxes | Load boxes of one vessel call planned in each block. Lower spreads the call over more blocks and RTGs. |
+| Outside allocation | Allocation | 180 points | Penalty for a block that is not allocated to the box's vessel call. |
+| Empty stack | Stack | 30 points | Penalty for starting a new stack. Higher fills matching stacks first. |
+| Weight mismatch | Stack | 40 points / class | Penalty per weight class lighter than the box below, which loads first. A heavier box on top counts half. |
+| Mixed stack | Stack | 80 points | Penalty for a stack with boxes of another port or vessel that leave no earlier. |
+| Likely rehandle | Stack | 200 points / box | Penalty per box in the stack that leaves before this one, which would then be in its way. |
+| RTG busy | RTG | 150 points / job | Penalty per job already waiting at, or on its way to, the block's RTG. |
+| RTG in another block | RTG | 180 points | Penalty when the RTG would have to change block to stack the box. |
+| Block fullness | Block | 100 points | Penalty for a block over 75% full. Doubles over 85% and triples over 95%. |
+| Distance to block | Block | 15 points / 100 m | Penalty for the drive from the quay crane to the block. |
+
+### Equipment control
+
+Sends free trucks, all in one pool, to a quay crane, and picks the next truck each RTG serves.
+
+| Setting | Used in | Start | What it does |
+|---|---|---|---|
+| QC push rate | Truck dispatch | 35 moves/h | Rate trucks are sent to feed. Higher asks for the next truck sooner, so distance counts for less. |
+| Min trucks per QC | Truck dispatch | 3 trucks | A quay crane with fewer trucks than this, counting those on their way, is served first. |
+| Max trucks per QC | Truck dispatch | 7 trucks | A quay crane never gets more trucks than this, counting those on their way. |
+| Empty travel | Truck dispatch | 60 points / min | Penalty per minute a truck drives empty to a quay crane. |
+| Load priority | Trucks and RTGs | 60 points | Bonus for load jobs over discharge jobs, both when sending trucks and in the RTG's job list. |
+| Truck waiting | RTG job list | 10 points / min | Bonus per minute a truck has waited at the RTG. |
+| QC waiting | RTG job list | 90 points | Bonus for a truck whose quay crane is standing still for it. |
+| RTG block change | RTG job list | 240 points | Penalty for a job in another block. Higher makes the RTG finish its block first. |
+
+### Vessel planning
+
+Picks which box from the yard fills the next slot of the load plan, among boxes for the same vessel and port.
+
+| Setting | Used in | Start | What it does |
+|---|---|---|---|
+| Yard rehandle | Box for the slot | 90 points / box | Penalty per box to move out of the way in the yard. |
+| RTG delay to QC | Box for the slot | 100 % | How much of the wait expected at the box's RTG counts. 100% counts it in full. |
+| RTG in another block | Box for the slot | 180 points | Penalty when the RTG would have to change block to fetch the box. |
+| Same block in a row | Box for the slot | 30 points | Penalty for taking a box from the block the quay crane's last box came from. Higher alternates between blocks. |
+| Distance to QC | Box for the slot | 15 points / 100 m | Penalty for the drive along the quay from the block to the quay crane. |
+| Weight class mismatch (limit) | Stowage limits | 600 points / class | Penalty per weight class between the box and the one planned in the slot. High keeps to the plan. |
+| Weight inversion (limit) | Stowage limits | 300 points | Penalty for a box heavier than the one below it on board, by more than the tolerance. |
+| Weight tolerance (limit) | Stowage limits | 3 t | How much heavier than the box below a box may be before it counts as an inversion. |
+| Load sequence window (limit) | Stowage limits | 3 boxes | How many of the next boxes in the load sequence the quay crane may take in any order. 1 is strict sequence. |
+
+Settings marked *limit* are set by people only: the automatic search and the agent leave them alone, because the score does not see what loosening them costs on board. Fixed safety rules: a truck that has waited 25 min goes first, and a block takes no boxes over 97% full.
+
+**Load sequence.** A box that fills a slot planned for another trades places with it, so the plan keeps its sequence. The quay crane loads from its queue only boxes within the *load sequence window*; if none is, it waits for the truck that is holding it up. A truck that has broken down may be passed.
+
+**Weight on board.** Each bay is filled in layers of ten boxes, heavy classes first. A box rests on the one ten slots earlier. If it is heavier by more than the *weight tolerance*, that is an inversion; the Parameters tab shows the share of the last 24 h's boxes loaded that way. Real plans also check total stack weight, box size and lashing, which are not modelled.
 
 **Cargo split** (`src/sim/cargo.ts`). Every box has a port of discharge on its outbound service and a weight class: empty, under 10 t, 10 to under 20 t, or 20 t and over (20%, 20%, 35% and 25% of boxes, an assumption). Each bay of a load plan is for one port, and heavy boxes load first within a bay. Boxes of the same call, port and class are interchangeable.
 
-**Real stacks** (`src/sim/stacks.ts`). Every stack is modelled, and each box in the way of a pick costs the RTG 90 s. A box goes, in order of preference, on its own group, on an empty stack, on boxes that load after it, and last on one that leaves earlier.
+**Real stacks** (`src/sim/stacks.ts`). Every stack is modelled, and each box in the way of a pick costs the RTG 90 s. Which stack a box goes on follows the stack penalties of yard planning, and so does where a box in the way is moved to.
 
 **Parameter changes** are logged with time, old and new value, who made them and why (`Terminal.setParam`). A re-run applies them at the same moments, so what-ifs and the agent's copy see the same run.
 
 **Steering.** Every decision with more than one option is scored again with each parameter switched off, and halved and doubled. The Parameters tab shows the share that would have gone another way. That is how often a parameter decides, not how much it is worth: a parameter that rarely decides can still move productivity a lot.
 
-**Finding better values** (`src/sim/tuning.ts`). The search replays the run so far with one value changed, on the same vessels, breakdowns and crews. It screens every ladder value on one replay, then confirms the best three on three others. A change holds when it wins all three, by 0.3 moves per hour or more on average, with at most 10 more boxes left behind. Only history is replayed, never what comes after now. Dispatch needs 24 h of history and yard 72 h, and after a change the search leaves that group alone for 12 h (dispatch) or a week (yard). In **Suggest** mode it runs every 6 simulated hours and proposes; in **Automatic** it applies.
+**Finding better values** (`src/sim/tuning.ts`). The search replays the run so far with one value changed, on the same vessels, breakdowns and crews. It screens every ladder value on one replay, then confirms the best three on three others. A change holds when it wins all three, by 0.3 moves per hour or more on average, with at most 10 more boxes left behind. Only history is replayed, never what comes after now. It searches one set at a time. Equipment control and vessel planning need 24 h of history and yard planning 72 h, and after a change the search leaves that set alone for 12 h, or a week for the yard. In **Suggest** mode it runs every 6 simulated hours and proposes; in **Automatic** it applies.
 
 ## Alarms
 

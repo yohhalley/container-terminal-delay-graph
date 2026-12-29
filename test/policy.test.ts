@@ -29,12 +29,12 @@ assert.equal(sim.containers.length, new Terminal(scenarioConfig('grounded', 7, 2
 
 // Changes: applied, logged, refused when out of range, and applied at the same moment by a re-run.
 sim.advanceTo(1 * D);
-sim.setParam('targetTrucks', 8, 'user', 'test');
-assert.throws(() => sim.setParam('targetTrucks', 99, 'user', 'test'), /between/);
+sim.setParam('maxTrucks', 10, 'user', 'test');
+assert.throws(() => sim.setParam('maxTrucks', 99, 'user', 'test'), /between/);
 sim.advanceTo(1.4 * D);
-sim.setParam('scatterMin', 10, 'agent', 'test');
+sim.setParam('outsideAllocation', 600, 'agent', 'test');
 sim.advanceTo(3 * D);
-assert.deepEqual(sim.paramLog().map((c) => [c.key, c.from, c.to, c.by]), [['targetTrucks', 5, 8, 'user'], ['scatterMin', 3, 10, 'agent']]);
+assert.deepEqual(sim.paramLog().map((c) => [c.key, c.from, c.to, c.by]), [['maxTrucks', 7, 10, 'user'], ['outsideAllocation', 180, 600, 'agent']]);
 const again = scored(sim.paramLog());
 again.advanceTo(3 * D);
 assert.equal(trail(again), trail(sim), 'a re-run with the same changes is the same run');
@@ -42,7 +42,7 @@ const plain = scored();
 plain.advanceTo(3 * D);
 assert.notEqual(trail(plain), trail(sim), 'the changes made a difference');
 assert.equal(plain.paramLog().length, 0, 'runs do not share their change log');
-assert.throws(() => new Terminal(scenarioConfig('grounded', 7, 2)).setParam('targetTrucks', 8, 'user', ''), /no parameters/);
+assert.throws(() => new Terminal(scenarioConfig('grounded', 7, 2)).setParam('maxTrucks', 8, 'user', ''), /no parameters/);
 
 // Bookkeeping holds: boxes per bay never above capacity, each truck in one pool, heavy boxes load first within a bay.
 for (const b of sim.blocks) for (const n of b.bayCount) assert.ok(n >= 0 && n <= b.capacityPerBay);
@@ -51,7 +51,7 @@ assert.equal(sim.qcs.reduce((n, q) => n + q.trucks.length, 0), sim.trucks.length
 for (const q of sim.qcs)
   q.loadPending.forEach((o, i) => {
     const n = q.loadPending[i + 1]?.container;
-    if (n && n.vesselBay === o.container.vesselBay) assert.ok(WEIGHT_RANK[o.container.weightClass] >= WEIGHT_RANK[n.weightClass]);
+    if (n && n.vesselBay === o.container.vesselBay) assert.ok(n.slot > o.container.slot && WEIGHT_RANK[o.container.planClass] >= WEIGHT_RANK[n.planClass]);
   });
 
 // Stacks: planned stacking needs far fewer rehandles than stacking anywhere, and the scored rules move more boxes.
@@ -62,22 +62,56 @@ const b = score(plain, 2 * D);
 assert.ok(b.digsPerPick < a.digsPerPick * 0.8, `rehandles per pick ${b.digsPerPick} vs ${a.digsPerPick}`);
 assert.ok(b.mph > a.mph, `moves/h ${b.mph} vs ${a.mph}`);
 
-// Box to fetch: only an interchangeable box replaces the planned one and the load plan keeps its order.
+// Box to fetch: only a box for the same vessel and port replaces the planned one and the load plan keeps its order.
 {
   const s = scored();
   s.advanceTo(1 * D);
   let swaps = 0;
+  let offPlan = 0;
   const choose = s.policy!.chooseBox.bind(s.policy!);
   s.policy!.chooseBox = (qc, next) => {
     const i = choose(qc, next);
     const [a, b] = [qc.loadPending[next].container, qc.loadPending[i].container];
-    assert.deepEqual([b.to, b.pod, b.weightClass, b.loc, b.reserved], [a.to, a.pod, a.weightClass, 'yard', false]);
+    assert.deepEqual([b.to, b.pod, b.loc, b.reserved], [a.to, a.pod, 'yard', false]);
+    if (b.weightClass !== a.planClass) offPlan++;
     if (i !== next) swaps++;
     return i;
   };
   s.advanceTo(1.5 * D);
+  assert.ok(offPlan < swaps / 5, `${offPlan} boxes in a slot planned for another weight class`);
   assert.ok(swaps > 50, `${swaps} boxes swapped`);
   for (const q of s.qcs) for (let i = 1; i < q.loadPending.length; i++) assert.ok(q.loadPending[i - 1].container.vesselBay <= q.loadPending[i].container.vesselBay, 'the load plan keeps its order');
+}
+
+// Vessel planning: a strict sequence loads every quay crane's boxes in the order they were planned, a window of
+// three never lets a box pass more than two others, and the weight limits do what they say.
+{
+  const run = (p: Partial<typeof startP>) => {
+    const s = new Terminal({ ...scenarioConfig('grounded', 7, 2), policy: { rules: 'scored', stacks: true, start: { ...startP, ...p }, changes: [] } });
+    s.advanceTo(1.5 * D);
+    return s;
+  };
+  const startP = startParams();
+  // Boxes still on their way when a later one was loaded. Trucks that break down or change crane may be passed.
+  const passed = (s: Terminal) => {
+    const loads = s.completedOrders.filter((o) => o.kind === 'load').map((o) => ({ qc: o.qc.id, seq: o.seq, on: o.tasks.find((t) => t.step === 'qc_load')!.start }));
+    let n = 0;
+    for (const o of loads) if (loads.filter((x) => x.qc === o.qc && x.seq < o.seq && x.on > o.on).length >= s.policy!.params.loadWindow) n++;
+    return n / loads.length;
+  };
+  assert.ok(passed(run({ loadWindow: 1 })) < 0.03);
+  assert.ok(passed(run({ loadWindow: 3 })) < 0.03);
+  const loose = run({ weightInversion: 0, stowWeight: 0 });
+  const tight = run({ weightInversion: 5000, stowWeight: 0 });
+  assert.ok(score(tight, 0).inversions < score(loose, 0).inversions / 2, `${score(tight, 0).inversions} vs ${score(loose, 0).inversions}`);
+  // Stowage limits are never searched.
+  for (const p of PARAMS) assert.equal(candidates(p.key, p.start).length === 0, !!p.limit, p.key);
+  // Every set has between 5 and 10 settings, and each start value is allowed.
+  for (const g of ['yard', 'equipment', 'vessel']) {
+    const n = PARAMS.filter((p) => p.group === g).length;
+    assert.ok(n >= 5 && n <= 10, `${g}: ${n}`);
+  }
+  for (const p of PARAMS) assert.ok(p.start >= p.min && p.start <= p.max && p.ladder.every((x) => x >= p.min && x <= p.max), p.key);
 }
 
 // Influence: shares between 0 and 1, and none for a weight that is already off.
@@ -85,23 +119,23 @@ for (const p of PARAMS) {
   const i = plain.policy!.influence(p.key);
   assert.ok(i.decisions > 100 && i.steers >= 0 && i.steers <= 1 && i.sensitive >= 0 && i.sensitive <= 1, `${p.key} ${JSON.stringify(i)}`);
 }
-const off = new Terminal({ ...scenarioConfig('grounded', 7, 2), policy: { rules: 'scored', stacks: true, start: { ...startParams(), urgencyMin: 0 }, changes: [] } });
+const off = new Terminal({ ...scenarioConfig('grounded', 7, 2), policy: { rules: 'scored', stacks: true, start: { ...startParams(), qcWaiting: 0 }, changes: [] } });
 off.advanceTo(D);
-assert.equal(off.policy!.influence('urgencyMin').steers, 0);
+assert.equal(off.policy!.influence('qcWaiting').steers, 0);
 
 // The search, on made-up scores: it finds the step that helps in every replay, and drops one that only won its screening.
-const fake = (gain: (r: Replay) => number) => async (jobs: Replay[]): Promise<Score[]> => jobs.map((j) => ({ mph: 20 + gain(j), moves: 0, rolled: 0, digsPerPick: 0 }));
+const fake = (gain: (r: Replay) => number) => async (jobs: Replay[]): Promise<Score[]> => jobs.map((j) => ({ mph: 20 + gain(j), moves: 0, rolled: 0, digsPerPick: 0, inversions: 0 }));
 const start = startParams();
-const found = await findBetter(fake((r) => (r.params.targetTrucks > 5 ? 1 : 0)), {}, start, 4 * D, ['yard', 'dispatch']);
-assert.deepEqual([found?.key, found?.from], ['targetTrucks', 5]);
-assert.ok(found!.to > 5);
-assert.equal(await findBetter(fake((r) => (r.params.targetTrucks > 5 && !CONFIRM_SEEDS.includes(r.opsSeed) ? 5 : 0)), {}, start, 4 * D, ['yard', 'dispatch']), null);
-assert.equal(await findBetter(fake((r) => (r.params.targetTrucks > 5 ? 1 : 0)), {}, start, 4 * D, ['yard']), null, 'only the groups asked for');
-assert.deepEqual(candidates('waitWeight', 0), [0.07, 0.2, 0.5, 1]);
+const found = await findBetter(fake((r) => (r.params.maxTrucks > 7 ? 1 : 0)), {}, start, 4 * D, ['yard', 'equipment']);
+assert.deepEqual([found?.key, found?.from], ['maxTrucks', 7]);
+assert.ok(found!.to > 7);
+assert.equal(await findBetter(fake((r) => (r.params.maxTrucks > 7 && !CONFIRM_SEEDS.includes(r.opsSeed) ? 5 : 0)), {}, start, 4 * D, ['yard', 'equipment']), null);
+assert.equal(await findBetter(fake((r) => (r.params.maxTrucks > 7 ? 1 : 0)), {}, start, 4 * D, ['yard']), null, 'only the groups asked for');
+assert.deepEqual(candidates('truckWait', 0), [4, 10, 30]);
 // A change is left to settle before the next one to its group.
-const change = { id: 'PC1', at: 4 * D, key: 'targetTrucks', from: 5, to: 6, by: 'auto', why: '' } as const;
-assert.deepEqual(readyGroups(4.2 * D, [change]), ['yard']);
-assert.deepEqual(readyGroups(4 * D + SETTLE_S.dispatch, [change]), ['yard', 'dispatch']);
+const change = { id: 'PC1', at: 4 * D, key: 'maxTrucks', from: 7, to: 9, by: 'auto', why: '' } as const;
+assert.deepEqual(readyGroups(4.2 * D, [change]), ['yard', 'vessel']);
+assert.deepEqual(readyGroups(4 * D + SETTLE_S.equipment, [change]), ['yard', 'equipment', 'vessel']);
 assert.deepEqual(readyGroups(0.5 * D, []), []);
 // A real pair of replays: the same values against themselves are exactly even.
 const even = await tryParams(runHere, scenarioConfig('grounded', 7, 2), start, {}, D);
@@ -122,7 +156,7 @@ const rows = (q: string) => db.query(q).rows as Record<string, unknown>[];
 assert.equal(Number(rows('MATCH (c:Container) WHERE c.pod IS NULL OR c.weightClass IS NULL RETURN count(c) AS n')[0].n), 0);
 assert.deepEqual(
   rows('MATCH (c:ParameterChange)-[:CHANGED]->(p:Parameter) RETURN p.id AS id, c.oldValue AS o, c.newValue AS n, p.value AS v, c.by AS by ORDER BY c.at').map((r) => [r.id, Number(r.o), Number(r.n), Number(r.v), r.by]),
-  [['targetTrucks', 5, 8, 8, 'user'], ['scatterMin', 3, 10, 10, 'agent']],
+  [['maxTrucks', 7, 10, 10, 'user'], ['outsideAllocation', 180, 600, 600, 'agent']],
 );
 const pools = rows('MATCH (t:Truck)-[:WORKS_FOR]->(q:QC) RETURN t.id AS t, q.id AS q');
 assert.equal(pools.length, live.trucks.length);

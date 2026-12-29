@@ -108,7 +108,7 @@ Times are simulation seconds from Monday 00:00 of week 1. Properties marked *(no
 | `Cause` | `id` | at start (`yard full`), or merged for a wait with no other place to hang | `yard full` |
 | `Incident` | `id` (= the stoppage id), `kind`, `cause`, `machine`, `machineKind`, `start`, `end`, `ongoing`, `durationMin`, `trucksHeld`, `qcsHeld`, `minutesHeld`, `vessels`, `blocks`, `summary`, `sig` (12-number vector) | each sync while the stoppage lasts, once more when it ends | `BD13610` |
 | `Explanation` | `id`, `at`, `time`, `run`, `about`, `question`, `text`, `recommendations`, `summary` | by the agent's `record_explanation` tool | `EX0001` |
-| `Parameter` (new rules only) | `id`, `name`, `group`, `rule`, `unit`, `startValue`, `value` | at start; `value` at each change | `targetTrucks` |
+| `Parameter` (new rules only) | `id`, `name`, `group`, `rule`, `unit`, `startValue`, `value` | at start; `value` at each change | `maxTrucks` |
 | `ParameterChange` (new rules only) | `id`, `at`, `time`, `shift`, `oldValue`, `newValue`, `by`, `why`, `expectedGain`; `-[:CHANGED]->(:Parameter)` | when made | `PC1` |
 | `Clock` | `id: 'sim'`, `t`, `shift`, `time`, `seed`, `blocksPerRtg` | at start, then each sync | `sim` |
 

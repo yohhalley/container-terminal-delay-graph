@@ -430,6 +430,8 @@ button.collapse .chev { display: inline-block; transition: transform .15s; font-
 .pm-body { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--line); }
 .pm-main { flex: 1; overflow: auto; padding: 0 12px 8px; min-width: 0; }
 .pm-side { width: 340px; flex: none; overflow-y: auto; border-left: 1px solid var(--line); padding: 10px 12px; font-size: 13px; }
+.pm-sets { margin: 8px 0 6px; }
+.pm-about { margin: 0 0 4px; font-size: 13px; }
 .pm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .pm-table thead th { position: sticky; top: 0; background: #fff; z-index: 1; text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); }
 .pm-table td { padding: 3px 12px 3px 0; border-bottom: 1px solid #eee; line-height: 1.2; }
@@ -441,7 +443,7 @@ button.collapse .chev { display: inline-block; transition: transform .15s; font-
 .pm-val { white-space: nowrap; }
 .pm-val form { display: flex; align-items: center; gap: 6px; }
 .pm-val input { width: 68px; padding: 3px 4px; font-variant-numeric: tabular-nums; }
-.pm-val form span { width: 40px; color: var(--muted); }
+.pm-val form span { width: 88px; color: var(--muted); }
 .pm-steer { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pm-bar { display: inline-block; width: 90px; height: 9px; background: #eee; margin-right: 8px; }
 .pm-bar i { display: block; height: 100%; background: var(--mauve); }

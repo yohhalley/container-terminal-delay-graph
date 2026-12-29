@@ -281,7 +281,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `src/sim/model.ts` | types: equipment, blocks, containers, visits, work orders, tasks, waits, alarms (TIC 4.0 names where they exist) |
 | `src/sim/terminal.ts` | the simulation |
 | `src/sim/scenarios.ts` | the three scenarios and the two terminal layouts |
-| `src/sim/policy.ts`, `params.ts`, `cargo.ts`, `stacks.ts` | the new yard and dispatch rules (Rules: New), their seven parameters, the cargo split by port and weight, and real stacks |
+| `src/sim/policy.ts`, `params.ts`, `cargo.ts`, `stacks.ts` | the new yard planning, equipment control and vessel planning rules (Rules: New), their settings, the cargo split by port and weight, and real stacks |
 | `src/sim/tuning.ts`, `src/params-ui.ts` | the search for better parameter values by replay, and the Parameters tab |
 | `src/sim/whatif.ts` | "Try the fix": the same run with and without a fix for one breakdown (or for a shift), and the act-or-wait verdict |
 | `src/graph/commercial.ts`, `reports.ts`, `reports-ui.ts` | revenue and penalties; the shift and vessel reports |

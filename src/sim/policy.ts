@@ -1,32 +1,38 @@
-// The scored yard and dispatch rules. Five decisions, each scoring its options in minutes and taking the
-// cheapest: which blocks a vessel call gets (yard template), which slot a discharged box goes to, which
-// truck an RTG serves next, which quay crane a free truck works for next, and which of the boxes that fit the
-// next slot of the load plan it fetches. The seven parameters (params.ts) are the only things to tune; the
-// limits below are safety rules and stay fixed.
+// The scored rules for yard planning, equipment control and vessel planning. Each decision lists its options,
+// adds up their penalty points and takes the lowest: which block and stack a discharged box goes to, which quay
+// crane a free truck works for next, which truck an RTG serves next, and which box fills the next slot of the
+// load plan. The settings (params.ts) are the only things to tune; the limits below are safety rules and stay fixed.
 //
-// Every decision that uses parameters is also re-scored with each of its parameters switched off, halved and doubled, to
-// measure how much each one steers what happens (influence()).
+// Every decision is also re-scored with each of its settings switched off, halved and doubled, to measure how
+// much each one steers what happens (influence()).
 
+import { WEIGHT_RANK } from './cargo.ts';
 import { bayX, pathLength, route } from './layout.ts';
 import { PARAMS, type ParamKey, type Params } from './params.ts';
 import type { Rng } from './config.ts';
-import type { StackYard } from './stacks.ts';
+import type { StackFit, StackYard } from './stacks.ts';
 import type { Terminal } from './terminal.ts';
-import type { Block, QC, RTG, Truck, Visit, WorkOrder } from './model.ts';
+import type { Block, Container, QC, RTG, Truck, Visit, WorkOrder } from './model.ts';
 
 /** A truck that has waited this long is served next, whatever the score. */
 const MAX_TRUCK_WAIT_MIN = 25;
-/** Blocks fuller than this take no boxes; over FILL_SOFT they cost more and more. */
+/** Blocks fuller than this take no boxes. */
 const FILL_MAX = 0.97;
-const FILL_SOFT = 0.85;
-/** Minutes of RTG work per truck ahead, and for an RTG that has to change block first. */
-const RTG_JOB_MIN = 2.5;
-const RTG_AWAY_MIN = 3;
-/** Minutes a crane's need for a truck drops with each truck it already has. */
-const TRUCK_STEP_MIN = 1.5;
-/** A crane never gets more than this many trucks above the target. */
-const TRUCK_SLACK = 3;
+/** Seconds of RTG work per job ahead, when a box to load is chosen. */
+const RTG_JOB_S = 150;
+/** Jobs a broken-down RTG counts as having ahead. */
+const BROKEN_JOBS = 4;
+/** Bonus for a quay crane below its minimum of trucks. */
+const BELOW_MIN = 900;
 const MIN_HOME_BLOCKS = 3;
+/** Stacks across a vessel's deck: a slot of the load plan rests on the one this many earlier in its bay. */
+export const ACROSS = 10;
+/** Yard slots are re-scored for influence on one decision in this many: it is by far the biggest choice. */
+const SLOT_SAMPLE = 5;
+
+const fullness = (f: number): number => (f > 0.95 ? 3 : f > 0.85 ? 2 : f > 0.75 ? 1 : 0);
+/** What switching a setting off means where that is not zero. */
+const OFF: Partial<Params> = { maxTrucks: Infinity, loadWindow: Infinity };
 
 export interface Influence {
   /** Decisions with a real choice in the window that this parameter took part in. */
@@ -42,6 +48,8 @@ interface Count {
   off: number;
   vary: number;
 }
+
+const YARD_KEYS = PARAMS.filter((p) => p.group === 'yard').map((p) => p.key);
 
 const argmin = (n: number, cost: (i: number) => number): number => {
   let best = -1;
@@ -64,7 +72,14 @@ export class Policy {
   private sim: Terminal;
   private stacks: StackYard;
   private rng: Rng;
-  /** Blocks ranked for each outbound call; the first homeCount() of them are its home blocks. */
+  private slotCount = 0;
+  /** Boxes given a slot on board, and whether each sits on one lighter by more than the tolerance in force. */
+  readonly stowed: { at: number; inverted: boolean }[] = [];
+  /** Weight in each slot of the load plan, by vessel call and bay. */
+  private onBoard = new Map<string, number[]>();
+  /** Block each quay crane's last load box came from. */
+  private lastBlock = new Map<string, Block>();
+  /** Blocks ranked for each outbound call; the first homeCount() of them are allocated to it. */
   private ranked = new Map<string, Block[]>();
   private lastMove = new Map<string, { from: string; at: number }>();
   /** Influence counts per hour of simulated time. */
@@ -74,21 +89,22 @@ export class Policy {
     this.sim = sim;
     this.stacks = stacks;
     this.params = { ...params };
+    stacks.weights = this.params;
     this.rng = rng;
   }
 
   // ---------------------------------------------------------------- how much each parameter steers
 
   /** Count one decision: `pick` gives the option chosen under a set of values. */
-  private count(keys: ParamKey[], chosen: number, pick: (p: Params, off: ParamKey | null) => number): void {
+  private count(keys: ParamKey[], chosen: number, pick: (p: Params) => number): void {
     const h = Math.floor(this.sim.now / 3600);
     let row = this.hours.get(h);
     if (!row) this.hours.set(h, (row = Object.fromEntries(PARAMS.map((p) => [p.key, { n: 0, off: 0, vary: 0 }])) as Record<ParamKey, Count>));
     for (const k of keys) {
       const c = row[k];
       c.n++;
-      if (pick(this.params, k) !== chosen) c.off++;
-      if (pick({ ...this.params, [k]: this.params[k] / 2 }, null) !== chosen || pick({ ...this.params, [k]: this.params[k] * 2 }, null) !== chosen) c.vary++;
+      if (pick({ ...this.params, [k]: OFF[k] ?? 0 }) !== chosen) c.off++;
+      if (pick({ ...this.params, [k]: this.params[k] / 2 }) !== chosen || pick({ ...this.params, [k]: this.params[k] * 2 }) !== chosen) c.vary++;
     }
   }
 
@@ -105,13 +121,14 @@ export class Policy {
     return { decisions: sum.n, steers: sum.n ? sum.off / sum.n : 0, sensitive: sum.n ? sum.vary / sum.n : 0 };
   }
 
-  // ---------------------------------------------------------------- 1. yard template
+  // ---------------------------------------------------------------- 1. yard planning: allocation
 
   private fill(b: Block): number {
     return b.bayCount.reduce((a, c) => a + c, 0) / (b.capacityPerBay * b.geom.bays);
   }
 
   private homeCount(v: Visit, boxesPerBlock: number): number {
+    if (!boxesPerBlock) return Infinity;
     return Math.max(MIN_HOME_BLOCKS, Math.ceil(v.outbound.length / boxesPerBlock));
   }
 
@@ -143,12 +160,12 @@ export class Policy {
     return out;
   }
 
-  /** The home blocks of an outbound call under the current values. */
+  /** The blocks allocated to an outbound call under the current values. */
   homeBlocks(id: string): Block[] {
     return this.rank(id).slice(0, this.homeCount(this.sim.callById.get(id)!, this.params.boxesPerBlock));
   }
 
-  // ---------------------------------------------------------------- 2. slot choice
+  // ---------------------------------------------------------------- 2. yard planning: block and stack
 
   chooseSlot(t: Truck, o: WorkOrder): { block: Block; bay: number } | null {
     const sim = this.sim;
@@ -156,43 +173,63 @@ export class Policy {
     const box = o.container;
     const call = box.to ? sim.callById.get(box.to)! : null;
     const ranked = call ? this.rank(call.id) : [];
-    const coming = new Map<Block, number>();
-    for (const x of sim.trucks) if (x.state === 'driving' && x.carrying?.block) coming.set(x.carrying.block, (coming.get(x.carrying.block) ?? 0) + 1);
-    const opts: { block: Block; fixed: number; load: number; rank: number }[] = [];
+    const coming = new Map<RTG, number>();
+    for (const x of sim.trucks) {
+      const r = x.state === 'driving' ? x.carrying?.block?.rtg : null;
+      if (r) coming.set(r, (coming.get(r) ?? 0) + 1);
+    }
+    const fits = this.stacks.fits(box);
+    const opts: { block: Block; bay: number; tie: number; fit: StackFit; jobs: number; change: number; full: number; hm: number; rank: number }[] = [];
     for (const b of sim.blocks) {
-      const noise = this.rng.next() * 0.5;
       const f = this.fill(b);
       if (f >= FILL_MAX || !b.rtg || sim.isClosed(b)) continue;
-      const drive = pathLength(route(sim.layout, p, { x: b.geom.x0 + b.geom.length / 2, y: b.geom.laneY })) / sim.cfg.truckSpeed / 60;
-      const ahead = b.rtg.queue.length + (coming.get(b) ?? 0) + (b.rtg.state === 'broken' ? 4 : 0);
-      opts.push({ block: b, fixed: drive + noise + Math.max(0, f - FILL_SOFT) * 60, load: ahead * RTG_JOB_MIN + (b.rtg.block !== b ? RTG_AWAY_MIN : 0), rank: ranked.indexOf(b) });
+      const block = {
+        block: b,
+        jobs: b.rtg.queue.length + (coming.get(b.rtg) ?? 0) + (b.rtg.state === 'broken' ? BROKEN_JOBS : 0),
+        change: b.rtg.block !== b ? 1 : 0,
+        full: fullness(f),
+        hm: pathLength(route(sim.layout, p, { x: b.geom.x0 + b.geom.length / 2, y: b.geom.laneY })) / 100,
+        rank: ranked.indexOf(b) < 0 ? Infinity : ranked.indexOf(b),
+      };
+      // One option per kind of stack in the block: the emptiest bay that has it, give or take.
+      const kinds = new Map<number, (typeof opts)[number]>();
+      b.bayCount.forEach((n, bay) => {
+        if (n >= b.capacityPerBay) return;
+        const tie = n + this.rng.next() * 10;
+        for (const fit of fits(b, bay)) {
+          const known = kinds.get(fit.kind);
+          if (!known || tie < known.tie) kinds.set(fit.kind, { ...block, bay, tie, fit });
+        }
+      });
+      opts.push(...kinds.values());
     }
     if (!opts.length) return null;
-    const pick = (v: Params, off: ParamKey | null) => {
-      const homes = call ? this.homeCount(call, v.boxesPerBlock) : 0;
-      const template = call !== null && off !== 'boxesPerBlock' && off !== 'scatterMin';
-      const load = off === 'rtgLoadWeight' ? 0 : v.rtgLoadWeight;
-      return argmin(opts.length, (i) => opts[i].fixed + load * opts[i].load + (template && (opts[i].rank < 0 || opts[i].rank >= homes) ? v.scatterMin : 0));
+    const pick = (v: Params) => {
+      const homes = call ? this.homeCount(call, v.boxesPerBlock) : Infinity;
+      return argmin(opts.length, (i) => {
+        const x = opts[i];
+        return (
+          x.tie +
+          (call && homes < Infinity && x.rank >= homes ? v.outsideAllocation : 0) +
+          v.emptyStack * x.fit.empty +
+          v.weightStack * x.fit.weight +
+          v.mixedStack * x.fit.mixed +
+          v.rehandleStack * x.fit.rehandle +
+          v.rtgBusy * x.jobs +
+          v.rtgChange * x.change +
+          v.blockFull * x.full +
+          v.yardDistance * x.hm
+        );
+      });
     };
-    const i = pick(this.params, null);
-    if (opts.length > 1) this.count(call ? ['boxesPerBlock', 'scatterMin', 'rtgLoadWeight'] : ['rtgLoadWeight'], i, pick);
-    const block = opts[i].block;
-    // The bay: where the box finds the best stack, a little emptier ones first.
-    let bay = -1;
-    let best = Infinity;
-    block.bayCount.forEach((n, k) => {
-      if (n >= block.capacityPerBay) return;
-      const cost = 4 * this.stacks.bayCost(block, k, box) + n / 10 + this.rng.next() * 0.3;
-      if (cost < best) {
-        best = cost;
-        bay = k;
-      }
-    });
+    const i = pick(this.params);
+    if (opts.length > 1 && this.slotCount++ % SLOT_SAMPLE === 0) this.count(YARD_KEYS, i, pick);
+    const { block, bay } = opts[i];
     block.bayCount[bay]++;
     return { block, bay };
   }
 
-  // ---------------------------------------------------------------- 3. RTG next job
+  // ---------------------------------------------------------------- 3. equipment control: RTG job list
 
   /** Index in the RTG's queue of the truck to serve next. */
   chooseTruck(rtg: RTG): number {
@@ -200,41 +237,55 @@ export class Policy {
     const x = sim.posOf(rtg).x;
     const opts = rtg.queue.map((r) => {
       const wait = (sim.now - r.at) / 60;
+      const load = r.kind === 'pick';
       return {
-        travel: Math.abs(bayX(r.block.geom, r.bay) - x) / sim.cfg.rtgSpeed / 60 + (r.block !== rtg.block ? sim.cfg.rtgBlockChangeS / 60 : 0) - (wait > MAX_TRUCK_WAIT_MIN ? 1000 : 0),
+        travel: Math.abs(bayX(r.block.geom, r.bay) - x) / sim.cfg.rtgSpeed - (wait > MAX_TRUCK_WAIT_MIN ? 1e6 : 0),
+        change: r.block !== rtg.block ? 1 : 0,
         wait,
-        urgent: r.order.qc.state === 'waiting' ? (r.kind === 'pick' ? 2 : 1) : 0,
+        load: load ? 1 : 0,
+        // A box further down the load sequence than the crane may take does not get it going again.
+        starved: r.order.qc.state === 'waiting' && (!load || this.earlier(r.order) < this.params.loadWindow) ? 1 : 0,
       };
     });
-    const pick = (v: Params, off: ParamKey | null) =>
-      argmin(opts.length, (i) => opts[i].travel - (off === 'waitWeight' ? 0 : v.waitWeight * opts[i].wait) - (off === 'urgencyMin' ? 0 : v.urgencyMin * opts[i].urgent));
-    const i = pick(this.params, null);
-    if (opts.length > 1) this.count(['waitWeight', 'urgencyMin'], i, pick);
+    const pick = (v: Params) =>
+      argmin(opts.length, (i) => opts[i].travel + v.blockChange * opts[i].change - v.truckWait * opts[i].wait - v.qcWaiting * opts[i].starved - v.loadPriority * opts[i].load);
+    const i = pick(this.params);
+    if (opts.length > 1) this.count(['truckWait', 'qcWaiting', 'blockChange', 'loadPriority'], i, pick);
     return i;
   }
 
-  // ---------------------------------------------------------------- 4. truck next job
+  // ---------------------------------------------------------------- 4. equipment control: truck dispatch
 
   /** A free truck joins the quay crane that needs it most. Trucks already on their way to a crane count for it. */
   assignTruck(t: Truck): void {
     if (t.carrying) return;
     const sim = this.sim;
     const x = sim.posOf(t).x;
-    const opts: { qc: QC; drive: number; have: number; stay: number }[] = [];
+    const opts: { qc: QC; drive: number; have: number; stay: number; load: number }[] = [];
     for (const q of sim.qcs) {
       if (!q.visit || q.done || q.visit.state !== 'berthed' || q.outOfService || q.leaving) continue;
-      if (!sim.needsEmptyTrucks(q) && !q.loadPending.some((o) => o.container.loc === 'yard' && !o.container.reserved)) continue;
+      const empty = sim.needsEmptyTrucks(q);
+      if (!empty && !q.loadPending.some((o) => this.ready(o))) continue;
       const have = q.trucks.filter((y) => y !== t && !y.crewOff && y.state !== 'broken' && y.state !== 'refuel').length;
-      opts.push({ qc: q, drive: Math.abs(q.homeX - x) / sim.cfg.truckSpeed / 60, have, stay: q === t.qc ? 0.5 : 0 });
+      opts.push({ qc: q, drive: Math.abs(q.homeX - x) / sim.cfg.truckSpeed / 60, have, stay: q === t.qc ? 30 : 0, load: empty ? 0 : 1 });
     }
     if (!opts.length) return;
-    const over = (i: number, target: number) => opts[i].have >= target + TRUCK_SLACK;
-    const pick = (v: Params, off: ParamKey | null) =>
-      argmin(opts.length, (i) => (off === 'emptyDriveWeight' ? 0 : v.emptyDriveWeight * opts[i].drive) + TRUCK_STEP_MIN * opts[i].have - opts[i].stay + (off !== 'targetTrucks' && over(i, v.targetTrucks) ? 1000 : 0));
-    const i = pick(this.params, null);
-    if (opts.length > 1) this.count(['targetTrucks', 'emptyDriveWeight'], i, pick);
+    // With n trucks feeding it at the push rate, a crane needs this one n moves from now.
+    const pick = (v: Params) =>
+      argmin(
+        opts.length,
+        (i) =>
+          v.emptyTravel * opts[i].drive +
+          (v.pushRate ? (3600 / v.pushRate) * opts[i].have : 0) -
+          v.loadPriority * opts[i].load -
+          opts[i].stay -
+          (opts[i].have < v.minTrucks ? BELOW_MIN : 0) +
+          (opts[i].have >= v.maxTrucks ? 1e6 : 0),
+      );
+    const i = pick(this.params);
+    if (opts.length > 1) this.count(['pushRate', 'minTrucks', 'maxTrucks', 'emptyTravel', 'loadPriority'], i, pick);
     const to = opts[i].qc;
-    if (to === t.qc || over(i, this.params.targetTrucks)) return;
+    if (to === t.qc || opts[i].have >= this.params.maxTrucks) return;
     const last = this.lastMove.get(t.id);
     if (last && last.from === to.id && sim.now - last.at < 1800) this.reversals++;
     this.lastMove.set(t.id, { from: t.qc.id, at: sim.now });
@@ -245,7 +296,7 @@ export class Policy {
     to.trucks.push(t);
   }
 
-  // ---------------------------------------------------------------- 5. box to fetch
+  // ---------------------------------------------------------------- 5. vessel planning: box for the next slot
 
   /** Whether a load box can be fetched now. */
   private ready(o: WorkOrder): boolean {
@@ -253,14 +304,23 @@ export class Policy {
     return c.loc === 'yard' && !c.reserved && !this.sim.isClosed(c.block);
   }
 
+  private bayWeights(c: Container): number[] {
+    const k = `${c.to}/${c.vesselBay}`;
+    let w = this.onBoard.get(k);
+    if (!w) this.onBoard.set(k, (w = []));
+    return w;
+  }
+
   /**
-   * Which load order to fetch for the next slot of the load plan, `next` in the QC's list. Only boxes that are
-   * interchangeable there count: same vessel (all of the list), port and weight class. The cheapest wins, by
-   * the wait at its RTG, the boxes on top of it and the drive to the QC. A tie keeps the planned box.
+   * Which load order to fetch for the next slot of the load plan, `next` in the QC's list. Any box for the same
+   * vessel (all of the list) and port may go there. The lowest total of penalties wins: rehandles, RTG wait and
+   * block change, repeated block, drive, and how far its weight is from the plan and from the box below.
+   * The two boxes trade places, so the plan keeps its sequence.
    */
   chooseBox(qc: QC, next: number): number {
     const sim = this.sim;
     const plan = qc.loadPending[next].container;
+    const below = this.bayWeights(plan)[plan.slot - ACROSS];
     const coming = new Map<RTG, number>();
     for (const t of sim.trucks) {
       if (t.state !== 'driving') continue;
@@ -268,24 +328,70 @@ export class Policy {
       if (b?.rtg) coming.set(b.rtg, (coming.get(b.rtg) ?? 0) + 1);
     }
     const x = sim.posOf(qc).x;
-    const cost = (o: WorkOrder) => {
+    const last = this.lastBlock.get(qc.id);
+    const opts: { at: number; digs: number; wait: number; change: number; same: number; hm: number; classes: number; over: number }[] = [];
+    const add = (o: WorkOrder, at: number) => {
       const c = o.container;
       const b = c.block!;
       const r = b.rtg!;
-      const ahead = r.queue.length + (r.busy ? 1 : 0) + (coming.get(r) ?? 0) + (r.state === 'broken' ? 4 : 0);
-      const dig = (this.stacks.digs(b, c.bay, c) * sim.cfg.cargo.rehandleS) / 60;
-      return ahead * RTG_JOB_MIN + (r.block !== b ? RTG_AWAY_MIN : 0) + dig + Math.abs(bayX(b.geom, c.bay) - x) / sim.cfg.truckSpeed / 60;
+      const jobs = r.queue.length + (r.busy ? 1 : 0) + (coming.get(r) ?? 0) + (r.state === 'broken' ? BROKEN_JOBS : 0);
+      opts.push({
+        at,
+        digs: this.stacks.digs(b, c.bay, c),
+        wait: jobs * RTG_JOB_S,
+        change: r.block !== b ? 1 : 0,
+        same: last === b ? 1 : 0,
+        hm: Math.abs(bayX(b.geom, c.bay) - x) / 100,
+        classes: Math.abs(WEIGHT_RANK[c.weightClass] - WEIGHT_RANK[plan.planClass]),
+        over: below === undefined ? -Infinity : c.weightT - below,
+      });
     };
-    let best = next;
-    let least = cost(qc.loadPending[next]);
+    // The planned box comes first, so a tie keeps it.
+    add(qc.loadPending[next], next);
     qc.loadPending.forEach((o, i) => {
-      if (i === next || o.container.pod !== plan.pod || o.container.weightClass !== plan.weightClass || !this.ready(o)) return;
-      const v = cost(o);
-      if (v < least) {
-        least = v;
-        best = i;
-      }
+      if (i !== next && o.container.pod === plan.pod && this.ready(o)) add(o, i);
     });
-    return best;
+    const pick = (v: Params) =>
+      argmin(opts.length, (i) => {
+        const o = opts[i];
+        return (
+          v.yardShift * o.digs +
+          (v.rtgDelay / 100) * o.wait +
+          v.rtgMove * o.change +
+          v.sameBlock * o.same +
+          v.quayDistance * o.hm +
+          v.stowWeight * o.classes +
+          (o.over > v.weightTolerance ? v.weightInversion : 0)
+        );
+      });
+    const i = pick(this.params);
+    if (opts.length > 1) this.count(['yardShift', 'rtgDelay', 'rtgMove', 'sameBlock', 'quayDistance', 'stowWeight', 'weightInversion', 'weightTolerance'], i, pick);
+    this.stowed.push({ at: sim.now, inverted: opts[i].over > this.params.weightTolerance });
+    const chosen = qc.loadPending[opts[i].at].container;
+    this.bayWeights(plan)[plan.slot] = chosen.weightT;
+    this.lastBlock.set(qc.id, chosen.block!);
+    return opts[i].at;
+  }
+
+  // ---------------------------------------------------------------- 6. vessel planning: load sequence
+
+  /** Boxes earlier in the quay crane's load sequence that are on their way on a working truck. */
+  private earlier(o: WorkOrder): number {
+    let n = 0;
+    for (const t of this.sim.trucks) if (t.order && t.order !== o && t.order.kind === 'load' && t.order.qc === o.qc && t.order.seq < o.seq && t.state !== 'broken' && !t.crewOff) n++;
+    return n;
+  }
+
+  /** The queued truck whose box the quay crane loads next, or the truck it has to wait for. */
+  nextLoad(qc: QC): { take: Truck | null; waitFor: Truck | null } {
+    const queue = qc.truckQueue.filter((x) => x.carrying && x.order);
+    const before = queue.map((t) => this.earlier(t.order!));
+    const pick = (v: Params) => before.findIndex((n) => n < v.loadWindow);
+    const i = pick(this.params);
+    if (queue.length) this.count(['loadWindow'], i, pick);
+    if (i >= 0) return { take: queue[i], waitFor: null };
+    let first: Truck | null = null;
+    if (queue.length) for (const t of this.sim.trucks) if (t.order?.kind === 'load' && t.order.qc === qc && t.state !== 'broken' && !t.crewOff && (!first || t.order.seq < first.order!.seq)) first = t;
+    return { take: null, waitFor: first };
   }
 }
