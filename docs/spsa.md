@@ -53,3 +53,22 @@ To go back, set `start` in `src/sim/params.ts` to the previous values:
 | RTG in another block (vessel) | 180 | 160 | points |
 | Same block in a row (vessel) | 30 | 140 | points |
 | Distance to QC (vessel) | 15 | 2 | points / 100 m |
+
+## Three targets, one at a time (30 December)
+
+Same five starts, but SPSA sees one target only (`--target waiting | mph | missed`). Each row is the average of the
+five end points, on eight new seeds (801 to 808).
+
+| Tuned for | Waiting and idle | QC moves/h | Missed boxes | Late vessels | On a lighter box |
+| --- | --- | --- | --- | --- | --- |
+| Start values | 58% | 24.3 | 61 | 21% | 2.0% |
+| Least waiting and idle (`spsa-waiting.json`) | 52% | 22.8 | 84 | 37% | 5.9% |
+| Moves per hour (`spsa-mph.json`) | 59% | 24.6 | 62 | 21% | 6.8% |
+| Missed boxes (`spsa-missed.json`) | 58% | 24.5 | 62 | 22% | 3.8% |
+
+- Least waiting swaps RTG idle time for RTG driving (700 to 1,373 h). RTG working time stays the same.
+- Fewer crews with the same cargo (seeds 801 to 804): 10% fewer drivers costs almost nothing, 30% fewer lowers waiting
+  from 55% to 50% but late vessels go from 19% to 58%. With `overlap`, 10% fewer already doubles late vessels.
+- To compare crews, change `crews`, not `trucksPerQc`: another fleet size shifts the random numbers and so the cargo.
+- Suggested score, not used for tuning yet, lower is better: unproductive crew hours per 1,000 moves (QC waiting,
+  RTG idle or driving, truck waiting or idle) + % of vessels leaving late + missed boxes / 10.
