@@ -18,7 +18,8 @@
     "stores": "node --experimental-strip-types --no-warnings scripts/build-stores.ts 3",
     "stores:day": "node --experimental-strip-types --no-warnings scripts/build-stores.ts 1 dir grounded demo-day",
     "score": "node --experimental-strip-types --no-warnings scripts/score.ts 20 2",
-    "spsa": "node --experimental-strip-types --no-warnings scripts/spsa.ts"
+    "spsa": "node --experimental-strip-types --no-warnings scripts/spsa.ts",
+    "spsa:book": "node --experimental-strip-types --no-warnings scripts/spsa-book.ts"
   },
   "devDependencies": {
     "@types/node": "22.10.2",
