@@ -10,6 +10,8 @@
 //   missed    boxes that miss their vessel
 //   combined  unproductive crew hours per 1,000 moves + % of vessels leaving late + missed boxes / 10
 //             + 10 for every % of boxes on a lighter one above 3%
+//             SPSA sees its logarithm: a set that collapses scores up to ten times worse, and would otherwise set the
+//             size of all later moves. The order of any two results stays the same.
 //   crews     the combined score, with truck drivers (60 to 100%) and RTG crews (50 to 100%) as two more dials
 // a is set for each target from its own trial gradients, so that its unit does not matter. c is 0.30 of a dial for all.
 
@@ -47,8 +49,8 @@ const LOSS: Record<string, (r: Result) => number> = {
   waiting: (r) => (100 * (r.wait.QC + r.idle.QC + r.wait.RTG + r.idle.RTG + r.wait.TRUCK + r.idle.TRUCK)) / 3,
   mph: (r) => -r.mph,
   missed: (r) => r.rolled,
-  combined,
-  crews: combined,
+  combined: (r) => Math.log(combined(r)),
+  crews: (r) => Math.log(combined(r)),
 };
 const loss = LOSS[TARGET];
 
@@ -167,7 +169,7 @@ async function tune(): Promise<void> {
     r.at = CHECKED;
     r.other = CHECKED.map((_, i) => out.slice(i * 4, i * 4 + 4));
     save(file, data);
-    say(`start ${s + 1} loss on the testing terminals ${r.other.map((x) => mean(x.map(loss)).toFixed(1)).join(' ')}`);
+    say(`start ${s + 1} loss on the testing terminals ${r.other.map((x) => mean(x.map(loss)).toFixed(2)).join(' ')}`);
   }));
 }
 
