@@ -20,17 +20,20 @@ import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { PARAMS, startParams, type Params } from '../src/sim/params.ts';
 import { scenarioConfig } from '../src/sim/scenarios.ts';
 import type { EqKind } from '../src/sim/model.ts';
+import type { SimConfig } from '../src/sim/config.ts';
 import { Terminal } from '../src/sim/terminal.ts';
 import { score } from '../src/sim/tuning.ts';
 
 const DAY = 86400;
-interface Job { p: Params; seed: number; ops: number }
+interface Job { p: Params; seed: number; ops: number; level?: string; crews?: SimConfig['crews'] }
 interface Result {
   mph: number; rolled: number; digs: number; inv: number;
   /** Shares of crewed time spent waiting for something, and with nothing to do. */
   wait: Record<EqKind, number>; idle: Record<EqKind, number>;
   /** Hours a vessel stayed past the length of its berth window, on average, and the share that did. */
   over: number; late: number; moves: number;
+  /** Hours of all machines of a kind in a state, such as "QC waiting". */
+  hours: Record<string, number>;
 }
 
 /** Settings are tuned as dials from 0 to 1 over the range the search tries. */
@@ -43,8 +46,8 @@ const toValue = (d: (typeof DIALS)[number], u: number) => (d.scale === 'log' ? d
 const toDial = (d: (typeof DIALS)[number], x: number) => (d.scale === 'log' ? Math.log(x / d.a) / Math.log(d.b / d.a) : d.scale === 'square' ? Math.sqrt(x / d.b) : (x - d.a) / (d.b - d.a));
 const toParams = (u: number[]): Params => ({ ...startParams(), ...Object.fromEntries(DIALS.map((d, i) => [d.key, toValue(d, u[i])])) });
 
-function simulate({ p, seed, ops }: Job): Result {
-  const sim = new Terminal({ ...scenarioConfig('grounded', seed, 2), opsSeed: ops, policy: { rules: 'scored', stacks: true, start: p, changes: [] } });
+function simulate({ p, seed, ops, level = 'grounded', crews }: Job): Result {
+  const sim = new Terminal({ ...scenarioConfig(level, seed, 2), ...(crews && { crews }), opsSeed: ops, policy: { rules: 'scored', stacks: true, start: p, changes: [] } });
   // Neither what steers decisions nor the slow-order alarms change what happens, and a run is faster without them.
   sim.policy!.measure = false;
   Object.assign(sim, { scheduleOrderAlarm: () => {} });
@@ -55,11 +58,13 @@ function simulate({ p, seed, ops }: Job): Result {
   const wait = { QC: 0, RTG: 0, TRUCK: 0 };
   const idle = { QC: 0, RTG: 0, TRUCK: 0 };
   const crewed = { QC: 0, RTG: 0, TRUCK: 0 };
+  const hours: Record<string, number> = {};
   for (const eq of [...sim.qcs, ...sim.rtgs, ...sim.trucks]) {
     for (const a of sim.eqActivity.get(eq.id) ?? []) {
       const s = Math.min(a.end ?? sim.now, sim.now) - Math.max(a.start, from);
       // Broken, refuelling, handover and no crew are not up to the rules. A quay crane has a gang only with a vessel.
       if (s <= 0 || !['working', 'driving', 'waiting', 'idle'].includes(a.state)) continue;
+      hours[`${eq.kind} ${a.state}`] = (hours[`${eq.kind} ${a.state}`] ?? 0) + s / 3600;
       if (eq.kind === 'QC' && a.state === 'idle' && a.reason !== 'vessel finished') continue;
       crewed[eq.kind] += s;
       if (a.state === 'waiting') wait[eq.kind] += s;
@@ -72,6 +77,7 @@ function simulate({ p, seed, ops }: Job): Result {
   return {
     mph: r(s.mph), rolled: s.rolled, digs: r(s.digsPerPick), inv: r(s.inversions), wait: share(wait), idle: share(idle),
     over: r(mean(over)), late: r(over.filter((h) => h > 0).length / over.length), moves: s.moves,
+    hours: Object.fromEntries(Object.entries(hours).map(([k, h]) => [k, Math.round(h * 10) / 10])),
   };
 }
 
