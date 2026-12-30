@@ -72,3 +72,19 @@ five end points, on eight new seeds (801 to 808).
 - To compare crews, change `crews`, not `trucksPerQc`: another fleet size shifts the random numbers and so the cargo.
 - Suggested score, not used for tuning yet, lower is better: unproductive crew hours per 1,000 moves (QC waiting,
   RTG idle or driving, truck waiting or idle) + % of vessels leaving late + missed boxes / 10.
+
+## SPSA by the book (30 December)
+
+One pair per iteration, 80 iterations, the last iterate is the result (`scripts/spsa-book.ts`, `spsa-book.json`). Gains
+from Spall (1998): alpha 0.602, gamma 0.101, A 8, c 0.30 (spread of the score between runs that differ only in random
+events), a 0.088 (first moves of about 0.1 of a dial). Scores, average of the five starts:
+
+| Values | 4 testing seeds | 8 new seeds (`spsa-check.json`) | 8 new seeds, `overlap` |
+| --- | --- | --- | --- |
+| Original defaults | 22.6 | 22.3 | 19.4 |
+| Random starts | 20.7 | not run | not run |
+| 1 pair × 80 iterations | 23.4 | 23.0 | 20.4 |
+| 4 pairs × 20 iterations | 23.5 | 22.9 | not run |
+
+Averaging pairs is not needed: the same simulations give the same score. The start values stay as they are (23.2 on
+the 8 new seeds). About 22% of the nudged values hit the end of a dial, so a smaller c is worth a test.
