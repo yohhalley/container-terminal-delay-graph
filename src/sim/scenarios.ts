@@ -1,4 +1,4 @@
-// Three scenarios, each a set of changes to DEFAULT_CONFIG. The seed and blocks per RTG are chosen in the
+// Three traffic levels (called scenarios in the code and in ?scenario= links), each a set of changes to DEFAULT_CONFIG. The seed and blocks per RTG are chosen in the
 // app on top of them.
 
 import { DEFAULT_CONFIG, type SimConfig } from './config.ts';

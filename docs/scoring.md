@@ -1,10 +1,10 @@
 # Does the graph find the right root cause?
 
-The simulator knows exactly what went wrong; the graph is never told. This page measures how often the graph's delay trace names the disruption that really caused an alarm, over three scenarios and 20 seeds each, against two baselines that do not use the graph. Run it with `npm run score` (about 25 minutes, and as long again for the holdout; each run gets its own process); it writes every case to [scoring.json](scoring.json).
+The simulator knows exactly what went wrong; the graph is never told. This page measures how often the graph's delay trace names the disruption that really caused an alarm, over three traffic levels and 20 seeds each, against two baselines that do not use the graph. Run it with `npm run score` (about 25 minutes, and as long again for the holdout; each run gets its own process); it writes every case to [scoring.json](scoring.json).
 
 ## Method
 
-**Runs.** Each scenario (grounded, berth overlap, heavy disruption) with seeds 1 to 20, two simulated days each, blocks per RTG 2. The graph is filled the way the app fills it: the export writes only what a terminal operating system would log, every 30 simulated minutes, and the Cypher rules in `src/graph/infer.ts` infer who waited for whom.
+**Runs.** Each traffic level (grounded, berth overlap, heavy disruption) with seeds 1 to 20, two simulated days each, blocks per RTG 2. The graph is filled the way the app fills it: the export writes only what a terminal operating system would log, every 30 simulated minutes, and the Cypher rules in `src/graph/infer.ts` infer who waited for whom.
 
 **The answer key.** When an alarm fires, the simulator records its own chain of "waiting for" links from the alarm's machine to whatever is not waiting on anyone (`alarm.chain`), and it keeps every disruption it injected (`sim.disruptionLog()`). An alarm is scored when its chain ends at a disruption: a machine that was stopped right then (the stoppage it was in: breakdown, refuel, shift handover, no crew, jammed twistlock, weather), or a vessel more than an hour late. The other alarms end at a machine that was just busy (contention, not a disruption) and are counted but not scored. None of this reaches the graph.
 
@@ -27,7 +27,7 @@ The simulator knows exactly what went wrong; the graph is never told. This page 
 
 Re-run on 8 Dec 2026 on the single two-quay terminal (14 QCs, 70 trucks, 24 RTGs), after the follow-up review. Until then the scorer re-sorted the trace's root causes by minutes before taking the top one, so the 71% reported on 6 Dec measured a different first cause from the one the app shows (stoppages still going on come first). The scorer now keeps the app's order and checks that its top cause is the first one shown. That change alone moved top-1 from 71% to 85% (69% to 85% on the holdout); recall within 3 causes and precision do not depend on order and did not change. The follow-up review's other fixes (no-crew minutes clipped to their overlap) touch few alarms.
 
-Over 60 runs (3 scenarios × 20 seeds × 2 days), 37,392 alarms fired. 14,688 of them (39%) end at a disruption and are scored; the other 61% end at a machine that was just busy, and every percentage below is of the scored share. Median 4 ms per trace, 95th percentile 16 ms. The trace names 2.2 causes on average (never more than 3); precision 52%.
+Over 60 runs (3 traffic levels × 20 seeds × 2 days), 37,392 alarms fired. 14,688 of them (39%) end at a disruption and are scored; the other 61% end at a machine that was just busy, and every percentage below is of the scored share. Median 4 ms per trace, 95th percentile 16 ms. The trace names 2.2 causes on average (never more than 3); precision 52%.
 
 | | Alarms scored | Graph, live: top cause | Baseline: dependency walk | Baseline: nearest stopped machine | Baseline: most recent stoppage | Graph, live: within its 3 causes | Graph, after the shift: within its 3 causes |
 |---|---|---|---|---|---|---|---|
@@ -65,13 +65,13 @@ Over 60 runs (3 scenarios × 20 seeds × 2 days), 37,392 alarms fired. 14,688 of
 
 ## What the scoring changed
 
-The first run (one seed per scenario, 434 alarms) found these weak spots, and fixing them is what the scoring was for. The figures are from that run:
+The first run (one seed per traffic level, 434 alarms) found these weak spots, and fixing them is what the scoring was for. The figures are from that run:
 
 - **Vessel alarms** (23% found). The trace of a vessel-at-risk alarm started from the QCs that had made moves on the vessel in the last hour, so a QC that had broken down before making any was left out. It now starts from the QCs at the vessel's berth (and any other QC that worked it), slowest first: 100% on that run (59% over all 60 runs now that each vessel episode counts once, where the nearest-machine baseline gets 69%).
 - **Starved QCs** (63% found live, 4% after the shift). A QC waiting for a truck was linked to the truck that finally came. If a truck of its pool was broken down the whole time, the graph only said so while the wait was still open. A new rule, `pool truck down`, keeps that link once the wait is over.
 - **Alarm machine itself stopped**: 68% to 98%, as a consequence of the vessel fix.
 
-Over one seed per scenario these took the graph from 84% to 93% (live) and from 72% to 90% (after the shift), against 60% for the best baseline.
+Over one seed per traffic level these took the graph from 84% to 93% (live) and from 72% to 90% (after the shift), against 60% for the best baseline.
 
 ## Limits
 

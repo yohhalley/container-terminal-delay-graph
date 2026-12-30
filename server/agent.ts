@@ -459,7 +459,7 @@ Times are simulation seconds from Monday 00:00 of week 1 (day = floor(t / 86400)
 ${GRAPH_MODEL}
 
 Rules of the terminal:
-- Scenario: ${scenarioById(c.scenario).name}. ${scenarioById(c.scenario).description}
+- Traffic level: ${scenarioById(c.scenario).name}. ${scenarioById(c.scenario).description}
 - Terminal: ${TERMINAL_DESCRIPTION} QCs only move between berths of the same quay.
 - Discharge: QC lifts the box off the vessel, sets it on a truck, the truck drives to a yard block, an RTG stacks it. Load is the reverse: a truck is sent to the box's block, the RTG picks the box onto it, the truck drives to the QC, the QC puts it on the vessel.
 - ${sim.policy ? 'Trucks are one shared pool: each free truck goes to the QC that needs it most.' : `Each QC has ${c.trucksPerQc} trucks of its own.`} Each RTG serves ${c.blocksPerRtg} block(s); moving between blocks takes ${Math.round(c.rtgBlockChangeS / 60)} min.

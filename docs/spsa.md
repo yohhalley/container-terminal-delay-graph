@@ -2,10 +2,10 @@
 
 ## First round: moves per hour and boxes left behind
 
-`npm run spsa -- --inversions 0` tunes the 23 settings that may be tuned (`src/sim/params.ts`; the four stowage limits stay fixed) from five random starts, each on its own terminal seed. Raw results: `spsa.json`.
+`npm run spsa -- --inversions 0` tunes the 23 settings that may be tuned (`src/sim/params.ts`; the four stowage limits stay fixed) from five random starts, each on its own scenario (a seed: the vessel schedule, cargo and transshipment, and random events, on the same layout). Raw results: `spsa.json`.
 
 - Score: quay crane moves per hour over days 8 to 16, less 1 per 100 boxes left behind.
-- On eight terminals not used for tuning, the five end points scored 0.3 to 0.7 moves per hour above the start values (23.9). The average of the five scored 0.6 above.
+- On eight scenarios not used for tuning, the five end points scored 0.3 to 0.7 moves per hour above the start values (23.9). The average of the five scored 0.6 above.
 - The score does not see weight inversions. Boxes loaded onto a lighter one: 3.5% with the start values, 5.6% with the average, 2.4% to 9.9% with single end points.
 - These results were not adopted, because the share of boxes on lighter ones rose.
 
@@ -13,18 +13,18 @@
 
 `npm run spsa` uses the same five starts, and the score also loses 1 for every 2.5% of boxes loaded onto one that is lighter by more than the tolerance. Raw results: `spsa-weight.json`. The average of the five end points, rounded, is now the start value of each setting in `src/sim/params.ts`.
 
-Checked on eight more terminals (seeds 701 to 708), none used before, days 8 to 16:
+Checked on eight more scenarios (seeds 701 to 708), none used before, days 8 to 16:
 
 | | Previous start values | New start values | Average of the first round |
 |---|---|---|---|
-| QC moves per hour, default | 23.8 | 24.3 | 24.5 |
+| QC moves per hour, normal traffic | 23.8 | 24.3 | 24.5 |
 | QC moves per hour, berth overlap | 23.2 | 23.6 | 24.1 |
-| Loaded onto a lighter box, default | 3.4% | 1.9% | 5.4% |
+| Loaded onto a lighter box, normal traffic | 3.4% | 1.9% | 5.4% |
 | Loaded onto a lighter box, berth overlap | 3.2% | 1.8% | 5.4% |
-| Boxes left behind, default | 39 | 37 | 37 |
+| Boxes left behind, normal traffic | 39 | 37 | 37 |
 | Boxes left behind, berth overlap | 254 | 251 | 264 |
 
-The gain in the default scenario is 0.5 ± 0.1 (standard error), and with berth overlap 0.4 ± 0.2.
+The gain with normal traffic (`grounded`) is 0.5 ± 0.1 (standard error), and with berth overlap 0.4 ± 0.2.
 
 To go back, set `start` in `src/sim/params.ts` to the previous values:
 

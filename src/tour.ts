@@ -27,7 +27,7 @@ const STEPS: Step[] = [
   {
     at: ['controls'],
     title: 'Run the terminal',
-    body: 'Play or pause (space), change the speed, scenario and seed. <b>Seed 7</b> on <b>Grounded</b> is the demo run, and <b>Restart</b> replays the same week.',
+    body: 'Play or pause (space), change the speed, traffic level and seed. <b>Seed 7</b> on <b>Grounded</b> is the demo run, and <b>Restart</b> replays the same week.',
   },
   {
     at: ['map'],
