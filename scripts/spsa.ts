@@ -13,12 +13,6 @@
 // spend waiting or idle, the three shares averaged), mph, or missed (boxes left behind). The default is the score above.
 // Every run records all of them, so each target can be judged on the others.
 // Checks use luck and terminals that tuning never saw.
-//
-// --book runs plain SPSA as published: one mirrored pair per step, 80 steps unless --steps says otherwise, and the last
-// step is the answer. The gains follow Spall's guidelines (gainsSPSA, https://www.jhuapl.edu/ISSO/PDF-txt/Txt-Cp7/gainsSPSA.txt):
-// alpha 0.602, gamma 0.101, A a tenth of the steps, c near the spread of the score between runs that differ only in luck
-// (0.1 to 0.3 here), and a such that the first moves are about --move (0.1) of a dial. SLOPE is the average size of the
-// first slopes in docs/spsa.json. Pair number n has the same coins and luck as pair number n of the default run.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -108,30 +102,26 @@ async function main(): Promise<void> {
   const arg = (name: string, or: string) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : or);
   const file = arg('out', 'docs/spsa.json');
   const STARTS = Number(arg('starts', '5'));
-  const BOOK = process.argv.includes('--book');
-  const STEPS = Number(arg('steps', BOOK ? '80' : '20'));
-  const PAIRS = BOOK ? 1 : 4;
-  const [ALPHA, GAMMA, C, SLOPE] = [0.602, 0.101, 0.15, 5.155];
-  const A = BOOK ? STEPS / 10 : 3;
-  const GAIN = BOOK ? (Number(arg('move', '0.1')) * (A + 1) ** ALPHA) / SLOPE : 0.1 * 4 ** ALPHA;
+  const STEPS = Number(arg('steps', '20'));
+  const PAIRS = 4;
   const workers = Array.from({ length: Number(arg('workers', String(Math.max(1, availableParallelism() - 2)))) }, () => new Worker(new URL(import.meta.url)));
-  const free = [...workers];
-  const queue: ((w: Worker) => void)[] = [];
-  const run = (jobs: Job[]): Promise<Result[]> =>
-    Promise.all(
-      jobs.map(async (job) => {
-        const w = free.pop() ?? (await new Promise<Worker>((resolve) => queue.push(resolve)));
-        const r = await new Promise<Result>((resolve, reject) => {
-          w.once('error', reject);
-          w.once('message', (r) => (w.removeListener('error', reject), resolve(r)));
-          w.postMessage(job);
-        });
-        const waiting = queue.shift();
-        if (waiting) waiting(w);
-        else free.push(w);
-        return r;
+  const run = async (jobs: Job[]): Promise<Result[]> => {
+    const out: Result[] = [];
+    let next = 0;
+    await Promise.all(
+      workers.map(async (w) => {
+        while (next < jobs.length) {
+          const i = next++;
+          out[i] = await new Promise((resolve, reject) => {
+            w.once('error', reject);
+            w.once('message', (r) => (w.removeListener('error', reject), resolve(r)));
+            w.postMessage(jobs[i]);
+          });
+        }
       }),
     );
+    return out;
+  };
 
   const HELD_OUT = [61, 73, 88, 97];
   const LUCK = [901, 902, 903, 904];
@@ -157,14 +147,14 @@ async function main(): Promise<void> {
     save();
     say(`start values: ${data.start.own.map((x) => mean(x.map(goal)).toFixed(1)).join(' ')}, held out ${mean(data.start.other.map(goal)).toFixed(1)}`);
   }
-  const tune = async (s: number) => {
+  for (let s = 0; s < STARTS; s++) {
     const { seed, u: first } = starts[s];
     const r = (data.runs[s] ??= { seed, path: [first], steps: [] });
     const rnd = random(7000 + s);
     for (let k = 0; k < STEPS; k++) {
       const u = r.path[k];
-      const c = C / (k + 1) ** GAMMA;
-      const a = GAIN / (k + 1 + A) ** ALPHA;
+      const c = 0.15 / (k + 1) ** 0.101;
+      const a = 0.1 * (4 / (k + 4)) ** 0.602;
       const signs = Array.from({ length: PAIRS }, () => DIALS.map(() => (rnd() < 0.5 ? -1 : 1)));
       if (k < r.steps.length) continue;
       const at = signs.flatMap((d) => [1, -1].map((g) => u.map((x, i) => clamp(x + g * c * d[i]))));
@@ -172,7 +162,7 @@ async function main(): Promise<void> {
       const slope = DIALS.map((_, i) =>
         mean(
           signs.map((_, j) => {
-            const span = BOOK ? 2 * c * signs[j][i] : at[2 * j][i] - at[2 * j + 1][i];
+            const span = at[2 * j][i] - at[2 * j + 1][i];
             return Math.abs(span) < 1e-6 ? 0 : (goal(results[2 * j]) - goal(results[2 * j + 1])) / span;
           }),
         ),
@@ -183,8 +173,8 @@ async function main(): Promise<void> {
       say(`start ${s + 1} (terminal ${seed}) step ${k + 1}: ${mean(results.map((x) => x.mph)).toFixed(2)} moves/h, ${mean(results.map((x) => x.rolled)).toFixed(0)} left behind`);
     }
     if (!r.other) {
-      // By the book the last step is the end point. Otherwise it is the average of the last five, which evens out the last jumps.
-      r.final = BOOK ? r.path[STEPS] : DIALS.map((_, i) => mean(r.path.slice(-5).map((p) => p[i])));
+      // The end point is the average of the last five steps, which evens out the last jumps.
+      r.final = DIALS.map((_, i) => mean(r.path.slice(-5).map((p) => p[i])));
       r.at = [0, 0.1, 0.25, 0.5, 0.75, 1].map((x) => Math.round(x * STEPS));
       const points = [...r.at.map((k) => r.path[k]), r.final];
       const out = await run(points.flatMap((u) => [...ownJobs(u, seed), ...otherJobs(u)]));
@@ -193,9 +183,7 @@ async function main(): Promise<void> {
       save();
       say(`start ${s + 1} own terminal ${r.own.map((x) => mean(x.map(goal)).toFixed(1)).join(' ')} | held out ${r.other.map((x) => mean(x.map(goal)).toFixed(1)).join(' ')}`);
     }
-  };
-  if (BOOK) await Promise.all(starts.map((_, s) => tune(s)));
-  else for (let s = 0; s < STARTS; s++) await tune(s);
+  }
   if (!data.cross) {
     // Each start's end point on the other starts' terminals.
     const out = await run(data.runs.flatMap((r) => starts.flatMap((s) => ownJobs(r.final!, s.seed).slice(0, 2))));
