@@ -115,14 +115,18 @@ async function check(): Promise<void> {
   const read = (t: string): Data => JSON.parse(readFileSync(`docs/targets/${t}.json`, 'utf8'));
   const hand: number[] = JSON.parse(readFileSync('docs/spsa-weight.json', 'utf8')).start.u;
   const start = RULES.map((d) => { const x = startParams()[d.key as keyof Params]; return d.scale === 'log' ? Math.log(x / d.a) / Math.log(d.b / d.a) : d.scale === 'square' ? Math.sqrt(x / d.b) : (x - d.a) / (d.b - d.a); });
-  const sets = [{ name: 'hand', u: hand }, { name: 'current', u: start }, ...['waiting', 'mph', 'missed', 'combined', 'crews'].flatMap((t) => read(t).runs.map((r, i) => ({ name: `${t} ${i + 1}`, u: r.path[ITERATIONS] })))];
   const levels = ['grounded', 'overlap'];
-  const out = await run(sets.flatMap((s) => levels.flatMap((level) => NEW.map((seed) => ({ ...toJob(s.u), seed, ops: seed, level })))));
-  const heldOut = await run(sets.slice(0, 2).flatMap((s) => HELD_OUT.map((seed) => ({ ...toJob(s.u), seed, ops: seed }))));
-  save(file, {
-    seeds: NEW,
-    sets: sets.map((s, i) => ({ name: s.name, u: s.u, ...Object.fromEntries(levels.map((l, j) => [l, out.slice((i * 2 + j) * 8, (i * 2 + j + 1) * 8)])), ...(i < 2 && { heldOut: heldOut.slice(i * 4, i * 4 + 4) }) })),
-  });
+  type Set = { name: string; u: number[]; grounded: Result[]; overlap: Result[]; heldOut?: Result[] };
+  const done: Set[] = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).sets : [];
+  const targets = ['waiting', 'mph', 'missed', 'combined', 'crews'].filter((t) => existsSync(`docs/targets/${t}.json`));
+  const sets = [{ name: 'hand', u: hand }, { name: 'current', u: start }, ...targets.flatMap((t) => read(t).runs.filter((r) => r.path.length > ITERATIONS).map((r, i) => ({ name: `${t} ${i + 1}`, u: r.path[ITERATIONS] })))];
+  // Sets already checked stay, so this can run again when another target is ready.
+  await Promise.all(sets.filter((s) => !done.some((d) => d.name === s.name)).map(async (s) => {
+    const out = await run([...levels.flatMap((level) => NEW.map((seed) => ({ ...toJob(s.u), seed, ops: seed, level }))), ...(s.name === 'hand' || s.name === 'current' ? HELD_OUT.map((seed) => ({ ...toJob(s.u), seed, ops: seed })) : [])]);
+    done.push({ ...s, grounded: out.slice(0, 8), overlap: out.slice(8, 16), ...(out.length > 16 && { heldOut: out.slice(16) }) });
+    save(file, { seeds: NEW, sets: done });
+    say(`checked ${s.name}`);
+  }));
 }
 
 async function tune(): Promise<void> {
