@@ -1,25 +1,37 @@
 // Tunes the settings of the scored rules with SPSA, from random settings on random simulated terminals.
 //
-//   node --experimental-strip-types scripts/spsa.ts [--out docs/spsa.json] [--workers 4] [--starts 5] [--steps 20] [--inversions 40]
+//   node --experimental-strip-types scripts/spsa.ts [--out docs/spsa.json] [--workers 4] [--starts 5] [--steps 20] [--inversions 40] [--target score]
 //
 // Each start draws a terminal (seed) and a value for every setting that may be tuned, then takes SPSA steps on
 // that terminal alone: 4 mirrored pairs of 16-day runs per step, every pair with its own operational luck. The
 // score is quay crane moves per hour over days 8 to 16, less 1 for every 100 boxes left behind and
 // less 1 for every 2.5% of boxes loaded onto a lighter one (docs/spsa.json was made with --inversions 0). Stowage limits keep
 // their start values, because the score does not see what loosening them costs. Results are written after every
-// step, so a stopped run picks up where it was. Checks use luck and terminals that tuning never saw.
+// step, so a stopped run picks up where it was.
+//
+// --target picks what counts as better, on its own: waiting (share of crewed time that quay cranes, RTGs and trucks
+// spend waiting or idle, the three shares averaged), mph, or missed (boxes left behind). The default is the score above.
+// Every run records all of them, so each target can be judged on the others.
+// Checks use luck and terminals that tuning never saw.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { PARAMS, startParams, type Params } from '../src/sim/params.ts';
 import { scenarioConfig } from '../src/sim/scenarios.ts';
+import type { EqKind } from '../src/sim/model.ts';
 import { Terminal } from '../src/sim/terminal.ts';
 import { score } from '../src/sim/tuning.ts';
 
 const DAY = 86400;
 interface Job { p: Params; seed: number; ops: number }
-interface Result { mph: number; rolled: number; digs: number; inv: number }
+interface Result {
+  mph: number; rolled: number; digs: number; inv: number;
+  /** Shares of crewed time spent waiting for something, and with nothing to do. */
+  wait: Record<EqKind, number>; idle: Record<EqKind, number>;
+  /** Hours a vessel stayed past the length of its berth window, on average, and the share that did. */
+  over: number; late: number; moves: number;
+}
 
 /** Settings are tuned as dials from 0 to 1 over the range the search tries. */
 const DIALS = PARAMS.filter((p) => !p.limit).map((p) => {
@@ -39,7 +51,28 @@ function simulate({ p, seed, ops }: Job): Result {
   sim.advanceTo(16 * DAY);
   const s = score(sim, 8 * DAY);
   const r = (x: number) => Math.round(x * 1e4) / 1e4;
-  return { mph: r(s.mph), rolled: s.rolled, digs: r(s.digsPerPick), inv: r(s.inversions) };
+  const from = 8 * DAY;
+  const wait = { QC: 0, RTG: 0, TRUCK: 0 };
+  const idle = { QC: 0, RTG: 0, TRUCK: 0 };
+  const crewed = { QC: 0, RTG: 0, TRUCK: 0 };
+  for (const eq of [...sim.qcs, ...sim.rtgs, ...sim.trucks]) {
+    for (const a of sim.eqActivity.get(eq.id) ?? []) {
+      const s = Math.min(a.end ?? sim.now, sim.now) - Math.max(a.start, from);
+      // Broken, refuelling, handover and no crew are not up to the rules. A quay crane has a gang only with a vessel.
+      if (s <= 0 || !['working', 'driving', 'waiting', 'idle'].includes(a.state)) continue;
+      if (eq.kind === 'QC' && a.state === 'idle' && a.reason !== 'vessel finished') continue;
+      crewed[eq.kind] += s;
+      if (a.state === 'waiting') wait[eq.kind] += s;
+      if (a.state === 'idle') idle[eq.kind] += s;
+    }
+  }
+  const share = (x: Record<EqKind, number>) => ({ QC: r(x.QC / crewed.QC), RTG: r(x.RTG / crewed.RTG), TRUCK: r(x.TRUCK / crewed.TRUCK) });
+  const left = sim.visits.filter((v) => v.berthedAt !== null && v.departedAt !== null && v.departedAt > from);
+  const over = left.map((v) => Math.max(0, v.departedAt! - v.berthedAt! - (v.scheduledDeparture - v.scheduledArrival)) / 3600);
+  return {
+    mph: r(s.mph), rolled: s.rolled, digs: r(s.digsPerPick), inv: r(s.inversions), wait: share(wait), idle: share(idle),
+    over: r(mean(over)), late: r(over.filter((h) => h > 0).length / over.length), moves: s.moves,
+  };
 }
 
 function random(s: number): () => number {
@@ -54,7 +87,16 @@ const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 /** Moves per hour lost for a full share of boxes loaded onto a lighter one: 40 makes every 2.5% cost 1. 0 leaves them out. */
 const INVERSIONS = process.argv.includes('--inversions') ? Number(process.argv[process.argv.indexOf('--inversions') + 1]) : 40;
-const goal = (r: Result) => r.mph - r.rolled / 100 - INVERSIONS * r.inv;
+const TARGET = process.argv.includes('--target') ? process.argv[process.argv.indexOf('--target') + 1] : 'score';
+const lost = (r: Result) => (r.wait.QC + r.idle.QC + r.wait.RTG + r.idle.RTG + r.wait.TRUCK + r.idle.TRUCK) / 3;
+/** Higher is better. Factors bring the targets to about the same spread, so that SPSA's steps are of similar size. */
+const GOALS: Record<string, (r: Result) => number> = {
+  score: (r) => r.mph - r.rolled / 100 - INVERSIONS * r.inv,
+  mph: (r) => 1.3 * r.mph,
+  missed: (r) => -r.rolled / 18,
+  waiting: (r) => -90 * lost(r),
+};
+const goal = GOALS[TARGET];
 
 async function main(): Promise<void> {
   const arg = (name: string, or: string) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : or);
