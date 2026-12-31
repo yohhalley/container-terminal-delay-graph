@@ -3,6 +3,7 @@
 //
 //   node --experimental-strip-types scripts/spsa-cross.ts --target waiting|mph|combined [--workers 8]
 //   node --experimental-strip-types scripts/spsa-cross.ts --target check       afterwards: every end point on every scenario
+//        (--only <regex of set names> and --out <file> split the work over computers)
 //
 // Writes docs/cross/<target>.json as it goes, so a stopped run picks up where it was.
 // Traffic is planned quay moves per week for the whole terminal: 30,000 to train and test, 50,000 for the last test.
@@ -37,7 +38,7 @@ const BUSY_SCENARIOS = Array.from({ length: 10 }, (_, i) => 2011 + i);
 
 const arg = (name: string, or: string) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : or);
 const TARGET = arg('target', 'combined');
-const file = `docs/cross/${TARGET}.json`;
+const file = arg('out', `docs/cross/${TARGET}.json`);
 mkdirSync('docs/cross', { recursive: true });
 
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -131,7 +132,8 @@ async function check(): Promise<void> {
     if (t === 'combined') sets.push({ name: 'hand learnt crews', job: { p: handSet, crews: ratio(...(CREWS.map((d, i) => mean(ends.map((u) => toValue(d, u[RULES.length + i])))) as [number, number])) } });
   }
   // Sets already checked stay, so this can run again when another target is ready.
-  await Promise.all(sets.filter((s) => !done.some((d) => d.name === s.name)).map(async (s) => {
+  const only = new RegExp(arg('only', '.'));
+  await Promise.all(sets.filter((s) => only.test(s.name) && !done.some((d) => d.name === s.name)).map(async (s) => {
     const out = await run([...SCENARIOS.map((seed) => ({ seed, weeklyMoves: TRAFFIC })), ...BUSY_SCENARIOS.map((seed) => ({ seed, weeklyMoves: BUSY }))].map((x) => ({ ...s.job, ...x, ops: x.seed })));
     done.push({ name: s.name, at30: out.slice(0, 10), at50: out.slice(10) });
     save(file, { traffic: [TRAFFIC, BUSY], scenarios: [SCENARIOS, BUSY_SCENARIOS], sets: done });
