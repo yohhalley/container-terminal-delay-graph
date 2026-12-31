@@ -227,10 +227,15 @@ export class Terminal {
     // rtgGangs is written for a 12-RTG fleet (two blocks each); a fleet of single-block RTGs orders twice as many.
     const base = c.rtgGangs[(this.shift % perDay) % c.rtgGangs.length] ?? 12;
     const regular = this.rtgs.filter((r) => !r.spare);
-    const ordered = Math.min(regular.length, Math.round((base * regular.length) / 12));
+    const qcs = c.perQc ? this.qcsExpected() : 0;
+    const ordered = Math.min(regular.length, c.perQc ? Math.max(1, Math.round(c.perQc.rtgs * qcs)) : Math.round((base * regular.length) / 12));
     let present = 0;
     for (let i = 0; i < ordered; i++) if (rng.next() < c.gangShowUp) present++;
-    const driversPresent = new Set(this.trucks.filter(() => rng.next() < c.driverShowUp));
+    // A smaller order takes trucks evenly from the pool: the first truck of every QC, then the second, and so on.
+    const manned = c.perQc
+      ? new Set(this.trucks.map((t, i) => ({ t, k: i % this.cfg.trucksPerQc })).sort((a, b) => a.k - b.k).slice(0, Math.round(c.perQc.trucks * qcs)).map((x) => x.t))
+      : new Set(this.trucks);
+    const driversPresent = new Set(this.trucks.filter((t) => rng.next() < c.driverShowUp && manned.has(t)));
     // Work ahead per block: boxes in the yard for vessels alongside or due within 12 h.
     const soon = new Set(
       this.visits
@@ -243,17 +248,26 @@ export class Terminal {
     const ranked = [...regular].sort((a, b) => work(b) - work(a) || a.id.localeCompare(b.id));
     const crewed = new Set(ranked.slice(0, present));
     for (const r of regular) this.setCrew(r, crewed.has(r), ranked.indexOf(r) < ordered ? 'gang did not turn up' : 'no gang ordered');
-    for (const t of this.trucks) this.setCrew(t, driversPresent.has(t), 'driver did not turn up');
+    for (const t of this.trucks) this.setCrew(t, driversPresent.has(t), manned.has(t) ? 'driver did not turn up' : 'no driver ordered');
     this.coverBlocks();
     this.crewLog.push({
       shift: this.shift,
       start: this.now,
       gangsOrdered: ordered,
       gangsPresent: present,
-      driversOrdered: this.trucks.length,
+      driversOrdered: manned.size,
       driversPresent: driversPresent.size,
       rtgs: regular.filter((r) => crewed.has(r)).map((r) => r.id),
     });
+  }
+
+  /** QCs expected to work in the shift that starts now: those of the taken berths, and of the free berths that vessels due in the shift will take. */
+  private qcsExpected(): number {
+    const qcs = this.layout.berths.map((b) => b.qcs);
+    const taken = this.berthOccupant.map((o) => o !== null);
+    const due = this.visits.filter((v) => (v.state === 'planned' || v.state === 'anchorage') && v.eta < this.now + this.cfg.shiftH * 3600).length;
+    const free = qcs.filter((_, i) => !taken[i]).sort((a, b) => b - a);
+    return qcs.filter((_, i) => taken[i]).reduce((a, b) => a + b, 0) + free.slice(0, due).reduce((a, b) => a + b, 0);
   }
 
   private setCrew(eq: Equipment, has: boolean, reason: string): void {
@@ -567,6 +581,11 @@ export class Terminal {
       if (!w.some((x) => x > 0)) w[(i + 1) % S] = 1;
       const sum = w.reduce((a, b) => a + b, 0);
       this.matrix.push(w.map((x) => Math.round((total * x) / sum)));
+    }
+    if (c.weeklyMoves) {
+      // Every box is discharged once and loaded once, so a week has twice as many moves as boxes.
+      const k = c.weeklyMoves / (2 * this.matrix.flat().reduce((a, b) => a + b, 0));
+      this.matrix = this.matrix.map((row) => row.map((x) => Math.round(x * k)));
     }
     for (let i = 0; i < S; i++) {
       const def = SERVICE_DEFS[i];

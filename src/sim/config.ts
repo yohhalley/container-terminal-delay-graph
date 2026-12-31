@@ -91,6 +91,8 @@ export interface SimConfig {
   /** Discharge per call of a service, before the per-call variation. */
   minMoves: number;
   maxMoves: number;
+  /** Planned quay moves per week for the whole terminal (discharge plus load). Scales every service's cargo to it; null keeps the cargo as drawn. */
+  weeklyMoves: number | null;
   /** Week-to-week variation of each matrix cell, as a share (0.15 = plus or minus 15%). */
   callVariation: number;
   /** A box needs at least this long in the yard between its two vessels. */
@@ -138,9 +140,10 @@ export interface SimConfig {
    * Crews ordered per shift. rtgGangs: RTG gangs ordered for each shift of the day (00-06, 06-12, …); an RTG
    * without a gang stands still and its blocks are covered by the nearest RTG with one. Each gang and each truck
    * driver turns up with the given probability (their own stream per shift). Gang counts are for a fleet of 12
-   * RTGs and scale with the fleet.
+   * RTGs and scale with the fleet. With perQc, the order follows the workload instead: this many truck drivers and
+   * RTG gangs for each QC expected to work in the shift, up to the fleet.
    */
-  crews: { rtgGangs: number[]; gangShowUp: number; driverShowUp: number };
+  crews: { rtgGangs: number[]; gangShowUp: number; driverShowUp: number; perQc?: { trucks: number; rtgs: number } | null };
   handoverMin: number;
   /** Alarms. See checkAlarms in terminal.ts. */
   alarms: AlarmConfig;
@@ -209,6 +212,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   weeks: 3,
   minMoves: 100,
   maxMoves: 2000,
+  weeklyMoves: null,
   callVariation: 0.15,
   connectionH: 8,
   hotTransship: { share: 0.05, minH: 10 },
