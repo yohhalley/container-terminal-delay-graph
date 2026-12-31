@@ -88,3 +88,27 @@ events), a 0.088 (first moves of about 0.1 of a dial). Scores, average of the fi
 
 Averaging pairs is not needed: the same simulations give the same score. The start values stay as they are (23.2 on
 the 8 new seeds). About 22% of the nudged values hit the end of a dial, so a smaller c is worth a test.
+
+## By the book, three targets and a combined score (31 December)
+
+`scripts/spsa-targets.ts`, raw runs in `docs/targets/`. Same five starts, 1 pair × 80 iterations, c 0.30, `a` set from 20
+trial gradients per target. Combined score, lower is better: U + V + M / 10 + 10 × max(0, H − 3), with U unproductive
+crew hours per 1,000 moves, V % late vessels, M missed boxes, H % of boxes on a lighter box. SPSA minimizes its
+logarithm. `crews` adds truck drivers (60 to 100%) and RTG crews (50 to 100%) as two more dials.
+
+Final test on 8 new seeds (`check.json`), normal traffic / `overlap`, average of the five end points:
+
+| Tuned for | Combined score | Late vessels | Missed boxes | On a lighter box | QC moves/h |
+| --- | --- | --- | --- | --- | --- |
+| Original defaults | 298 / 209 | 28 / 36% | 79 / 219 | 3.3 / 3.2% | 23.2 / 23.2 |
+| Start values | 296 / 189 | 27 / 25% | 77 / 210 | 1.9 / 1.8% | 23.6 / 23.8 |
+| Least waiting and idle | 367 / 364 | 57 / 92% | 86 / 200 | 8.1 / 7.9% | 20.8 / 18.6 |
+| Moves per hour | 351 / 232 | 26 / 20% | 73 / 220 | 8.6 / 8.1% | 23.9 / 24.4 |
+| Missed boxes | 352 / 306 | 43 / 62% | 79 / 209 | 6.8 / 6.9% | 22.0 / 20.9 |
+| Combined | 291 / 201 | 28 / 34% | 80 / 218 | 2.2 / 2.1% | 23.5 / 23.2 |
+| Combined + crews | 262 / 233 | 47 / 69% | 86 / 218 | 2.4 / 2.2% | 21.7 / 20.5 |
+
+- With crews as dials, one point per % of late vessels is too little: drivers go home and vessels leave late. In normal
+  traffic the ranking flips at about 2.5 points per %.
+- The start values are unchanged: they do better than the combined-score result with `overlap`.
+- Results differ slightly between computers. `crews` and `check` ran on Linux, the other targets on a Mac.
