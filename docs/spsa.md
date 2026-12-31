@@ -112,3 +112,24 @@ Final test on 8 new seeds (`check.json`), normal traffic / `overlap`, average of
   traffic the ranking flips at about 2.5 points per %.
 - The start values are unchanged: they do better than the combined-score result with `overlap`.
 - Results differ slightly between computers. `crews` and `check` ran on Linux, the other targets on a Mac.
+
+## Train on one scenario, test on nine (31 December, second round)
+
+`scripts/spsa-cross.ts`, raw runs in `docs/cross/`. Traffic is set by `weeklyMoves` (30,000 quay moves a week to train, 50,000
+for the last test) and crews by `crews.perQc`: trucks and RTGs manned per QC expected to work in the shift. SPSA tunes 25 dials
+on each of 10 scenarios, 80 iterations each, and every end point runs on the other nine and on 10 new, busier ones.
+Combined score: U + 3V + M / 10 + 10 × max(0, H − 3), with QC idle time while a vessel is alongside now part of U.
+
+| Parameters | Score at 30,000 / 50,000 | Late vessels | QC moves/h | Crews per QC (trucks + RTGs) |
+| --- | --- | --- | --- | --- |
+| Original defaults, full crew | 411 / 265 | 13 / 30% | 24.4 / 23.9 | all 70, 20 to 24 |
+| Start values, full crew | 406 / 259 | 14 / 28% | 24.5 / 24.1 | all 70, 20 to 24 |
+| Original defaults, 6 + 2 | 347 / 262 | 17 / 29% | 23.4 / 24.3 | 6 + 2 |
+| Least waiting | 456 / 544 | 54 / 95% | 19.8 / 17.3 | 5.2 + 1.2 |
+| Moves per hour | 392 / 296 | 15 / 30% | 24.1 / 23.9 | 7.2 + 2.6 |
+| Combined | 290 / 258 | 15 / 33% | 23.0 / 23.6 | 4.6 + 2.4 |
+| Original defaults, learnt crews | 307 / 254 | 18 / 32% | 22.7 / 23.8 | 4.6 + 2.4 |
+
+- The combined result beats the original defaults in all 90 tests on other scenarios. About 85% of the gain is the crews.
+- Correction: until 31 December a QC counted as idle after its vessel had left. The waiting figures in the sections above are
+  therefore too high, and those SPSA runs for least waiting followed a distorted measure. The combined score did not use it.
