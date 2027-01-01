@@ -115,7 +115,7 @@ Final test on 8 new seeds (`check.json`), normal traffic / `overlap`, average of
 
 ## Train on one scenario, test on nine (31 December, second round)
 
-`scripts/spsa-cross.ts`, raw runs in `docs/cross/`. Traffic is set by `weeklyMoves` (30,000 quay moves a week to train, 50,000
+`scripts/spsa-cross.ts`, raw runs in `docs/cross/`. The next section repeats this at three traffic levels. Traffic is set by `weeklyMoves` (30,000 quay moves a week to train, 50,000
 for the last test) and crews by `crews.perQc`: trucks and RTGs manned per QC expected to work in the shift. SPSA tunes 25 dials
 on each of 10 scenarios, 80 iterations each, and every end point runs on the other nine and on 10 new, busier ones.
 Combined score: U + 3V + M / 10 + 10 × max(0, H − 3), with QC idle time while a vessel is alongside now part of U.
@@ -133,3 +133,26 @@ Combined score: U + 3V + M / 10 + 10 × max(0, H − 3), with QC idle time while
 - The combined result beats the original defaults in all 90 tests on other scenarios. About 85% of the gain is the crews.
 - Correction: until 31 December a QC counted as idle after its vessel had left. The waiting figures in the sections above are
   therefore too high, and those SPSA runs for least waiting followed a distorted measure. The combined score did not use it.
+
+## Three traffic levels (1 January)
+
+The same study, trained at 30,000, 50,000 and 70,000 quay moves a week, 10 scenarios each (seeds 2001 to 2030). Every end point
+runs at all three levels: `docs/cross/<target>-<traffic>.json` and `check-<traffic>.json`. The quay can do about 58,800 moves a
+week, so 70,000 is an overload: 55,000 to 58,000 get done and vessels wait over two days for a berth, which the score leaves out.
+If no vessel leaves at all (a few poor random starts at 70,000), all of them count as late.
+
+Combined score by the level trained at and the level tested at, never on the training scenario:
+
+| Parameters | At 30,000 | At 50,000 | At 70,000 | Crews per QC |
+| --- | --- | --- | --- | --- |
+| Combined, trained at 30,000 | **290** | 258 | 299 | 4.6 + 2.4 |
+| Combined, trained at 50,000 | 340 | **261** | 260 | 6.3 + 2.5 |
+| Combined, trained at 70,000 | 357 | 262 | **243** | 6.5 + 2.5 |
+| Original defaults, 6 + 2 | 348 | 258 | 249 | 6 + 2 |
+| Original defaults, full crew | 413 | 272 | 304 | all 70, 20 to 24 |
+
+- Training at the right level matters at 30,000 and 70,000, and makes no difference at 50,000.
+- Against 6 + 2 the gain is 59 ± 4 points at 30,000, none at 50,000, and 6 ± 6 at 70,000, which can be chance.
+- The fleet has 5 trucks and 1.7 RTGs per QC when all 14 work, so the ratios learnt at the busier levels mean "man everything".
+- The runs agree on the crews and on four rules: RTG in another block (yard), box to move out of the way, bonus for loading and
+  expected wait at the RTG. The other end points scatter almost as much as the random starts.
