@@ -156,3 +156,25 @@ Combined score by the level trained at and the level tested at, never on the tra
 - The fleet has 5 trucks and 1.7 RTGs per QC when all 14 work, so the ratios learnt at the busier levels mean "man everything".
 - The runs agree on the crews and on four rules: RTG in another block (yard), box to move out of the way, bonus for loading and
   expected wait at the RTG. The other end points scatter almost as much as the random starts.
+
+## Counting yard rehandles (1 January, second round)
+
+An RTG that moves boxes out of the way counts as working, so no score above saw that time: 11, 19 and 30% of RTG working time at
+30,000, 50,000 and 70,000 moves a week with the original defaults. Two targets were added: `rehandles` (boxes moved out of the way
+per 100 picked) and `full` (the combined score plus 1 point for each of those). Checks now hold 169 sets.
+
+Each row trained and tested at the same level, 30,000 / 50,000 / 70,000:
+
+| Parameters | New score | Rehandles per 100 | Late vessels |
+| --- | --- | --- | --- |
+| Original defaults, full crew | 429 / 303 / 362 | 16 / 31 / 58 | 14 / 32 / 47% |
+| Original defaults, 6 + 2 | 365 / 287 / 304 | 17 / 30 / 55 | 18 / 28 / 29% |
+| Rehandles | 356 / 318 / 394 | 6 / 19 / 42 | 32 / 34 / 49% |
+| Combined, old | 312 / 293 / 297 | 23 / 32 / 54 | 15 / 28 / 27% |
+| Combined with rehandles | 302 / 297 / 293 | 15 / 31 / 52 | 15 / 29 / 26% |
+
+- Tuned for rehandles, `rehandleStack`, `emptyStack`, `yardDistance` and `rtgChange` converge. The last two go low, where the
+  combined score wants them high: a tidy yard costs trips.
+- In the new combined score only `rehandleStack` moves closer together. `boxesPerBlock`, `outsideAllocation`, `rtgBusy` and
+  `blockFull` scatter under every target.
+- At 50,000 moves, sets trained at 30,000 do better than those trained at 50,000 (by 14 ± 5 points).
