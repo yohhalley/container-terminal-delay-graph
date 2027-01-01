@@ -178,3 +178,22 @@ Each row trained and tested at the same level, 30,000 / 50,000 / 70,000:
 - In the new combined score only `rehandleStack` moves closer together. `boxesPerBlock`, `outsideAllocation`, `rtgBusy` and
   `blockFull` scatter under every target.
 - At 50,000 moves, sets trained at 30,000 do better than those trained at 50,000 (by 14 ± 5 points).
+
+## Non value added time as the score (1 January, 30,000 moves a week only)
+
+`nva` is the time crewed machines wait, are idle or (RTGs) do a rehandle, in hours per 1,000 moves. `nvalimit` adds 10 points for
+every % of vessels leaving late above 15%. Trained and tested like the other targets; checks are in `docs/cross/check-nva*-30000.json`.
+
+| | Hand-set, full crew | Hand-set, 6 + 2 | Combined with rehandles | `nva` | `nvalimit` |
+| --- | --- | --- | --- | --- | --- |
+| Non value added hours per 1,000 moves | 349 | 266 | 224 | 158 | 239 |
+| Late vessels | 14% | 18% | 15% | 91% | 14% |
+| QC moves per hour | 24.5 | 23.3 | 23.1 | 15.8 | 23.6 |
+| Rehandles per 100 boxes | 16 | 17 | 15 | 29 | 22 |
+| On a lighter box | 3.9% | 4.2% | 3.0% | 5.9% | 6.1% |
+| Trucks + RTGs per QC | all | 6 + 2 | 4.6 + 2.5 | 2.3 + 1.7 | 5.1 + 2.5 |
+
+- Alone, the score removes trucks until every vessel is late. At 90 s each, rehandles are 1 to 2% of it.
+- The size of a part is not its influence. In the combined score, crew hours are 78% of the points, but in the last 40 iterations the
+  difference between the two simulations of a pair comes 56% from late vessels, 16% from crew hours, 14% from the stowage
+  limit and 13% from rehandles (shares of variance).
