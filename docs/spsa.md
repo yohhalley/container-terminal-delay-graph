@@ -214,3 +214,19 @@ scenarios, 20 iterations of 4 averaged pairs, the best of the 5 on 10 other scen
 - Not converged: spread 10 to 12% of the dial for `quayDistance`, `rtgsPerQc` and `rtgDelay`, 16 to 20% for `rtgChange`,
   `yardDistance` and `trucksPerQc` (one start stuck at 7.2), 26 to 27% for `mixedStack` and `rehandleStack`.
 - The steps shrink from about 10% of a dial to under 1%, so a start far away never arrives.
+
+### Larger steps for longer (second round)
+
+Same starts, training and winnowing scenarios and first move, but A 20 instead of 2 and 40 iterations instead of 20, and 10 new
+test scenarios (`spsa-poc-steps.json`; the command is at the top of the script).
+
+| Spread of the 5 runs, % of the dial | Start | 20 iterations, A 2 | 40 iterations, A 20 |
+| --- | --- | --- | --- |
+| `trucksPerQc` / `rtgsPerQc` | 33 / 27 | 20 / 11 | 1 / 3 |
+| `yardDistance` / `rtgDelay` | 11 / 26 | 17 / 12 | 3 / 4 |
+| `quayDistance` / `rtgChange` | 26 / 25 | 10 / 16 | 10 / 16 |
+| `mixedStack` / `rehandleStack` | 22 / 30 | 26 / 27 | 17 / 24 |
+
+- Winnowing scores 315 to 326 (first round 326 to 391). Test: the five sets 300 to 313, original defaults with 6 + 2 347, with the
+  winner's crews 319, the winner of the first round 305. Average of the five against 6 + 2: 40 ± 7 points better.
+- Every start now gets to the same score, but the best score did not improve. The remaining scatter hardly changes the score.
