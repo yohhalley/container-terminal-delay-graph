@@ -197,3 +197,20 @@ every % of vessels leaving late above 15%. Trained and tested like the other tar
 - The size of a part is not its influence. In the combined score, crew hours are 78% of the points, but in the last 40 iterations the
   difference between the two simulations of a pair comes 56% from late vessels, 16% from crew hours, 14% from the stowage
   limit and 13% from rehandles (shares of variance).
+
+## Minimum proof of concept (1 January, 30,000 moves a week)
+
+`scripts/spsa-poc.ts`, raw runs in `spsa-poc.json`. 8 parameters tuned, 17 at the original defaults. 5 random starts on the same 4
+scenarios, 20 iterations of 4 averaged pairs, the best of the 5 on 10 other scenarios, then a test on 10 new ones. Score `full`.
+
+| Set | Trucks + RTGs per QC | Winnowing | Test |
+| --- | --- | --- | --- |
+| Start 5 (winner) | 4.6 + 2.9 | 326 | 328 |
+| Start 1 / 2 / 3 / 4 | 4.5 + 2.7 / 4.5 + 2.3 / 7.2 + 2.4 / 4.6 + 2.3 | 341 / 359 / 384 / 391 | 344 / 350 / 397 / 377 |
+| Original defaults, winner's crews | 4.6 + 2.9 | not run | 342 |
+| Original defaults, 6 + 2 | 6 + 2 | 371 | 381 |
+
+- The winner beats 6 + 2 by 53 ± 8 points, in 10 of 10 scenarios. The crews alone give 39 ± 10, the 6 rules another 13 ± 8.
+- Not converged: spread 10 to 12% of the dial for `quayDistance`, `rtgsPerQc` and `rtgDelay`, 16 to 20% for `rtgChange`,
+  `yardDistance` and `trucksPerQc` (one start stuck at 7.2), 26 to 27% for `mixedStack` and `rehandleStack`.
+- The steps shrink from about 10% of a dial to under 1%, so a start far away never arrives.
