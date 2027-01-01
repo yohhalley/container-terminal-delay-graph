@@ -11,6 +11,8 @@
 //               For reference also the four losers, and the defaults with the winner's crews.
 // Second round, larger steps for longer, same starts, training scenarios and first move, new test scenarios:
 //   node --experimental-strip-types scripts/spsa-poc.ts --iterations 40 --stability 20 --test 3031 --against docs/spsa-poc.json --out docs/spsa-poc-steps.json
+// The same recipe at 50,000 moves per week, with 24 scenarios of its own:
+//   node --experimental-strip-types scripts/spsa-poc.ts --traffic 50000 --train 3101 --winnow 3111 --iterations 40 --stability 20 --test 3121 --against docs/spsa-poc-steps.json --out docs/spsa-poc-50000.json
 // Saves as it goes, so a stopped run picks up where it was.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -24,11 +26,11 @@ type Kinds = Record<'QC' | 'RTG' | 'TRUCK', number>;
 interface Result { mph: number; rolled: number; digs: number; inv: number; late: number; moves: number; wait: Kinds; idle: Kinds; hours: Record<string, number>; queue?: number; queued?: number }
 
 const arg = (name: string, or: string) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : or);
-const TRAFFIC = 30_000;
+const TRAFFIC = Number(arg('traffic', '30000'));
 const TUNED = ['trucksPerQc', 'rtgsPerQc', 'rtgChange', 'rehandleStack', 'yardDistance', 'mixedStack', 'rtgDelay', 'quayDistance'];
 const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
-const TRAIN = range(3001, 4);
-const WINNOW = range(3011, 10);
+const TRAIN = range(Number(arg('train', '3001')), 4);
+const WINNOW = range(Number(arg('winnow', '3011')), 10);
 const TEST = range(Number(arg('test', '3021')), 10);
 const STARTS = 5;
 const ITERATIONS = Number(arg('iterations', '20'));
