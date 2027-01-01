@@ -1,7 +1,7 @@
 // SPSA by the book on 10 scenarios, one at a time: every scenario gets its own run, and what it learnt is tested on the other nine
 // and on 10 scenarios at each of the other traffic levels.
 //
-//   node --experimental-strip-types scripts/spsa-cross.ts --target waiting|mph|combined [--traffic 30000|50000|70000] [--workers 8]
+//   node --experimental-strip-types scripts/spsa-cross.ts --target waiting|mph|combined|rehandles|full [--traffic 30000|50000|70000] [--workers 8]
 //   node --experimental-strip-types scripts/spsa-cross.ts --target check [--traffic 30000]   afterwards: every end point on the 10 scenarios of that traffic level
 //        (--only <regex of set names> and --out <file> split the work over computers)
 //
@@ -14,6 +14,9 @@
 //   mph       minus quay crane moves per hour
 //   combined  unproductive crew hours per 1,000 moves + 3 x % of vessels leaving late + missed boxes / 10
 //             + 10 for every % of boxes on a lighter one above 3%. SPSA sees its logarithm.
+//   rehandles yard rehandles per 100 boxes picked: boxes an RTG moves out of the way. Their time counts as RTG work, so
+//             no target above sees them.
+//   full      combined + 1 for every yard rehandle per 100 boxes picked, as a logarithm
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -23,7 +26,7 @@ import { PARAMS, startParams, type Params } from '../src/sim/params.ts';
 
 interface Job { p: Params; seed: number; ops: number; level?: string; crews?: SimConfig['crews']; weeklyMoves?: number }
 type Kinds = Record<'QC' | 'RTG' | 'TRUCK', number>;
-interface Result { mph: number; rolled: number; inv: number; late: number; moves: number; wait: Kinds; idle: Kinds; hours: Record<string, number>; queue?: number; queued?: number }
+interface Result { mph: number; rolled: number; digs: number; inv: number; late: number; moves: number; wait: Kinds; idle: Kinds; hours: Record<string, number>; queue?: number; queued?: number }
 
 const ITERATIONS = 80;
 const ALPHA = 0.602;
@@ -48,10 +51,14 @@ const unproductive = (r: Result) => (['QC waiting', 'QC idle', 'RTG waiting', 'R
 /** When the terminal jams and no vessel leaves, there is no share of late vessels (NaN, or null once saved): every vessel counts as late. */
 const late = (r: Result) => (Number.isFinite(r.late) ? r.late : 1);
 const combined = (r: Result) => unproductive(r) + 3 * 100 * late(r) + r.rolled / 10 + 10 * Math.max(0, 100 * r.inv - 3);
+/** Points for one yard rehandle per 100 boxes picked. Crew time alone (90 s of an RTG and of the truck below it) would be 0.25. */
+const REHANDLE = 1;
 const LOSS: Record<string, (r: Result) => number> = {
   waiting: (r) => (100 * (r.wait.QC + r.idle.QC + r.wait.RTG + r.idle.RTG + r.wait.TRUCK + r.idle.TRUCK)) / 3,
   mph: (r) => -r.mph,
   combined: (r) => Math.log(combined(r)),
+  rehandles: (r) => 100 * r.digs,
+  full: (r) => Math.log(combined(r) + REHANDLE * 100 * r.digs),
 };
 const loss = LOSS[TARGET];
 
@@ -126,14 +133,14 @@ async function check(): Promise<void> {
     { name: 'current', job: { p: startParams(), crews: full } },
     ...starts.map((s, i) => ({ name: `start ${i + 1}`, job: toJob(s.u) })),
   ];
-  for (const traffic of LEVELS) for (const t of ['waiting', 'mph', 'combined']) {
+  for (const traffic of LEVELS) for (const t of ['waiting', 'mph', 'combined', 'rehandles', 'full']) {
     const name = `${t}-${traffic}`;
     if (!existsSync(`docs/cross/${name}.json`)) continue;
     const ends = read(name).runs.filter((r) => r.path.length > ITERATIONS).map((r) => r.path[ITERATIONS]);
     if (ends.length < 10) continue;
     ends.forEach((u, i) => sets.push({ name: `${name} ${i + 1}`, job: toJob(u) }));
     // The hand-set rules with the crews that the combined score learnt, to tell the two apart.
-    if (t === 'combined') sets.push({ name: `hand learnt crews ${traffic}`, job: { p: handSet, crews: ratio(...(CREWS.map((d, i) => mean(ends.map((u) => toValue(d, u[RULES.length + i])))) as [number, number])) } });
+    if (t === 'combined' || t === 'full') sets.push({ name: `hand learnt crews ${t === 'full' ? 'full ' : ''}${traffic}`, job: { p: handSet, crews: ratio(...(CREWS.map((d, i) => mean(ends.map((u) => toValue(d, u[RULES.length + i])))) as [number, number])) } });
   }
   // Sets already checked stay, so this can run again when another target is ready.
   const only = new RegExp(arg('only', '.'));
