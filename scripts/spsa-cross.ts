@@ -1,7 +1,7 @@
 // SPSA by the book on 10 scenarios, one at a time: every scenario gets its own run, and what it learnt is tested on the other nine
 // and on 10 scenarios at each of the other traffic levels.
 //
-//   node --experimental-strip-types scripts/spsa-cross.ts --target waiting|mph|combined|rehandles|full [--traffic 30000|50000|70000] [--workers 8]
+//   node --experimental-strip-types scripts/spsa-cross.ts --target waiting|mph|combined|rehandles|full|nva|nvalimit [--traffic 30000|50000|70000] [--workers 8]
 //   node --experimental-strip-types scripts/spsa-cross.ts --target check [--traffic 30000]   afterwards: every end point on the 10 scenarios of that traffic level
 //        (--only <regex of set names> and --out <file> split the work over computers)
 //
@@ -17,6 +17,9 @@
 //   rehandles yard rehandles per 100 boxes picked: boxes an RTG moves out of the way. Their time counts as RTG work, so
 //             no target above sees them.
 //   full      combined + 1 for every yard rehandle per 100 boxes picked, as a logarithm
+//   nva       non value added time: hours per 1,000 moves that crewed quay cranes, RTGs and trucks wait, are idle, or (RTGs)
+//             do a rehandle. As a logarithm. Driving is not in it.
+//   nvalimit  nva + 10 for every % of vessels leaving late above 15%, which is what the original defaults reach with a full crew
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -53,12 +56,18 @@ const late = (r: Result) => (Number.isFinite(r.late) ? r.late : 1);
 const combined = (r: Result) => unproductive(r) + 3 * 100 * late(r) + r.rolled / 10 + 10 * Math.max(0, 100 * r.inv - 3);
 /** Points for one yard rehandle per 100 boxes picked. Crew time alone (90 s of an RTG and of the truck below it) would be 0.25. */
 const REHANDLE = 1;
+const hoursOf = (r: Result, kinds: string[]) => (kinds.reduce((t, k) => t + (r.hours[k] ?? 0), 0) * 1000) / r.moves;
+/** Half of the moves are picks from the yard, and a rehandle takes an RTG cargo.rehandleS. The truck below it already counts as waiting. */
+const nva = (r: Result) => hoursOf(r, ['QC waiting', 'QC idle', 'RTG waiting', 'RTG idle', 'TRUCK waiting', 'TRUCK idle']) + (1000 * (r.digs / 2) * DEFAULT_CONFIG.cargo.rehandleS) / 3600;
+const LATE_LIMIT = 15;
 const LOSS: Record<string, (r: Result) => number> = {
   waiting: (r) => (100 * (r.wait.QC + r.idle.QC + r.wait.RTG + r.idle.RTG + r.wait.TRUCK + r.idle.TRUCK)) / 3,
   mph: (r) => -r.mph,
   combined: (r) => Math.log(combined(r)),
   rehandles: (r) => 100 * r.digs,
   full: (r) => Math.log(combined(r) + REHANDLE * 100 * r.digs),
+  nva: (r) => Math.log(nva(r)),
+  nvalimit: (r) => Math.log(nva(r) + 10 * Math.max(0, 100 * late(r) - LATE_LIMIT)),
 };
 const loss = LOSS[TARGET];
 
@@ -133,7 +142,7 @@ async function check(): Promise<void> {
     { name: 'current', job: { p: startParams(), crews: full } },
     ...starts.map((s, i) => ({ name: `start ${i + 1}`, job: toJob(s.u) })),
   ];
-  for (const traffic of LEVELS) for (const t of ['waiting', 'mph', 'combined', 'rehandles', 'full']) {
+  for (const traffic of LEVELS) for (const t of ['waiting', 'mph', 'combined', 'rehandles', 'full', 'nva', 'nvalimit']) {
     const name = `${t}-${traffic}`;
     if (!existsSync(`docs/cross/${name}.json`)) continue;
     const ends = read(name).runs.filter((r) => r.path.length > ITERATIONS).map((r) => r.path[ITERATIONS]);
