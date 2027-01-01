@@ -1,12 +1,13 @@
 // SPSA by the book on 10 scenarios, one at a time: every scenario gets its own run, and what it learnt is tested on the other nine
-// and then on 10 new scenarios with more traffic.
+// and on 10 scenarios at each of the other traffic levels.
 //
-//   node --experimental-strip-types scripts/spsa-cross.ts --target waiting|mph|combined [--workers 8]
+//   node --experimental-strip-types scripts/spsa-cross.ts --target waiting|mph|combined [--traffic 30000|50000|70000] [--workers 8]
 //   node --experimental-strip-types scripts/spsa-cross.ts --target check       afterwards: every end point on every scenario
 //        (--only <regex of set names> and --out <file> split the work over computers)
 //
-// Writes docs/cross/<target>.json as it goes, so a stopped run picks up where it was.
-// Traffic is planned quay moves per week for the whole terminal: 30,000 to train and test, 50,000 for the last test.
+// Writes docs/cross/<target>-<traffic>.json as it goes, so a stopped run picks up where it was.
+// Traffic is planned quay moves per week for the whole terminal. Each level has its own 10 scenarios, and every result is
+// tested at all levels. At 70,000 the 14 quay cranes cannot keep up, so vessels queue for a berth.
 // The dials are the 23 rule parameters and two crew ratios: truck drivers and RTG crews per QC expected to work in the shift.
 // Every target is a loss (lower is better):
 //   waiting   % of crewed time that quay cranes, RTGs and trucks wait or are idle, the three shares averaged
@@ -31,14 +32,14 @@ const A = 0.1 * ITERATIONS;
 const C = 0.3;
 const FIRST_MOVE = 0.1;
 const TRIALS = 2;
-const TRAFFIC = 30_000;
-const BUSY = 50_000;
-const SCENARIOS = Array.from({ length: 10 }, (_, i) => 2001 + i);
-const BUSY_SCENARIOS = Array.from({ length: 10 }, (_, i) => 2011 + i);
-
+const LEVELS = [30_000, 50_000, 70_000];
 const arg = (name: string, or: string) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : or);
 const TARGET = arg('target', 'combined');
-const file = arg('out', `docs/cross/${TARGET}.json`);
+const TRAFFIC = Number(arg('traffic', '30000'));
+/** Ten scenarios per traffic level: 2001 to 2010, 2011 to 2020 and 2021 to 2030. */
+const scenarios = (traffic: number) => Array.from({ length: 10 }, (_, i) => 2001 + 10 * LEVELS.indexOf(traffic) + i);
+const SCENARIOS = scenarios(TRAFFIC);
+const file = arg('out', TARGET === 'check' ? 'docs/cross/check.json' : `docs/cross/${TARGET}-${TRAFFIC}.json`);
 mkdirSync('docs/cross', { recursive: true });
 
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -105,7 +106,7 @@ const save = (f: string, d: unknown) => (writeFileSync(`${f}.tmp`, JSON.stringif
 const t0 = performance.now();
 const say = (s: string) => console.log(`${((performance.now() - t0) / 60000).toFixed(1)} min  ${TARGET}: ${s}`);
 
-/** The random starting points, one per scenario and the same for every target. */
+/** The random starting points, one per scenario and the same for every target and traffic level. */
 const draw = random(31122026);
 const starts = SCENARIOS.map((seed) => ({ seed, u: DIALS.map(() => draw()) }));
 
@@ -115,7 +116,7 @@ async function check(): Promise<void> {
   const handSet = { ...startParams(), ...Object.fromEntries(RULES.map((d, i) => [d.key, toValue(d, hand[i])])) };
   const full = DEFAULT_CONFIG.crews;
   const ratio = (trucks: number, rtgs: number) => ({ ...full, perQc: { trucks, rtgs } });
-  type Set = { name: string; at30: Result[]; at50: Result[] };
+  type Set = { name: string; at: Record<string, Result[]> };
   const done: Set[] = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).sets : [];
   const sets: { name: string; job: Pick<Job, 'p' | 'crews'> }[] = [
     { name: 'hand', job: { p: handSet, crews: full } },
@@ -123,20 +124,21 @@ async function check(): Promise<void> {
     { name: 'current', job: { p: startParams(), crews: full } },
     ...starts.map((s, i) => ({ name: `start ${i + 1}`, job: toJob(s.u) })),
   ];
-  for (const t of ['waiting', 'mph', 'combined']) {
-    if (!existsSync(`docs/cross/${t}.json`)) continue;
-    const ends = read(t).runs.filter((r) => r.path.length > ITERATIONS).map((r) => r.path[ITERATIONS]);
-    if (ends.length < SCENARIOS.length) continue;
-    ends.forEach((u, i) => sets.push({ name: `${t} ${i + 1}`, job: toJob(u) }));
+  for (const traffic of LEVELS) for (const t of ['waiting', 'mph', 'combined']) {
+    const name = `${t}-${traffic}`;
+    if (!existsSync(`docs/cross/${name}.json`)) continue;
+    const ends = read(name).runs.filter((r) => r.path.length > ITERATIONS).map((r) => r.path[ITERATIONS]);
+    if (ends.length < 10) continue;
+    ends.forEach((u, i) => sets.push({ name: `${name} ${i + 1}`, job: toJob(u) }));
     // The hand-set rules with the crews that the combined score learnt, to tell the two apart.
-    if (t === 'combined') sets.push({ name: 'hand learnt crews', job: { p: handSet, crews: ratio(...(CREWS.map((d, i) => mean(ends.map((u) => toValue(d, u[RULES.length + i])))) as [number, number])) } });
+    if (t === 'combined') sets.push({ name: `hand learnt crews ${traffic}`, job: { p: handSet, crews: ratio(...(CREWS.map((d, i) => mean(ends.map((u) => toValue(d, u[RULES.length + i])))) as [number, number])) } });
   }
   // Sets already checked stay, so this can run again when another target is ready.
   const only = new RegExp(arg('only', '.'));
   await Promise.all(sets.filter((s) => only.test(s.name) && !done.some((d) => d.name === s.name)).map(async (s) => {
-    const out = await run([...SCENARIOS.map((seed) => ({ seed, weeklyMoves: TRAFFIC })), ...BUSY_SCENARIOS.map((seed) => ({ seed, weeklyMoves: BUSY }))].map((x) => ({ ...s.job, ...x, ops: x.seed })));
-    done.push({ name: s.name, at30: out.slice(0, 10), at50: out.slice(10) });
-    save(file, { traffic: [TRAFFIC, BUSY], scenarios: [SCENARIOS, BUSY_SCENARIOS], sets: done });
+    const out = await run(LEVELS.flatMap((weeklyMoves) => scenarios(weeklyMoves).map((seed) => ({ ...s.job, seed, ops: seed, weeklyMoves }))));
+    done.push({ name: s.name, at: Object.fromEntries(LEVELS.map((l, i) => [l, out.slice(i * 10, i * 10 + 10)])) });
+    save(file, { levels: LEVELS, scenarios: LEVELS.map(scenarios), sets: done });
     say(`checked ${s.name}`);
   }));
 }

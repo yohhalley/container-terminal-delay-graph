@@ -34,6 +34,8 @@ interface Result {
   over: number; late: number; moves: number;
   /** Vessels that left, and QCs at work on a vessel, on average over the time scored. */
   vessels: number; qcs: number;
+  /** Hours a vessel waited for a free berth, on average over those that arrived in the time scored, and how many still wait at the end. */
+  queue: number; queued: number;
   /** Hours of all machines of a kind in a state, such as "QC waiting". */
   hours: Record<string, number>;
 }
@@ -79,7 +81,9 @@ function simulate({ p, seed, ops, level = 'grounded', crews, weeklyMoves }: Job)
   const share = (x: Record<EqKind, number>) => ({ QC: r(x.QC / crewed.QC), RTG: r(x.RTG / crewed.RTG), TRUCK: r(x.TRUCK / crewed.TRUCK) });
   const left = sim.visits.filter((v) => v.berthedAt !== null && v.departedAt !== null && v.departedAt > from);
   const over = left.map((v) => Math.max(0, v.departedAt! - v.berthedAt! - (v.scheduledDeparture - v.scheduledArrival)) / 3600);
+  const came = sim.visits.filter((v) => v.arrivedAt !== null && v.arrivedAt > from);
   return {
+    queue: r(mean(came.map((v) => ((v.berthedAt ?? sim.now) - v.arrivedAt!) / 3600))), queued: came.filter((v) => v.berthedAt === null).length,
     mph: r(s.mph), rolled: s.rolled, digs: r(s.digsPerPick), inv: r(s.inversions), wait: share(wait), idle: share(idle),
     over: r(mean(over)), late: r(over.filter((h) => h > 0).length / over.length), moves: s.moves, vessels: left.length, qcs: r(crewed.QC / (sim.now - from)),
     hours: Object.fromEntries(Object.entries(hours).map(([k, h]) => [k, Math.round(h * 10) / 10])),
