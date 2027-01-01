@@ -230,3 +230,20 @@ test scenarios (`spsa-poc-steps.json`; the command is at the top of the script).
 - Winnowing scores 315 to 326 (first round 326 to 391). Test: the five sets 300 to 313, original defaults with 6 + 2 347, with the
   winner's crews 319, the winner of the first round 305. Average of the five against 6 + 2: 40 ± 7 points better.
 - Every start now gets to the same score, but the best score did not improve. The remaining scatter hardly changes the score.
+
+### The same recipe at 50,000 moves a week (2 January)
+
+24 scenarios of its own (`spsa-poc-50000.json`). Test on 10 new scenarios:
+
+| Set | Trucks + RTGs per QC | Score | Late vessels |
+| --- | --- | --- | --- |
+| The five tuned sets, average | 6.6 + 2.7 | 295 (291 to 304) | 29% |
+| Original defaults, winner's crews | 5.9 + 2.8 | 294 | 28% |
+| Original defaults, 6 + 2 | 6 + 2 | 304 | 31% |
+| Set learnt at 30,000 moves | 4.4 + 2.6 | 311 | 41% |
+
+- The five starts agree again, but the gain over 6 + 2 is not clear: 8 ± 6 points. With all 14 QCs at work the fleet gives 5 trucks and
+  1.7 RTGs per QC, so both man everything. With the same crews the tuned rules are level with the defaults (+1 ± 5).
+- The set learnt at 30,000 moves is 16 ± 8 points worse than the sets learnt here.
+- Spread, % of the dial: `yardDistance` 3, `quayDistance` 4, `rtgsPerQc` 6, `rtgDelay` 10, `rtgChange` and `trucksPerQc` 12,
+  `rehandleStack` 19, `mixedStack` 20.
