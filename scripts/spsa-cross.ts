@@ -45,7 +45,9 @@ mkdirSync('docs/cross', { recursive: true });
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const unproductive = (r: Result) => (['QC waiting', 'QC idle', 'RTG waiting', 'RTG idle', 'RTG driving', 'TRUCK waiting', 'TRUCK idle'].reduce((t, k) => t + (r.hours[k] ?? 0), 0) * 1000) / r.moves;
-const combined = (r: Result) => unproductive(r) + 3 * 100 * r.late + r.rolled / 10 + 10 * Math.max(0, 100 * r.inv - 3);
+/** When the terminal jams and no vessel leaves, there is no share of late vessels (NaN, or null once saved): every vessel counts as late. */
+const late = (r: Result) => (Number.isFinite(r.late) ? r.late : 1);
+const combined = (r: Result) => unproductive(r) + 3 * 100 * late(r) + r.rolled / 10 + 10 * Math.max(0, 100 * r.inv - 3);
 const LOSS: Record<string, (r: Result) => number> = {
   waiting: (r) => (100 * (r.wait.QC + r.idle.QC + r.wait.RTG + r.idle.RTG + r.wait.TRUCK + r.idle.TRUCK)) / 3,
   mph: (r) => -r.mph,
