@@ -9,6 +9,8 @@
 //   2. winnow   the 5 results on 10 other scenarios: the lowest average score wins
 //   3. test     the winner against the original defaults with 6 trucks and 2 RTGs per QC, on 10 scenarios never used before.
 //               For reference also the four losers, and the defaults with the winner's crews.
+// Second round, larger steps for longer, same starts, training scenarios and first move, new test scenarios:
+//   node --experimental-strip-types scripts/spsa-poc.ts --iterations 40 --stability 20 --test 3031 --against docs/spsa-poc.json --out docs/spsa-poc-steps.json
 // Saves as it goes, so a stopped run picks up where it was.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -21,20 +23,21 @@ interface Job { p: Params; seed: number; ops: number; level?: string; crews?: Si
 type Kinds = Record<'QC' | 'RTG' | 'TRUCK', number>;
 interface Result { mph: number; rolled: number; digs: number; inv: number; late: number; moves: number; wait: Kinds; idle: Kinds; hours: Record<string, number>; queue?: number; queued?: number }
 
+const arg = (name: string, or: string) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : or);
 const TRAFFIC = 30_000;
 const TUNED = ['trucksPerQc', 'rtgsPerQc', 'rtgChange', 'rehandleStack', 'yardDistance', 'mixedStack', 'rtgDelay', 'quayDistance'];
 const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
 const TRAIN = range(3001, 4);
 const WINNOW = range(3011, 10);
-const TEST = range(3021, 10);
+const TEST = range(Number(arg('test', '3021')), 10);
 const STARTS = 5;
-const ITERATIONS = 20;
+const ITERATIONS = Number(arg('iterations', '20'));
 const ALPHA = 0.602;
 const GAMMA = 0.101;
-const A = 0.1 * ITERATIONS;
+/** Spall's A: 10% of the iterations by the book. A larger one makes the steps shrink more slowly; the first move stays the same. */
+const A = Number(arg('stability', String(0.1 * ITERATIONS)));
 const C = 0.3;
 const FIRST_MOVE = 0.1;
-const arg = (name: string, or: string) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : or);
 const file = arg('out', 'docs/spsa-poc.json');
 
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -141,7 +144,7 @@ await Promise.all(data.runs.map(async (r, s) => {
     r.path.push(r.path[k].map((x, i) => clamp(x - (gain / (A + k + 1) ** ALPHA) * g[i])));
     r.steps.push(step);
     save();
-    if ((k + 1) % 5 === 0) say(`start ${s + 1} iteration ${k + 1}: score ${mean(step.results.flat().map(score)).toFixed(0)}, ${TURNED.map((d, i) => `${d.key} ${toValue(d, r.path[k + 1][i]).toFixed(1)}`).join(', ')}`);
+    if ((k + 1) % 10 === 0) say(`start ${s + 1} iteration ${k + 1}: score ${mean(step.results.flat().map(score)).toFixed(0)}, ${TURNED.map((d, i) => `${d.key} ${toValue(d, r.path[k + 1][i]).toFixed(1)}`).join(', ')}`);
   }
 }));
 const ends = data.runs.map((r) => r.path[ITERATIONS]);
@@ -154,5 +157,9 @@ await Promise.all([
   check(data.test, 'hand 6+2', toJob([], []), TEST),
   check(data.test, 'hand, crews of the winner', toJob(ends[data.winner - 1], ['trucksPerQc', 'rtgsPerQc']), TEST),
 ]);
+if (arg('against', '')) {
+  const before: Data = JSON.parse(readFileSync(arg('against', ''), 'utf8'));
+  await check(data.test, 'winner before', toJob(before.runs[before.winner! - 1].path.at(-1)!), TEST);
+}
 for (const w of workers) void w.terminate();
 say('DONE');
